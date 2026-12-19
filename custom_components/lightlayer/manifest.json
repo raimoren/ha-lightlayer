@@ -1,0 +1,23 @@
+{
+  "domain": "lightlayer",
+  "name": "LightLayer",
+  "after_dependencies": [
+    "lovelace",
+    "mqtt"
+  ],
+  "codeowners": [
+    "@raimoren"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "panel_custom",
+    "http"
+  ],
+  "documentation": "https://github.com/raimoren/ha-lightlayer",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/raimoren/ha-lightlayer/issues",
+  "requirements": [],
+  "version": "1.0.0rc1"
+}

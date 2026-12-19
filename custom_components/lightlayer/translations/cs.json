@@ -1,0 +1,40 @@
+{
+  "title": "LightLayer",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vytvořit LightLayer",
+        "description": "Otevři LightLayer v postranním menu a přidej světla, zařízení a chování.",
+        "data": {
+          "name": "Název instance"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "LightLayer je již nastaven.",
+      "preview_entry_exists": "Exportujte konfiguraci a před přidáním LightLayer odeberte položku testovací integrace. Postupujte podle návodu k migraci."
+    }
+  },
+  "options": {
+    "step": {},
+    "abort": {
+      "use_sidebar_editor": "Pro nastavení světel otevři LightLayer v postranním menu Home Assistantu."
+    }
+  },
+  "issues": {
+    "target_unavailable": {
+      "title": "Ovládané světlo je nedostupné",
+      "description": "LightLayer opakovaně nemohl ovládat {light}. Zkontroluj připojení zařízení a dostupnost entity, poté světlo znovu otestuj."
+    }
+  },
+  "services": {
+    "resume_scheme": {
+      "name": "Obnovit světelné schéma",
+      "description": "Zruší ruční potlačení schématu a upraví již rozsvícené žárovky. Zhasnuté žárovky nerozsvítí."
+    },
+    "cancel_timed_off": {
+      "name": "Zrušit časované vypnutí",
+      "description": "Zruší probíhající časované vypnutí bez odeslání nového příkazu světlu."
+    }
+  }
+}

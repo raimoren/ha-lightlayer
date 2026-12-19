@@ -1,0 +1,32 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.zip
+/*.png
+*.log
+/config/
+/.storage/
+/secrets.yaml
+/backup*.json
+/*configuration*.json
+/lightlayer-debug*.json
+/lightlayer-rename-backup*.json
+
+.env
+.env.*
+*.pem
+*.key
+*.sqlite*
+*.tar*
+/.HA/
+
+/*-backup*.json
+/*-debug*.json
+
+# Local test and scratch outputs; never publish them.
+/.test-output*
+/.tmp/
+
+# Converter index build dependencies (the generated index is tracked)
+tools/converter-catalog-build/node_modules/

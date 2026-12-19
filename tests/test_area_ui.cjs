@@ -1,0 +1,17 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
+const base=path.join(__dirname,'../custom_components/lightlayer/frontend');let Panel;
+const root={innerHTML:'',querySelector(){return null},querySelectorAll(){return []},getElementById(){return null}};
+const context={HTMLElement:class{attachShadow(){this.shadowRoot=root;this.isConnected=true;}},customElements:{get(){return null},define(_name,cls){Panel=cls;}},window:{confirm:()=>true},setTimeout,clearTimeout,setInterval,clearInterval};
+vm.runInNewContext(fs.readFileSync(base+'/i18n.js','utf8').replace('export class','class')+'\n'+fs.readFileSync(base+'/panel-styles.js','utf8').replace('export const','const')+'\n'+fs.readFileSync(base+'/switch-catalog-view.js','utf8').replace('export function','function')+'\n'+require('./panel_test_source.cjs')(base+'/panel.js'),context);
+const p=new Panel();p._render=()=>{};p._defaults={};p._entryId='e';p._zoneKey='a';p._mode='zone';
+const z={key:'a',name:'A',area_id:'old',lights:['light.a'],sources:[]};
+p._entries=[{id:'e',managed_lights:[z],entity_areas:{a:'new'}}];p._areas=[{id:'old',name:'Old'},{id:'new',name:'New'}];
+p._draft=p._makeDraft(z);assert.equal(p._draft.area_id,'new');
+assert.match(p._areaField(),/value="new" selected/);
+p._dirty=true;
+p._applyAreaAssignments({areas:p._areas,entries:[{id:'e',entity_areas:{a:'old'}}]});
+assert.equal(p._draft.area_id,'old');assert.equal(p._dirty,true);
+p._areaEdited=true;p._areaBaseline='old';p._draft.area_id='new';
+p._applyAreaAssignments({areas:p._areas,entries:[{id:'e',entity_areas:{a:null}}]});
+assert.equal(p._draft.area_id,'new');assert.equal(p._areaBaseline,'old');assert.equal(p._entry.entity_areas.a,null);
+console.log('HA room changes update unedited draft and preserve explicit pending selections.');

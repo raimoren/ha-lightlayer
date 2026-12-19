@@ -1,0 +1,90 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
+const base=path.join(__dirname,'../custom_components/lightlayer/frontend');let Panel;
+const controls={'tasmota-console':{value:'console export'},'tasmota-input':{value:'binary_sensor.input'}};
+const root={innerHTML:'',querySelector(){return null},querySelectorAll(){return []},getElementById(id){return controls[id]||null}};
+const context={HTMLElement:class{attachShadow(){this.shadowRoot=root;this.isConnected=true;}},customElements:{get(){return null},define(_name,cls){Panel=cls;}},window:{confirm:()=>true},setTimeout,clearTimeout,setInterval:()=>123,clearInterval:()=>{}};
+vm.runInNewContext(fs.readFileSync(base+'/i18n.js','utf8').replace('export class','class')+'\n'+fs.readFileSync(base+'/panel-styles.js','utf8').replace('export const','const')+'\n'+fs.readFileSync(base+'/switch-catalog-view.js','utf8').replace('export function','function')+'\n'+require('./panel_test_source.cjs')(base+'/panel.js'),context);
+(async()=>{
+const p=new Panel();p._render=()=>{};p._entryId='e';p._mode='switch-library';p._deviceId='d';p._hass={states:{}};
+const profile={matches:true,portable:true,custom:false,inputs:['binary_sensor.input'],settings:{module:'Sonoff MINIR4',firmware:'15.4.0(release-tasmota32)',SetOption114:true,SetOption73:false,SwitchMode1:2,SwitchDebounce:50}};
+const device={id:'d',manufacturer:'Tasmota',model:'Sonoff MINIR4',name:'MINIR4',fingerprint:{integrations:['tasmota']}};
+p._devices=[device,{id:'z',manufacturer:'SONOFF',model:'ZBMINIR2',fingerprint:{integrations:['mqtt']}}];p._deviceInfo={...device,tasmota_inputs:profile.inputs};
+p._library={presets:[],local:{profiles:[]}};p._switchLibraryTab='learn';
+let html=p._switchLibraryView();assert.match(html,/Tasmota learning wizard/);assert.doesNotMatch(html,/Backlog Status 2; Module; Template/);assert.doesNotMatch(html,/Inspect and save configuration/);
+assert.doesNotMatch(html,/Start Tasmota guided test/);
+let calls=[];p._scan=async()=>{p._deviceInfo.tasmota_profile=profile;};
+p._ws=async()=>{throw new Error('device unavailable');};
+await p._readTasmotaConfig();html=p._switchLibraryView();assert.match(html,/device unavailable/);assert.match(html,/Backlog Status 2; Module; Template/);assert.match(html,/Inspect and save configuration/);
+p._ws=async(method,args)=>{calls.push([method,args]);return method==='tasmota_inspect'?profile:{inputs_muted:true};};
+await p._act('inspect-tasmota-config',{});assert.equal(calls[0][0],'tasmota_inspect');assert.equal(calls[0][1].console_text,'console export');
+assert.equal(p._tasmotaConsole,'');html=p._switchLibraryView();
+assert.match(html,/Inverted follow/);assert.match(html,/External switch detached/);assert.match(html,/Start Tasmota guided test/);assert.match(html,/binary_sensor.input/);
+await p._act('learn-tasmota',{});assert.equal(calls[1][0],'learn_start');assert.equal(calls[1][1].tasmota_input,'binary_sensor.input');assert.equal(calls[1][1].guided,true);
+assert.match(p._switchLibraryView(),/Single presses/);p._learning=false;p._deviceInfo.tasmota_profile={...profile,matches:false};
+assert.doesNotMatch(p._tasmotaWizardMarkup(),/data-action="learn-tasmota"/);
+// A detached mode-12 device may have no HA event entity: select the exact
+// raw external switch rather than accidentally learning a relay output.
+p._deviceInfo.tasmota_profile={...profile,inputs:['Switch1'],settings:{...profile.settings,SwitchMode1:12}};
+controls['tasmota-input'].value='Switch1';
+assert.match(p._tasmotaWizardMarkup(),/Inverted push-button dimming and double press/);
+assert.match(p._tasmotaWizardMarkup(),/Switch1 · Tasmota dimmer events/);
+await p._act('learn-tasmota',{});assert.equal(calls.at(-1)[1].tasmota_input,'Switch1');
+// Live read + explicit configuration review. No change cannot be applied.
+p._learning=false;
+const live={...profile,live:true,configuration:{eligible:true,channel:1},settings:{...profile.settings,SwitchMode1:12,SetOption32:5}};
+p._deviceInfo.tasmota_profile=profile;
+p._ws=async(method,args)=>{calls.push([method,args]);return method==='tasmota_read'?live:method==='tasmota_plan'?{report:live,plan:{channel:1,target:{SetOption114:true,SetOption32:5,SwitchMode1:12},changes:[],token:null}}:{report:live,applied:['SwitchMode1']};};
+await p._act('read-tasmota-config',{});assert.equal(calls.at(-1)[0],'tasmota_read');
+html=p._tasmotaWizardMarkup();assert.match(html,/Live configuration verified/);assert.doesNotMatch(html,/Console command|Console output|import from console/);assert.match(html,/Momentary push-button/);assert.match(html,/Latching switch/);assert.match(html,/hold dimming \(recommended\)/);
+controls['tasmota-type']={value:'momentary'};controls['tasmota-behavior']={value:'dimmer'};controls['tasmota-polarity']={value:'inverted'};
+await p._act('preview-tasmota-config',{});assert.equal(calls.at(-1)[0],'tasmota_plan');
+assert.equal(calls.at(-1)[1].polarity,'inverted');assert.match(p._tasmotaWizardMarkup(),/No change — already configured/);
+assert.doesNotMatch(p._tasmotaWizardMarkup(),/data-action="apply-tasmota-config"/);
+p._tasmotaPlan={id:'d',plan:{token:'review',channel:1,target:{SwitchMode1:12},changes:[{command:'SwitchMode1',before:2,after:12}]}};
+assert.match(p._tasmotaWizardMarkup(),/2 → 12/);
+context.window.confirm=()=>false;let n=calls.length;await p._act('apply-tasmota-config',{});assert.equal(calls.length,n);
+context.window.confirm=()=>true;await p._act('apply-tasmota-config',{});assert.equal(calls.at(-1)[0],'tasmota_apply');assert.equal(calls.at(-1)[1].confirmed,true);assert.equal(calls.at(-1)[1].token,'review');
+const a={kind:'tasmota_action',device_id:'d',topic:'stat/test/RESULT',subtype:'toggle_l1'};
+const b={...a,subtype:'double_l1'};
+assert.equal(p._sourceId(a),'tasmota_action|d|stat/test/RESULT|toggle_l1');
+assert.equal(p._inputGroupKey(a),p._inputGroupKey(b));assert.equal(p._capabilityStatus(a,'triple'),'unavailable');
+// A compatible saved mapping hides the wizard until explicitly opened.
+p._tasmotaReview={id:'d',report:live};p._deviceInfo={...device,tasmota_profile:live,presets:[{id:'p',revision:'r',preset:{device:{...device.fingerprint,firmware:'15.4.0'},origin:'learned',kind:'tasmota_action',actions:['toggle_l1','double_l1'],gesture:'native',window_ms:650,gap_ms:50},sources:[a,b]}]};
+let card=p._switchLibraryView();assert.match(card,/Matching Tasmota preset available/);assert.match(card,/Configure \/ retest/);assert.doesNotMatch(card,/Review proposed settings/);
+assert.match(card,/Review linked lights/);
+await p._act('open-tasmota-wizard',{});assert.match(p._switchLibraryView(),/Review proposed settings/);
+await p._act('close-tasmota-wizard',{});assert.doesNotMatch(p._switchLibraryView(),/Review proposed settings/);
+const row={device_id:'d',name:'MINIR4',lights:['Office'],settings_state:'match',identity_matches:true,eligible:true,manual_lights:[]};
+const related={device_id:'other',name:'Other relay',lights:['Kitchen'],settings_state:'cached_different',identity_matches:true,eligible:true,manual_lights:['Kitchen']};
+const candidate={key:'office',name:'Office',status:'update',devices:['MINIR4'],new_inputs:true,replaced:[],added:['toggle_l1','double_l1'],rules:[],pending:[],firmware_exceptions:[],input_updates:0};
+p._ws=async(method,args)=>{calls.push([method,args]);if(method==='recipe_updates_preview')return {candidates:[candidate],tasmota_devices:[row,related],revision:'rev',plan_hash:'hash'};if(method==='tasmota_read')return live;return {changed:1};};
+await p._act('review-saved-tasmota-recipe',{dataset:{presetId:'p'}});
+assert.equal(calls.at(-1)[1].tasmota_review,true);
+card=p._switchLibraryView();assert.match(card,/Saved Tasmota recipe/);assert.match(card,/New input/);assert.match(card,/This light uses the relay as an output/);assert.match(card,/Kitchen/);
+assert.match(card,/Review settings with wizard/);assert.doesNotMatch(card,/Review proposed settings/);assert.equal(p._recipeUpdateReview.selected.size,0);
+p._recipeUpdateReview.selected.add('office');p._load=async()=>{};
+await p._act('recipe-updates-apply',{});assert.ok(calls.some(([method,args])=>method==='recipe_updates_apply'&&args.tasmota_review&&args.light_keys[0]==='office'));
+await p._act('check-tasmota-related',{dataset:{deviceId:'other'}});assert.ok(calls.some(([method,args])=>method==='tasmota_read'&&args.device_id==='other'));
+// Successful physical learning replaces the setup with a completion report.
+p._tasmotaCompletion=null;p._learning=true;p._guided=true;p._tasmotaLearning=true;p._loadSwitchLibrary=async()=>{};
+p._ws=async(method,args)=>{calls.push([method,args]);if(method==='learn_finish')return {result:'verified',preset:p._deviceInfo.presets[0].preset,preset_id:'p',sources:[a,b],sample_count:5};return {candidates:[candidate],tasmota_devices:[row,related],revision:'rev',plan_hash:'hash'};};
+await p._finishLearn();card=p._switchLibraryView();assert.match(card,/Tasmota learning complete/);assert.match(card,/Observed events/);assert.doesNotMatch(card,/Review proposed settings/);assert.equal(p._learning,false);
+// Deferred device info, live read and recipe refresh must never show a premature result.
+const q=new Panel();q._mode='switch-library';q._switchLibraryTab='learn';q._deviceId='d';q._hass={states:{}};q._devices=[device,p._devices[1]];q._library={presets:[],local:{profiles:[]}};
+const renders=[],pending=[];q._render=()=>renders.push(q._switchLibraryView());q._ws=(method,args)=>new Promise(resolve=>pending.push({method,resolve}));
+const checkLoading=markup=>{assert.match(markup,/Checking Tasmota configuration/);assert.doesNotMatch(markup,/No reusable recipe matched|Switch setup|Basic guided learning|Console command|Matching Tasmota preset available/);};
+checkLoading(q._switchLibraryView());const scan=q._scan();
+assert.equal(pending[0].method,'device_info');pending.shift().resolve({...device,presets:[]});await new Promise(setImmediate);checkLoading(renders.at(-1));
+assert.equal(pending[0].method,'tasmota_read');pending.shift().resolve(live);await new Promise(setImmediate);checkLoading(renders.at(-1));
+assert.equal(pending[0].method,'device_info');pending.shift().resolve({...device,tasmota_profile:live,presets:p._deviceInfo.presets});await scan;
+assert.match(renders.at(-1),/Matching Tasmota preset available/);assert.doesNotMatch(renders.at(-1),/Console command|No reusable recipe matched/);
+for(const markup of renders.slice(0,-1))checkLoading(markup);
+html=q._switchLibraryView();assert.doesNotMatch(html,/data-tab="tasmota"/);assert.match(html,/MINIR4/);assert.match(html,/ZBMINIR2/);assert.match(html,/Tested physical controls/);
+const tabReads=[];q._ws=async(method)=>{tabReads.push(method);return method==='tasmota_read'?live:{...device,tasmota_profile:live,presets:p._deviceInfo.presets};};
+await q._act('switch-library-tab',{dataset:{tab:'local'}});await q._act('switch-library-tab',{dataset:{tab:'learn'}});
+assert.equal(q._deviceId,'d');assert.deepEqual(tabReads,['tasmota_read','device_info']);assert.match(q._switchLibraryView(),/Matching Tasmota preset available/);
+q._deviceId='z';q._deviceInfo={...q._devices[1],presets:[]};q._tasmotaReadState=null;html=q._switchLibraryView();
+assert.doesNotMatch(html,/Tasmota learning wizard|Configure \/ retest|Console command/);assert.match(html,/Guided switch learning/);
+
+console.log('Tasmota-specific wizard, sanitized inspection, selected native input, guided physical capture and mismatch guard passed.');
+})().catch(err=>{console.error(err);process.exitCode=1;});

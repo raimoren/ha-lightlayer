@@ -1,0 +1,98 @@
+"""Named lighting periods with explicit fallback clock times and category anchors.
+
+Each period begins on one or more local weekdays; the last start stays active
+until the next start, across midnight. Interpolate between starts in real time.
+"""
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import re
+
+@dataclass(frozen=True)
+class Resolved:
+    name: str
+    category: str
+    brightness: int
+    kelvin: int
+    note: str = ''
+
+
+def normalize_schedule(settings):
+    periods=settings.get('schedule_periods',[])
+    interpolation=settings.get('schedule_interpolation','step')
+    if interpolation not in ('step','linear'): raise ValueError('Invalid schedule interpolation')
+    if not isinstance(periods,list) or len(periods)>24: raise ValueError('Use at most 24 lighting periods')
+    result=[]; names=set(); slots=set(); days=set()
+    for p in periods:
+        if not isinstance(p,dict): raise ValueError('Invalid lighting period')
+        name=p.get('name',''); category=p.get('category','day'); anchor=p.get('anchor','clock'); clock=p.get('time',''); offset=p.get('offset',0); weekdays=p.get('weekdays',list(range(7)))
+        if not isinstance(name,str) or not name.strip() or len(name)>60 or name.strip().casefold() in names: raise ValueError('Lighting period names must be distinct and nonempty')
+        names.add(name.strip().casefold())
+        if category not in ('day','evening','night') or anchor not in ('clock','sunrise','sunset'): raise ValueError('Invalid period category or time anchor')
+        if not isinstance(clock,str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',clock): raise ValueError('A valid fallback HH:MM is required for every period')
+        if type(offset) is not int or not -180<=offset<=180: raise ValueError('Solar offset must be -180 to 180 minutes')
+        if not isinstance(weekdays,list) or not weekdays or any(type(d) is not int or d not in range(7) for d in weekdays) or len(set(weekdays))!=len(weekdays): raise ValueError('Select valid weekdays')
+        b,k=p.get('brightness'),p.get('kelvin')
+        if type(b) is not int or not 1<=b<=100 or type(k) is not int or not 1800<=k<=10000: raise ValueError('Invalid period brightness or temperature')
+        for d in weekdays:
+            slot=(d,anchor,clock if anchor=='clock' else offset)
+            if slot in slots: raise ValueError('Duplicate period start on the same weekday')
+            slots.add(slot); days.add(d)
+        result.append(dict(name=name.strip(),category=category,anchor=anchor,time=clock,offset=offset,weekdays=sorted(weekdays),brightness=b,kelvin=k))
+    if periods and days!=set(range(7)): raise ValueError('Include at least one period for every weekday')
+    return {'schedule_periods':result,'schedule_interpolation':interpolation}
+
+
+def ha_solar(hass, anchor, date):
+    try:
+        from homeassistant.helpers.sun import get_astral_event_date
+        return get_astral_event_date(hass,anchor,date)
+    except (ImportError, ValueError, AttributeError):
+        return None
+
+
+def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=None):
+    from .logic import get_profile_name
+    periods=settings.get('schedule_periods') or []
+    if not periods:
+        name=get_profile_name(settings,now,sun_above=sun_above)
+        return Resolved(name.title(),name,int(settings[f'{name}_brightness']),int(settings[f'{name}_kelvin']))
+    events=[]
+    # Offset +/-3h can cross midnight; cover days on both sides.
+    solar_cache={}
+    for delta in range(-2,3):
+        date=now.date()+timedelta(days=delta)
+        for i,p in enumerate(periods):
+            if date.weekday() not in p['weekdays']: continue
+            h,m=map(int,p['time'].split(':'))
+            stamp=datetime.combine(date,datetime.min.time(),tzinfo=now.tzinfo).replace(hour=h,minute=m)
+            note=''
+            if p['anchor']!='clock':
+                key=(p['anchor'],date)
+                if key not in solar_cache: solar_cache[key]=solar(*key) if solar else None
+                found=solar_cache[key]
+                if found is not None and found.tzinfo is not None:
+                    stamp=(found+timedelta(minutes=p['offset'])).astimezone(now.tzinfo)
+                else:
+                    note='Solar time unavailable; using configured fallback clock time'
+            # Timestamp comparison across DST folds, deterministic ties by list order.
+            events.append((stamp.timestamp(),i,p,note))
+    events.sort(key=lambda e:(e[0],e[1]))
+    t=now.timestamp(); past=[e for e in events if e[0]<=t]; future=[e for e in events if e[0]>t]
+    if not past or not future:
+        # Valid schedules cover every weekday; defensive fallback.
+        fallback={**settings,'schedule_periods':[]}
+        return resolve_schedule(fallback,now,sun_above=sun_above)
+    start,_,p,note=past[-1]; end,_,q,next_note=future[0]
+    b,k=p['brightness'],p['kelvin']
+    if settings.get('schedule_interpolation')=='linear':
+        f=max(0,min(1,(t-start)/(end-start)))
+        b=round(b+(q['brightness']-b)*f); k=round(k+(q['kelvin']-k)*f/25)*25
+        note=note or next_note
+    return Resolved(p['name'],p['category'],b,k,note)
+
+
+def category_values(settings, category):
+    """Explicit Apply lighting period selects the first named period in that category."""
+    period=next((p for p in settings.get('schedule_periods',[]) if p['category']==category),None)
+    if period: return period['brightness'],period['kelvin']
+    return int(settings[f'{category}_brightness']),int(settings[f'{category}_kelvin'])

@@ -1,0 +1,11 @@
+LightLayer
+Copyright 2026 raimoren
+
+Licensed under the Apache License, Version 2.0.
+See LICENSE for the license text. Third-party dependencies retain their own licenses.
+
+The bundled Zigbee2MQTT capability index contains factual model identifiers and
+action names and relay-mode capability metadata extracted using zigbee-herdsman-converters (MIT,
+Copyright 2018 Koen Kanters). See custom_components/lightlayer/licenses/
+zigbee-herdsman-converters-MIT.txt. The converter code is not bundled or executed
+by LightLayer.

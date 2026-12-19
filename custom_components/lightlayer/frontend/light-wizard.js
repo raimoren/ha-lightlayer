@@ -1,0 +1,68 @@
+/** Guided creation uses the same unsaved draft, pickers, switch tests and save API as the full editor. */
+export function wizardIssue(p,step){
+  const d=p._draft, lights=d.lights||[], relays=d.relay_outputs||[], kind=d.lighting_type;
+  if(step===0&&!String(d.name||'').trim())return p._t("Enter a light name.");
+  if(step===1){
+    if(!lights.length&&!relays.length)return p._t("Add at least one smart light or relay output.");
+    if(kind==='SMART_RELAY_NORMAL_LIGHT'&&(lights.length||!relays.length))return p._t("Choose relay outputs only for conventional bulbs, or change the lighting type.");
+    if(kind==='SMART_RELAY_SMART_LIGHT'&&(!lights.length||!relays.length))return p._t("Select both the smart bulbs and the relay that supplies them.");
+    if(['DIRECT_CONNECT_SMART_LIGHT','SMART_LIGHT_WITH_NORMAL_SWITCH'].includes(kind)&&(!lights.length||relays.length))return p._t("Select smart bulbs only, or change the lighting type.");
+  }
+  if(step===2){
+    const outputs=new Set([...lights,...relays,...p._zones.flatMap(z=>[...(z.lights||[]),...(z.relay_outputs||[])])]);
+    const inputs=new Set([...d.sources,...p._zones.flatMap(z=>z.sources||[])].filter(s=>s.kind==='entity').map(s=>s.entity_id));
+    if([...outputs].some(id=>inputs.has(id)))return p._t("A relay or light output cannot also be used as a state-based switch input. Use a separate button event or remove the conflicting input.");
+  }
+  // Input mappings are reviewed without deleting rules by the Save dialog.
+  return '';
+}
+
+export function wizardView(p,esc){
+  const d=p._draft,step=p._wizardStep,h=(key,args)=>p._html(key,args);
+  const steps=[p._t("Name & room"),p._t("Light outputs"),p._t("Physical switch"),p._t("Lighting scheme"),p._t("Behaviors"),p._t("Review & save")];
+  const titles=[p._t("What light are you setting up?"),p._t("Which devices turn the light on and off?"),p._t("How will you control the light?"),p._t("How should the light look?"),p._t("What else should the light do?"),p._t("Review your new light")];
+  const hints=[
+    p._t("Choose a familiar name and the room where the light belongs. LightLayer creates one virtual Home Assistant light for everything you configure here."),
+    p._t("Select the actual bulbs or relay outputs that should respond together. Do not select an existing LightLayer virtual light."),
+    p._t("A physical switch is optional and can be different from the relay supplying power. Choose the switch or button you actually press. Use a matching library preset, or learn it if no suitable mapping is available."),
+    p._t("Choose a reusable lighting scheme, or keep independent settings. Smart bulbs can have different brightness and color during the day; normal relay-controlled bulbs can only turn on and off."),
+    p._t("Single presses normally toggle the light. Add optional actions for other gestures, such as a double press, or configure a motion sensor or a schedule. You can do this later."),
+    p._t("Check the selected devices and behavior before creating your light. You can edit any step without starting over.")
+  ];
+  const locked=p._busy||p._learning, disabled=locked?'disabled':'';
+  const edit=i=>`<button class="btn" data-action="wizard-step" data-step="${i}" ${disabled}>${h("Edit")}</button>`;
+  const summary=(name,body,i)=>`<div class="wizard-summary-row"><div class="grow"><b>${esc(name)}</b><div class="wizard-summary-value">${body}</div></div>${edit(i)}</div>`;
+  const nameList=ids=>ids.map(id=>`<div>${esc(p._entityName(id))}<small> · ${esc(id)}</small></div>`).join('');
+  const choices=[
+    ['auto',p._t("Not sure — detect automatically"),p._t("Select the devices below and LightLayer will infer the lighting type.")],
+    ['DIRECT_CONNECT_SMART_LIGHT',p._t("Smart bulbs with constant power"),p._t("Choose smart bulbs. They remain powered and LightLayer sends on, off, brightness and color commands.")],
+    ['SMART_RELAY_NORMAL_LIGHT',p._t("Ordinary bulbs controlled by a smart relay"),p._t("Choose the relay output that switches the bulbs' power. Brightness and color cannot be controlled.")],
+    ['SMART_RELAY_SMART_LIGHT',p._t("Smart bulbs powered through a smart relay"),p._t("Choose the bulbs and the relay supplying them. LightLayer can keep the bulbs powered when the virtual light is off.")],
+    ['SMART_LIGHT_WITH_NORMAL_SWITCH',p._t("Smart bulbs with a conventional wall switch"),p._t("Choose smart bulbs. If the wall switch cuts their power, software cannot turn them back on until power is restored.")]
+  ];
+  const current=choices.find(c=>c[0]===d.lighting_type)||choices[0];
+  const output=(kind,items,title,hint)=>`<div class="card output-card"><div class="output-heading"><h3>${esc(title)}</h3><p class="hint">${esc(hint)}</p></div><div class="list-add">${p._entitySelector('add-'+kind,kind==='light'?'light':'switch')}<button class="btn primary" data-action="add-${kind}">${h("+ Add")}</button></div><div class="output-items">${items.length?items.map((id,i)=>`<div class="row"><div class="grow"><b>${esc(p._entityName(id))}</b><div class="meta">${esc(id)}</div></div><button class="btn danger" data-action="remove-${kind}" data-index="${i}">${h("Remove")}</button></div>`).join(''):`<div class="empty">${h("No outputs selected yet")}</div>`}</div></div>`;
+  const switchStep=()=>`<p class="hint">${h("Learning may save a local switch recipe. Explicitly confirmed device settings are applied to that device immediately and are not undone if you cancel this light.")}</p><div class="wizard-switches" id="lightlayer-inputs">${p._inputs()}${p._inputLearningCurrent()?'':p._capabilityProgressMarkup()+p._doubleTestMarkup()+p._calibrationMarkup()}</div><p class="hint">${h("Additional gestures can be assigned in the Behaviors step. If you have no physical switch, just continue.")}</p>`;
+  const schemeStep=()=>{
+    const v=p._effectiveFadeSettings(d).settings,bulbs=!!d.lights.length;
+    return `<div class="card">${p._field('scheme_id',p._t("Lighting scheme source"),'select',{choices:[['',p._t("Custom · this light only")],...p._sharedProfiles.map(s=>[s.id,s.name])]})}<div data-scheme-preview>${p._schedulePreview(v,bulbs)}</div></div>${!p._scheme(d)&&bulbs?`<details class="card" id="wizard-brightness"><summary>${h("Customize brightness and fades (optional)")}</summary><div class="grid cols3">${['day','evening','night'].map(k=>p._field(k+'_brightness',p._t(k.charAt(0).toUpperCase()+k.slice(1))+' · '+p._t("Brightness (%)"),'number',{min:1,max:100})).join('')}</div><div class="grid cols2">${p._field('fade_in',p._t("Fade IN (seconds)"),'number',{min:0,max:60,step:.1})}${p._field('fade_out',p._t("Fade OUT (seconds)"),'number',{min:0,max:60,step:.1})}</div><p class="hint">${h("You can customize schedules, color temperature and individual bulbs in the full editor later.")}</p></details>`:''}`;
+  };
+  const behaviorStep=()=>`<div>${d.sources.length?`<div class="card"><h3>${h("Switch gestures")}</h3>${p._inputGroups(d.sources).map(g=>`<div class="wizard-gesture-group"><b>${esc(p._inputGroupTitle(g))}</b>${g.items.map(x=>p._inputGestureMarkup(x.source,x.index)).join('')}</div>`).join('')}</div>`:`<p class="hint">${h("No physical switch linked. You can still add a time, presence or other Home Assistant trigger.")}</p>`}${p._behaviorEditor(p._defaultWhenMarkup(d))}</div>`;
+  const review=()=>{
+    const area=d.area_id?p._areaName(d.area_id):p._t("Not assigned");
+    const assignments=p._inputAssignments(d),unassigned=assignments.filter(x=>!x.fallback&&!x.routed.length&&!x.local.some(({rule})=>rule.enabled!==false));
+    const actions=assignments.map(x=>`<div>${esc(p._sourceTitle(x.source))} · ${esc(p._gestureTitle(x.gesture))} → ${esc(x.fallback?p._defaultAction(x.source,x.gesture):[...x.local.filter(a=>a.rule.enabled!==false).map(a=>p._assignedAction(a.rule)),...x.routed.map(r=>p._assignedAction(r))].join(', ')||p._t("No behavior assigned"))}</div>`).join('');
+    return `<div class="card wizard-review">${summary(steps[0],`<strong>${esc(d.name)}</strong> · ${esc(area)}`,0)}${summary(steps[1],esc(p._typeLabel(d))+(d.lights.length?'<div><b>'+h("Smart bulbs")+'</b></div>'+nameList(d.lights):'')+ (d.relay_outputs.length?'<div><b>'+esc(p._relayRole().title)+'</b></div>'+nameList(d.relay_outputs):'')+(d.lights.length&&d.relay_outputs.length?'<div>'+h(d.keep_relay_power?"Keep bulbs powered when switching lights OFF":"Cut supply power after switching bulbs OFF")+'</div>':''),1)}${summary(steps[2],d.sources.length?p._inputGroups(d.sources).map(g=>`<div>${esc(p._inputGroupTitle(g))}</div>`).join(''):h("No physical switch linked"),2)}${summary(steps[3],esc(p._scheme(d)?.name||p._t("Custom · this light only"))+p._schedulePreview(p._effectiveFadeSettings(d).settings,!!d.lights.length),3)}${summary(steps[4],actions+(d.rules||[]).concat(d.behaviors||[]).map(r=>`<div>${esc(r.name)} · ${r.enabled===false?h("Disabled"):h("Enabled")}</div>`).join('')||h("No additional behaviors"),4)}</div>${unassigned.length?`<p class="hint">${h("Some linked gestures have no active action. This is fine; they will not run a light behavior until configured.")}</p>`:''}<div class="callout">${h("Save creates a managed Home Assistant light. It does not send relay power commands. After saving, test the virtual light and any linked physical switches.")}</div>`;
+  };
+  let body;
+  if(step===0)body=`<div class="card"><div class="grid cols2">${p._field('name',p._t("Light name"))}${p._areaField()}</div><p class="hint">${h("For example: Kitchen ceiling, Bedroom lamps or Dining table.")}</p></div>`;
+  if(step===1){
+    const {lights:showLights,relays:showRelays}=p._wiringVisibility(),role=p._relayRole();
+    body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}<p class="hint">${esc(current[2])}${d.lighting_type==='auto'&&(d.lights.length||d.relay_outputs.length)?' · '+h("Detected: ")+esc(p._typeLabel(d)):''}</p></div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}<div class="card">${p._areaField()}</div>`;
+  }
+  if(step===2)body=switchStep();
+  if(step===3)body=schemeStep();
+  if(step===4)body=behaviorStep();
+  if(step===5)body=review();
+  return `<div id="light-wizard" class="light-wizard"><div class="page-title"><div><h1>${h("Add light")}</h1><p>${h("Step {0} of {1}",{0:step+1,1:steps.length})}</p></div><button class="btn" data-action="wizard-full-editor" ${disabled}>${h("Open full editor")}</button></div><div class="wizard-progress" aria-label="${h("Setup progress")}">${steps.map((title,i)=>`<button type="button" class="wizard-progress-step ${i===step?'current':i<step?'complete':''}" data-action="wizard-step" data-step="${i}" ${i===step?'aria-current="step"':''} ${locked||i>=step?'disabled':''}><span>${i<step?'✓':i+1}</span><small>${esc(title)}</small></button>`).join('')}</div><section class="stage wizard-stage" id="wizard-step-content"><h2 tabindex="-1">${esc(titles[step])}</h2><p class="hint wizard-intro">${esc(hints[step])}</p>${body}</section>${p._learning?`<p class="hint">${h("Finish or cancel the active input test before leaving this light.")}</p>`:''}<div class="bar wizard-bar"><button class="btn" data-action="wizard-cancel" ${disabled}>${h("Cancel")}</button><span class="grow"></span>${step>0?`<button class="btn" data-action="wizard-step" data-step="${step-1}" ${disabled}>${h("Back")}</button>`:''}${step<5?`<button class="btn primary" data-action="wizard-step" data-step="${step+1}" ${disabled}>${step===2&&!d.sources.length?h("Continue without a switch"):h("Next")}</button>`:`<button class="btn primary" data-action="save-zone" ${disabled}>${h("Save light")}</button>`}</div></div>`;
+}

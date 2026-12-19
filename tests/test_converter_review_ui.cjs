@@ -1,0 +1,36 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
+const base=path.join(__dirname,'../custom_components/lightlayer/frontend');let Panel;
+const root={innerHTML:'',querySelector(){return null},querySelectorAll(){return []},getElementById(){return null}};
+const context={HTMLElement:class{attachShadow(){this.shadowRoot=root;this.isConnected=true;}},customElements:{get(){return null},define(_name,cls){Panel=cls;}},window:{confirm:()=>true},setTimeout,clearTimeout};
+vm.runInNewContext(fs.readFileSync(base+'/i18n.js','utf8').replace('export class','class')+'\n'+fs.readFileSync(base+'/panel-styles.js','utf8').replace('export const','const')+'\n'+fs.readFileSync(base+'/switch-catalog-view.js','utf8').replace('export function','function')+'\n'+require('./panel_test_source.cjs')(base+'/panel.js'),context);
+(async()=>{
+const p=new Panel();p._render=()=>{};p._entryId='e';p._mode='switch-library';p._devices=[];p._deviceId='';
+const local={id:'local',device:{manufacturer:'SONOFF',model:'Zigbee smart switch',model_id:'ZBMINIR2',hardware:'16',firmware:'1.1.1',integrations:['mqtt']},kind:'mqtt_device',actions:['toggle','double_click'],gesture:'native',window_ms:650,gap_ms:50,modes:{external_trigger_mode:['pulse']},origin:'learned'};
+const row={id:'match',preset_id:local.id,preset:local,status:'covered',decision:null,stale:false,missing_actions:[],model:{vendor:'SONOFF',model:'ZBMINIR2',converter_version:'26.143.0'}};
+p._library={presets:[local],converter_reviews:[row],local:{profiles:[]},community_profiles:[],controls:[],converter_catalog:{models:[{vendor:'SONOFF',model:'ZBMINIR2',actions:['toggle','double_click']}]}};
+p._switchLibraryTab='local';p._catalogModel=p._catalogModels()[0].key;let html=p._switchLibraryView();assert.match(html,/Learned recipe/);assert.match(html,/All learned actions covered/);assert.match(html,/1 converter mapping\(s\) to review/);
+p._switchLibraryTab='review';html=p._switchLibraryView();assert.match(html,/Use library mapping/);assert.match(html,/No configuration difference/);assert.doesNotMatch(html,/650\/50 ms/);
+let calls=[];p._loadSwitchLibrary=async()=>{};p._ws=async(method,args)=>{calls.push([method,args]);row.decision=args.decision==='use_bundled'?'adopted':args.decision==='keep_local'?'kept':null;return {decision:args.decision,preset_id:local.id,match_id:row.id};};
+context.window.confirm=()=>false;
+await p._act('resolve-converter-mapping',{dataset:{matchId:'match',decision:'use_bundled'}});assert.equal(calls.length,0);
+context.window.confirm=()=>true;
+await p._act('resolve-converter-mapping',{dataset:{matchId:'match',decision:'use_bundled'}});assert.equal(calls.length,1);assert.equal(calls[0][0],'converter_mapping_resolve');
+// Adopted converter mapping is a library entry, not a local recipe.
+const model=p._catalogModels()[0];
+const tasmota={...local,id:'tasmota',device:{manufacturer:'Tasmota',model:'Sonoff MINIR4',firmware:'15.4.0',integrations:['tasmota']},kind:'tasmota_action',actions:['toggle_l1','double_l1']};
+p._library.presets.push(tasmota);
+p._catalogModel='';p._switchLibraryTab='local';html=p._switchLibraryView();assert.match(html,/My recipes \(1\)/);assert.match(html,/Sonoff MINIR4/);assert.doesNotMatch(html,/ZBMINIR2/);
+await p._act('open-catalog-model',{dataset:{modelKey:model.key,presetId:local.id}});
+assert.equal(p._switchLibraryTab,'catalog');html=p._switchLibraryView();assert.match(html,/Library mapping · verified locally/);assert.match(html,/Native event debounce/);assert.doesNotMatch(html,/Restore local recipe|delete-switch-preset|Double tap window/);
+assert.match(html,/Extend profile/);
+row.stale=true;row.decision=null;p._switchLibraryTab='local';p._catalogModel='';html=p._switchLibraryView();assert.match(html,/My recipes \(2\)/);assert.match(html,/ZBMINIR2/);assert.match(html,/converter mapping\(s\) to review/);
+row.stale=false;row.decision='adopted';
+await p._act('resolve-converter-mapping',{dataset:{matchId:'match',decision:'reopen'}});assert.equal(row.decision,null);p._switchLibraryTab='local';p._catalogModel=model.key;assert.match(p._switchLibraryView(),/Learned recipe/);
+row.status='partial';row.missing_actions=['double_click'];p._switchLibraryTab='review';html=p._switchLibraryView();assert.match(html,/Missing actions: double_click/);assert.doesNotMatch(html,/data-decision="use_bundled"/);assert.doesNotMatch(html,/No configuration difference/);
+await p._act('resolve-converter-mapping',{dataset:{matchId:'match',decision:'use_bundled'}});assert.equal(calls.length,2);
+row.status='covered';row.stale=true;html=p._switchLibraryView();assert.match(html,/retained local mapping/);
+p._mode='zone';p._deviceId='d';p._mode='zone';p._draft={sources:[{kind:'mqtt_device',device_id:'d',subtype:'toggle'}],rules:[{name:'unchanged'}]};const before=JSON.stringify(p._draft);
+p._deviceInfo={converter_reviews:[row]};p._refreshRecipeAvailability=()=>{};p._scan=async()=>{};row.stale=false;
+await p._act('resolve-converter-mapping',{dataset:{matchId:'match',decision:'use_bundled'}});assert.equal(calls.length,3);assert.equal(JSON.stringify(p._draft),before);
+console.log('Converter coverage review, confirmation, adopted catalog listing, stale review, partial refusal and unchanged draft passed.');
+})().catch(err=>{console.error(err);process.exitCode=1;});

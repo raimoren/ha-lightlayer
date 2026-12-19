@@ -1,0 +1,434 @@
+/* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
+export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _bind(){
+    this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));
+    this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
+    this.shadowRoot.querySelectorAll('[data-view-filter]').forEach(bar=>{bar.querySelectorAll('input,select').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',()=>this._applyViewFilter(bar)));this._applyViewFilter(bar);});
+    this.shadowRoot.querySelectorAll('[data-import-controller]').forEach(x=>x.addEventListener('change',()=>this._importBackup(x)));
+    this.shadowRoot.querySelectorAll('[data-global]').forEach(x=>x.addEventListener('click',()=>{if(x.dataset.libraryTab)this._switchLibraryTab=x.dataset.libraryTab;this._global(x.dataset.global);}));
+    this.shadowRoot.querySelectorAll('[data-zone]').forEach(x=>x.addEventListener('click',()=>this._chooseZone(x.dataset.zone)));
+    this.shadowRoot.querySelector('[data-draft-graph]')?.addEventListener('click',e=>{const b=e.target.closest('[data-graph-jump]');if(!b)return;const el=this.shadowRoot.getElementById(b.dataset.graphJump);if(!el)return;for(let p=el;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;}el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.remove('jump-highlight');void el.offsetWidth;el.classList.add('jump-highlight');el.addEventListener('animationend',()=>el.classList.remove('jump-highlight'),{once:true});});
+    this.shadowRoot.querySelectorAll('[data-scroll]').forEach(x=>x.addEventListener('click',()=>{const el=this.shadowRoot.getElementById(x.dataset.scroll);if(!el&&this._wizardStep!=null&&x.dataset.scroll==='lightlayer-inputs'){this._wizardGo(2);return;}if(el){for(let p=el;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;}el.scrollIntoView({behavior:'smooth',block:'start'});}}));
+
+    this.shadowRoot.getElementById('em-prefix')?.addEventListener('input',e=>{this._renamePrefix=e.target.value;});
+    this.shadowRoot.getElementById('em-suffix')?.addEventListener('input',e=>{this._renameSuffix=e.target.value;});
+    this.shadowRoot.querySelectorAll('[data-rename-select]').forEach(x=>x.addEventListener('change',()=>{this._renameSelection=(this._renameSelection||[]).filter(id=>id!==x.dataset.renameSelect);if(x.checked&&this._renameSelection.length<25)this._renameSelection.push(x.dataset.renameSelect);this._render();}));
+    const emSearch=this.shadowRoot.getElementById('em-search');emSearch?.addEventListener('input',()=>{this._entityQuery=emSearch.value;const pos=emSearch.selectionStart;this._render();const e=this.shadowRoot.getElementById('em-search');e?.focus();e?.setSelectionRange(pos,pos);});
+    this.shadowRoot.getElementById('em-domain')?.addEventListener('change',e=>{this._entityDomain=e.target.value;this._render();});
+    this.shadowRoot.getElementById('em-name')?.addEventListener('input',e=>{if(this._entityEdit)this._entityEdit.name=e.target.value;});
+    this.shadowRoot.getElementById('em-target')?.addEventListener('input',e=>{if(this._entityEdit)this._entityEdit.targetId=e.target.value;});
+    this.shadowRoot.getElementById('em-repair')?.addEventListener('input',e=>{if(this._entityEdit)this._entityEdit.repairFrom=e.target.value;});
+    this.shadowRoot.getElementById('em-id')?.addEventListener('change',e=>{if(this._entityEdit)this._entityEdit.renameId=e.target.checked;});
+    this.shadowRoot.getElementById('em-reload')?.addEventListener('change',e=>{this._entityReload=e.target.checked;});
+    this.shadowRoot.querySelectorAll('[data-rename-file]').forEach(x=>x.addEventListener('change',()=>{const i=Number(x.dataset.renameFile);this._entitySelected=this._entitySelected.filter(v=>v!==i);if(x.checked)this._entitySelected.push(i);}));
+    this._updateSleepStatus();
+    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-day],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];if(x.hasAttribute('data-period-day')){const day=Number(x.dataset.periodDay);p.weekdays=p.weekdays.filter(d=>d!==day);if(x.checked)p.weekdays.push(day);}else p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;}this._periodChanged(scope);}));
+    if(!this._scheduleDayListener){this._scheduleDayListener=e=>{const x=e.target;if(x.matches('[data-schedule-day]')){this._scheduleDay=Number(x.value);this._render();}};this.shadowRoot.addEventListener('change',this._scheduleDayListener);}
+    this.shadowRoot.querySelectorAll('[data-field]').forEach(x=>x.addEventListener('change',()=>{
+      if(x.dataset.field==='name'&&this._zoneKey)return;
+      if(x.dataset.field==='area_id')this._setAreaSelection(x.value);
+      else this._draft[x.dataset.field]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
+      if(x.dataset.field==='lighting_type')this._error='';this._dirty=true;if(['area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume'].includes(x.dataset.field))this._render();else this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-recipe-policy]').forEach(x=>x.addEventListener('change',()=>{
+      const link=(this._draft.recipe_links||[]).find(l=>l.group===x.dataset.recipePolicy);if(!link)return;
+      if(x.value==='auto'&&!window.confirm(this._t("Automatically apply compatible library mapping updates when the overview or switch library is opened? The controller may reload and active timers may stop."))){x.value=link.policy;return;}
+      link.policy=x.value;this._dirty=true;this._updateSave();
+    }));
+    this.shadowRoot.querySelectorAll('[data-press-edge]').forEach(x=>x.addEventListener('change',()=>{this._draft.sources[Number(x.dataset.pressEdge)].press_edge=x.value;this._dirty=true;this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action={type:x.value,brightness_pct:0,kelvin:0,transition:-1,profile:'night',scene_entity:'',relay_entity:'',step_pct:5,step_kelvin:200};}this._dirty=true;if(['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','color_mode','lux_entity','target','motion_adaptive'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-tuning]').forEach(x=>x.addEventListener('change',()=>{
+      const ent=x.dataset.tuning,key=x.dataset.tuneKey;
+      this._draft.per_light[ent]??={};this._draft.per_light[ent][key]=key==='fade_strategy'?x.value:num(x.value);
+      this._dirty=true;this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[id^="ent-"]').forEach(x=>x.addEventListener('change',()=>{
+      this._draft[x.id.substring(4)]=x.value;this._dirty=true;this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-rule-field]').forEach(x=>x.addEventListener('change',()=>{
+      const r=this._sharedRules[this._editRule];if(!r)return;const key=x.dataset.ruleField;if(key==='brightness_mode')return;
+      const v=['cooldown','threshold','brightness_pct','kelvin','transition','step_pct','step_kelvin'].includes(key)?num(x.value):x.value;
+      if(key==='name')r.name=v;
+      else if(key==='type'){
+        r.trigger= {type:v,...(v==='input'?this._newPhysicalTrigger(this._ruleSources.map(x=>x.source),true):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};this._render();
+      }else if(key==='action'){
+        r.action={type:v,...(v==='profile'?{profile:'night',brightness_pct:0,kelvin:0,transition:-1}:v==='on'?{brightness_pct:0,kelvin:0,transition:-1}:v==='scene'?{scene_entity:''}:v.startsWith('relay_')?{relay_entity:''}:{})};this._render();
+      }else if(['period','light_state','cooldown','home_mode'].includes(key))r.when[key]=v;
+      else if(r.action.type==='brightness_step'&&['direction','step_pct'].includes(key))this._setBrightnessField(r.action,key,v);
+      else if(['brightness_pct','kelvin','transition','profile','scene_entity','relay_entity','step_pct','step_kelvin'].includes(key))r.action[key]=v;
+      else if(['source','gesture'].includes(key)&&r.trigger.type==='input'){this._setPhysicalTrigger(r.trigger,this._ruleSources.map(x=>x.source),true,key,v);this._render();}
+      else {r.trigger[key]=v;if(key==='entity_id'&&r.trigger.type==='entity'){r.trigger.to='';this._render();}}
+      this._markSharedDirty();
+    }));
+    this.shadowRoot.querySelectorAll('[data-rule-target]').forEach(x=>x.addEventListener('change',()=>{
+      const r=this._sharedRules[this._editRule];if(!r)return;r.targets=this._zones.filter(z=>this.shadowRoot.querySelector(`[data-rule-target="${z.key}"]`)?.checked).map(z=>z.key);
+      this._markSharedDirty();
+    }));
+    const ren=this.shadowRoot.querySelector('[data-rule-enabled]');if(ren)ren.addEventListener('change',()=>{
+      this._sharedRules[this._editRule].enabled=ren.checked;this._markSharedDirty();});
+    const presetName=this.shadowRoot.querySelector('[data-preset-name]');if(presetName)presetName.addEventListener('change',()=>{
+      this._sharedProfiles[this._editPreset].name=presetName.value;this._markSharedDirty();});
+    this.shadowRoot.querySelectorAll('[data-preset-target]').forEach(x=>x.addEventListener('change',()=>{
+      const p=this._sharedProfiles[this._editPreset];if(!p)return;p.targets=this._zones.filter(z=>this.shadowRoot.querySelector(`[data-preset-target="${z.key}"]`)?.checked).map(z=>z.key);
+      this._markSharedDirty();}));
+    this.shadowRoot.querySelectorAll('[data-preset-field]').forEach(x=>x.addEventListener('change',()=>{
+      const p=this._sharedProfiles[this._editPreset];if(!p)return;const k=x.dataset.presetField;
+      p.settings[k]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
+      this._markSharedDirty();if(['schedule_mode','set_color_temperature'].includes(k))this._render();else {const el=this.shadowRoot.querySelector('[data-preset-schedule]');if(el)el.innerHTML=this._schedulePreview({...this._defaults,...p.settings});}}));
+    this.shadowRoot.querySelectorAll('[data-manual-preset]').forEach(x=>{x.addEventListener('input',()=>{if(this._manualPreset)this._manualPreset[x.dataset.manualPreset]=x.value;});if(x.dataset.manualPreset==='kind')x.addEventListener('change',()=>{if(this._manualPreset){this._manualPreset.domain=x.value==='entity'?'binary_sensor':'';if(x.value==='entity')this._manualPreset.gesture='single';this._render();}});});
+    const converterFilter=this.shadowRoot.getElementById('converter-filter');converterFilter?.addEventListener('change',()=>{this._converterFilter=converterFilter.value;this._converterPage=0;this._converterInstalledPage=0;this._render();const models=this.shadowRoot.getElementById('bundled-converter-models');if(models)models.open=true;});
+    const converterSearch=this.shadowRoot.getElementById('converter-search');converterSearch?.addEventListener('input',()=>{this._converterQuery=converterSearch.value;this._converterPage=0;this._converterInstalledPage=0;const pos=converterSearch.selectionStart;this._render();const e=this.shadowRoot.getElementById('converter-search');const models=this.shadowRoot.getElementById('bundled-converter-models');if(models&&this._converterQuery)models.open=true;e?.focus();e?.setSelectionRange(pos,pos);});
+    const inventorySearch=this.shadowRoot.getElementById('inventory-search');inventorySearch?.addEventListener('input',()=>{this._inventoryQuery=inventorySearch.value;const pos=inventorySearch.selectionStart;this._render();const e=this.shadowRoot.getElementById('inventory-search');e?.focus();e?.setSelectionRange(pos,pos);});
+    const inventoryFilter=this.shadowRoot.getElementById('inventory-filter');inventoryFilter?.addEventListener('change',()=>{this._inventoryFilter=inventoryFilter.value;this._render();});
+    const catalogProvider=this.shadowRoot.getElementById('catalog-provider');catalogProvider?.addEventListener('change',()=>{this._catalogProvider=catalogProvider.value;this._catalogPage=0;this._render();});
+    const librarySearch=this.shadowRoot.getElementById('switch-library-search');librarySearch?.addEventListener('input',()=>{this._libraryQuery=librarySearch.value;this._catalogPage=0;const pos=librarySearch.selectionStart;this._render();const e=this.shadowRoot.getElementById('switch-library-search');e?.focus();e?.setSelectionRange(pos,pos);});
+    for(const id of ['tasmota-type','tasmota-behavior','tasmota-polarity']){const el=this.shadowRoot.getElementById(id);if(el)el.addEventListener('change',()=>{const choice=this._tasmotaSelections();if(id==='tasmota-type')choice.behavior=choice.switch_type==='momentary'?'dimmer':'toggle';this._tasmotaChoice=choice;this._tasmotaPlan=null;this._render();});}
+    const tasmotaConsole=this.shadowRoot.getElementById('tasmota-console');if(tasmotaConsole)tasmotaConsole.addEventListener('input',()=>{this._tasmotaConsole=tasmotaConsole.value;});
+    for(const channel of ['l1','l2']){const target=this.shadowRoot.getElementById('aqara-t2-light-'+channel);if(target)target.addEventListener('change',()=>{if(this._aqaraTargets?.id!==this._deviceId)this._aqaraTargets={id:this._deviceId};this._aqaraTargets[channel]=target.value;});}
+    const aqaraType=this.shadowRoot.getElementById('aqara-t2-type');if(aqaraType)aqaraType.addEventListener('change',()=>{if(this._busy||this._learning)return;this._aqaraChoice={id:this._deviceId,type:aqaraType.value};this._render();});
+    const mapping=this.shadowRoot.getElementById('setup-mapping');if(mapping)mapping.addEventListener('change',()=>{this._setupChoice={draft:this._draft,device:this._deviceId,id:mapping.value};this._render();});
+    const dev=this.shadowRoot.getElementById('learn-device');if(dev)dev.addEventListener('change',()=>{if(this._busy||this._learning)return;this._error='';this._inventoryReviewDevice='';this._setupChoice=null;this._deviceId=dev.value;this._tasmotaConsole='';this._tasmotaReview=null;this._tasmotaPlan=null;this._tasmotaChoice=null;this._tasmotaAutoDevice='';this._tasmotaReadState=null;this._tasmotaReadError='';this._tasmotaNeedsRead=false;this._tasmotaCompletion=null;this._tasmotaRolloutOrigin=null;this._tasmotaRelatedErrors={};this._tasmotaWizardOpen='';if(this._recipeUpdateReview?.tasmotaReview){this._recipeUpdateRequest=null;this._recipeUpdateReview=null;}this._firmwareRetest=null;this._remoteRole='';this._deviceInfo=null;this._doubleTest=null;this._inputCalibration=[];this._guidedResult=null;this._render();if(this._deviceId)this._scan();});
+    const entry=this.shadowRoot.getElementById('entry-select');if(entry)entry.addEventListener('change',()=>{
+      if(!this._guardEdits()){entry.value=this._entryId;return;}
+      this._wizardStep=null;this._wizardResumeStep=null;this._entryId=entry.value;this._resetLightsSelection();this._visibilityDraft=null;this._visibilityDirty=false;this._visibilityZone='';this._mapFocus='';this._mapArea='';this._simResult=null;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._sharedDirty=false;const first=this._zones[0];this._zoneKey=first?.key||'';this._draft=this._makeDraft(first);this._dirty=false;this._recipeUpdateReview=null;this._recipeUpdateRequest=null;this._render();if(['dashboard','switch-library'].includes(this._mode))this._refreshRecipeAvailability();});
+  }
+,
+  async _act(action,button){
+    if(action==='link-setup-choice'){
+      if(this._mode!=='zone'||this._busy||this._learning||this._inputLearningPending)return;
+      const choice=this._setupSelection();
+      if(!choice||choice.id!==button.dataset.choiceId||choice.blocked||choice.linked)return;
+      await this._act(choice.type==='preset'?'use-switch-preset':'use-advertised-recipe',{dataset:{presetId:choice.recipe.id,recipeId:choice.recipe.id,setupChoice:choice.id}});return;
+    }
+    if(action==='open-input-learning'){this._openInputLearning();return;}
+    if(action==='close-input-learning'){await this._closeInputLearning();return;}
+    if(action==='select-input-learning'||action==='retry-input-learning'){
+      if(!this._inputLearningCurrent()||this._learning||this._inputLearningPending)return;
+      if(action==='select-input-learning'&&['guided','basic','double'].includes(button.dataset.kind))this._inputLearningDialog.kind=button.dataset.kind;
+      this._guidedResult=null;this._doubleTest=null;this._inputCalibration=[];this._error='';this._render();return;
+    }
+    if(action==='start-input-learning'){
+      if(!this._inputLearningCurrent()||this._learning||this._inputLearningPending)return;
+      const d=this._inputLearningDialog;await this._learningOperation(()=>this._startLearn(d.kind==='double',d.kind==='guided',d.role,d.source));return;
+    }
+    if(action==='input-binding-cancel'){this._inputBindingReview=null;this._render();return;}
+    if(action==='input-binding-apply'){await this._applyInputBindingReview();return;}
+    if(action==='mapping-switch-open'){
+      if(this._busy||this._learning||this._dirty||this._sharedDirty||this._visibilityDirty||this._mappingSwitchReview)return;
+      const r={entry_id:this._entryId,device_id:button.dataset.deviceId,light_key:button.dataset.zoneKey,group:button.dataset.group};
+      if(!r.entry_id||!r.device_id||!r.light_key||!r.group)return;
+      this._mappingSwitchReview=r;await this._previewMappingSwitch(r);return;
+    }
+    if(action==='mapping-switch-close'){if(!this._busy){this._mappingSwitchReview=null;this._render();}return;}
+    if(action==='mapping-switch-refresh'){if(!this._busy&&this._mappingSwitchReview)await this._previewMappingSwitch(this._mappingSwitchReview);return;}
+    if(action==='mapping-switch-apply'){
+      const r=this._mappingSwitchReview,selected=r?.data?.options?.find(o=>o.plan_hash===r.selected);
+      if(this._busy||this._learning||!selected||r.entry_id!==this._entryId||this._dirty||this._sharedDirty||this._visibilityDirty)return;
+      this._busy=true;r.error='';this._render();
+      try{
+        await this._ws('mapping_switch_apply',{entry_id:r.entry_id,device_id:r.device_id,light_key:r.light_key,group:r.group,revision:r.data.revision,plan_hash:selected.plan_hash});
+        this._mappingSwitchReview=null;this._recipeAvailabilityResult=null;this._recipeAvailabilityRequest=null;this._busy=false;await this._load(true);
+        if(this._mode==='switch-library'){if(this._deviceId===r.device_id)this._deviceInfo=null;await this._loadSwitchLibrary();if(this._deviceId===r.device_id&&this._switchLibraryTab==='learn')await this._scan(false);}
+        else await this._refreshRecipeAvailability();
+        this._message=this._t("Replacement mapping saved. Physically test the switch.");
+      }catch(e){if(this._mappingSwitchReview===r){r.error=String(e.message||e);r.data=null;r.selected='';}else this._error=String(e.message||e);}
+      finally{this._busy=false;this._render();}
+      return;
+    }
+
+    if(['named-schedule','basic-schedule','add-period','remove-period'].includes(action)){const scope=button.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;v.schedule_periods??=[];if(action==='named-schedule'){v.schedule_periods=['day','evening','night'].map(p=>({name:label(p),category:p,anchor:v.schedule_mode==='sun'&&p==='day'?'sunrise':'clock',time:String(v[p+'_start']||this._defaults[p+'_start']||'07:00').slice(0,5),offset:0,weekdays:[0,1,2,3,4,5,6],brightness:v[p+'_brightness']??85,kelvin:v[p+'_kelvin']??4000}));v.schedule_interpolation='step';}else if(action==='basic-schedule'){if(!window.confirm(this._t("Remove the named periods and return to the preserved three-period schedule?")))return;v.schedule_periods=[];v.schedule_interpolation='step';}else if(action==='add-period'){if(v.schedule_periods.length>=24)return;let i=v.schedule_periods.length+1;while(v.schedule_periods.some(p=>p.name===this._t("Period ")+i))i++;v.schedule_periods.push({name:this._t("Period ")+i,category:'day',anchor:'clock',time:'12:00',offset:0,weekdays:[0,1,2,3,4,5,6],brightness:75,kelvin:3500});}else{if(v.schedule_periods.length===1){this._error=this._t("Use three periods to leave the schedule designer.");this._render();return;}v.schedule_periods.splice(Number(button.dataset.index),1);}this._periodChanged(scope);return;}
+    if(action==='replace-output'){if(this._dirty||this._sharedDirty||this._learning){this._error=this._t("Save or discard your draft before replacing an output.");this._render();return;}const old=button.dataset.old,newId=this.shadowRoot.getElementById(button.dataset.replacementPicker)?.value;if(!newId||newId===old){this._error=this._t("Choose a replacement output.");this._render();return;}const req={entry_id:this._entryId,light_key:this._zoneKey,old,new:newId,revision:this._entry.revision};try{const p=await this._ws('replace_output',req);const describe=x=>`${x.state} · ${x.color_modes.join(', ')||this._t("ON/OFF or unknown")} · ${x.transition?this._t("native transition"):this._t("no reported native transition")}`;if(!window.confirm(this._t("Replace {0} with {1}?\n\nOld: {2}\nNew: {3}\n\n{4} managed lights, {5} shared behaviors updated. The generated light ID stays unchanged. Native HA references are not rewritten. Verify the physical wiring. No device commands will be sent.",{0:(p.old),1:(p.new),2:(describe(p.before)),3:(describe(p.after)),4:(p.changed_lights),5:(p.changed_shared_behaviors)})))return;await this._ws('replace_output',{...req,apply:true});await this._load();this._message=this._t("Physical output replaced; test normal ON and OFF.");this._render();}catch(e){this._error=String(e.message||e);this._render();}return;}
+    if(action==='resume-scheme'||action==='occupancy-suspend'||action==='occupancy-resume'){try{const args={entry_id:this._entryId,light_key:button.dataset.key};if(action==='resume-scheme')await this._ws('resume_scheme',args);else await this._ws('suspend_occupancy',{...args,minutes:action==='occupancy-suspend'?30:0});}catch(e){this._error=String(e.message||e);this._render();}return;}
+    if(action==='apply-calibration'){const i=Number(button.dataset.index);const input=this._draft.sources[i];if(input?.kind==='entity'&&['on','off'].includes(button.dataset.edge)&&this._draft.entity_behavior!=='follow'){input.press_edge=button.dataset.edge;this._dirty=true;this._render();}return;}
+
+    if(action==='own-rename'||action==='em-edit'){if(this._busy||this._entityEdit)return;if(this._dirty||this._sharedDirty||this._visibilityDirty||this._learning){this._error=this._t("Save or discard pending changes and finish input testing before renaming.");this._render();return;}const id=button.dataset.entity,meta=this._entityMeta[id];if(!this._ownedEntities().has(id))return;if(!meta?.registry_id){this._error=this._t("Refresh entity data to select this entity.");this._render();return;}this._entityEdit={id,registryId:meta.registry_id,name:action==='own-rename'?this._draft.name:meta.name||this._entityName(id),renameId:true,repairFrom:button.dataset.previous||'',origin:action};this._entityPlan=null;this._error='';this._message='';this._render();return;}
+    if(action==='em-refresh'){if(this._busy)return;this._entityPlan=null;await this._load();await this._act('em-history');return;}
+    if(action==='em-queue-build'){if(this._busy)return;this._renameQueue=(this._renameSelection||[]).filter(id=>this._ownedEntities().has(id)&&this._entityMeta[id]?.registry_id).map(id=>({id,registryId:this._entityMeta[id].registry_id,name:((this._renamePrefix||'')+(this._entityMeta[id].name||this._entityName(id))+(this._renameSuffix||'')).trim()}));this._renameSelection=[];this._render();return;}
+    if(action==='em-queue-clear'){if(this._busy)return;this._renameQueue=[];this._render();return;}
+    if(action==='em-queue-next'){if(this._busy||!this._renameQueue?.length)return;const d=this._renameQueue[0];if(!this._ownedEntities().has(d.id)||this._entityMeta[d.id]?.registry_id!==d.registryId){this._renameQueue.shift();this._error=this._t("Queued entity changed; skipped. Refresh and reselect if needed.");this._render();return;}this._entityEdit={...d,renameId:true,queued:true};this._entityPlan=null;this._error='';this._render();return;}
+    if(action==='em-cancel'||action==='em-cancel-plan'){if(this._busy)return;const d=this._entityEdit;this._entityPlan=null;this._error='';if(action==='em-cancel')this._entityEdit=null;this._render();if(action==='em-cancel')this._focusRenameOrigin(d);return;}
+    if(['em-history','em-preview','em-apply','em-rollback','em-backup','em-audit'].includes(action)){
+      if(this._busy)return;const d=this._entityEdit,p=this._entityPlan;let renamedId;if(action==='em-preview'&&!d||action==='em-apply'&&!p)return;
+      if(action==='em-apply'&&!window.confirm(this._t("Apply the reviewed rename? Unselected references and manual review items will not be changed.")))return;
+      if(action==='em-rollback'&&!window.confirm(this._t("Restore the original name, ID and reviewed configuration changes?")))return;
+      this._busy=true;this._error='';this._message='';this._render();try{
+        if(action==='em-audit')this._entityAudit=await this._ws('entity_audit');
+        if(action==='em-backup'){if(!window.confirm(this._t("Rename backups may contain complete HA YAML files or dashboard configurations, including private values. Keep them private and do not attach them to public issues. Download?")))return;const backup=await this._ws('entity_backup',{operation:button.dataset.operation});const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='lightlayer-rename-backup-'+backup.id+'.json';a.click();URL.revokeObjectURL(url);}
+        if(action==='em-history'){this._entityHistory=await this._ws('entity_history');this._entityEvents=await this._ws('entity_events');}
+        if(action==='em-preview'){this._entityPlan=await this._ws('entity_preview',{entity_id:d.id,registry_id:d.registryId,name:d.name,rename_id:d.renameId,repair_from:d.repairFrom||'',target_id:d.targetId||''});this._entitySelected=[];this._entityReload=false;}
+        if(action==='em-apply'||action==='em-rollback'){const result=action==='em-apply'?await this._ws('entity_apply',{token:p.token,indices:this._entitySelected,reload:this._entityReload}):await this._ws('entity_rollback',{operation:button.dataset.operation});if(action==='em-apply'&&d?.queued&&this._renameQueue?.[0]?.id===d.id)this._renameQueue.shift();this._entityPlan=null;this._entityEdit=null;if(action==='em-apply')renamedId=result.new;this._busy=false;await this._load();this._entityHistory=await this._ws('entity_history');this._entityEvents=await this._ws('entity_events');this._message=`${result.status}: ${result.old} → ${result.new}`;if(result.warnings?.length)this._error=result.warnings.join('; ');}
+      }catch(e){this._error=String(e.message||e);if(action==='em-apply')this._entityPlan=null;}finally{this._busy=false;this._render();if(renamedId)this._focusRenameOrigin(d,renamedId);}return;}
+
+    if(action==='zone-history'||action==='all-history'){const before=this._historyFilters;this._historyFilters={query:'',zone:action==='zone-history'?button.dataset.key:'',kind:''};this._global('activity');if(this._mode!=='activity')this._historyFilters=before;return;}
+    if(action==='add-condition'||action==='remove-condition'){const r=this._draft.behaviors[Number(button.dataset.index)];r.conditions??=[];if(action==='add-condition')r.conditions.push({entity_id:'',condition:'on',empty_value:'',threshold:10,hysteresis:2});else r.conditions.splice(Number(button.dataset.condition),1);this._dirty=true;this._render();return;}
+    if(action==='add-behavior'){const kind=button.dataset.kind;if(!['when','wake_up','while','motion'].includes(kind)||kind==='motion'&&(this._draft.behaviors||[]).some(r=>r.type==='motion'))return;this._newBehavior(kind);this._dirty=true;this._render();const el=this.shadowRoot.getElementById(kind==='when'?`lightlayer-local-${this._draft.rules.length-1}`:`lightlayer-behavior-${this._draft.behaviors.length-1}`);if(el){el.open=true;el.scrollIntoView({block:'start'});}return;}
+    if(action==='remove-behavior'||action==='move-behavior'){const rows=this._draft[button.dataset.scope];const i=Number(button.dataset.index);if(action==='remove-behavior'){rows.splice(i,1);}else{const j=i+Number(button.dataset.direction);if(j<0||j>=rows.length)return;[rows[i],rows[j]]=[rows[j],rows[i]];}this._dirty=true;this._render();return;}
+
+    if(action==='cancel-sleep'){const entry=this._entryId;const key=button.dataset.sleepKey;button.disabled=true;try{await this._ws('cancel_sleep_fade',{entry_id:entry,light_key:key});}catch(e){this._error=e.message||String(e);this._render();}finally{button.disabled=false;}return;}
+
+    if(action==='zone-visibility'){const zone=this._zoneKey;this._global('visibility');if(this._mode==='visibility'){this._visibilityZone=zone;this._render();}return;}
+    if(action==='vis-clear-overrides'){if(!window.confirm(this._t("Reset all individual visibility exceptions to the controller default?")))return;this._visibilityDraft.overrides={};this._visibilityDirty=true;this._render();return;}
+    if(action==='vis-discard'){this._visibilityDraft=null;this._visibilityDirty=false;this._render();return;}
+    if(action==='vis-save'){if(this._busy)return;if(!window.confirm(this._t("Apply the visibility policy? Eligible entities set to Hide will be hidden again, including entities manually made visible in HA.")))return;this._busy=true;this._error='';this._message='';this._render();try{const result=await this._ws('save_visibility',{entry_id:this._entryId,policy:this._visibilityDraft,previous:this._visibilityPolicy(),revision:this._entry.revision});this._visibilityDirty=false;this._visibilityDraft=null;this._busy=false;await this._load();if(result.errors?.length)this._error=this._t("Settings saved, but some registry changes failed: ")+result.errors.join(', ');else this._message=this._t("Visibility policy applied. Check the actual registry states below. No light or relay commands were sent.");}catch(e){this._error=String(e.message||e);}finally{this._busy=false;this._render();}return;}
+
+    if(action==='map-clear'||action==='map-unfocus'){this._mapFocus='';if(action==='map-clear'){this._mapQuery='';this._mapArea='';}this._render();return;}
+    if(action==='download-switch-library'){
+      try{const data=await this._ws('switch_library');if(!data.available)throw new Error(this._t("Switch library unavailable."));const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='lightlayer-switch-library.json';a.click();URL.revokeObjectURL(url);}catch(e){this._error=String(e.message||e);this._render();}return;
+    }
+
+    if(action==='download-debug'){
+      if(!this._entryId)return;if(!window.confirm(this._t("Detailed debug logs include your entity and device identifiers, names, rules, timestamps and possibly private error details. Download locally and review before sharing. Continue?")))return;const id=this._entryId;this._error='';if(button)button.disabled=true;
+      try{const report=await this._ws('debug_report',{entry_id:id});
+        const stamp=new Date().toISOString().replace(/[:.]/g,'-');
+        const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+        const a=document.createElement('a');a.href=url;a.download=`lightlayer-debug-${id.slice(0,8)}-${stamp}.json`;
+        document.body.appendChild(a);try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      }catch(e){this._error=this._t("Unable to download debug logs: ")+String(e.message||e);}
+      finally{if(button)button.disabled=false;this._render();}return;
+    }
+
+    if(action==='fetch-activity'||action==='scan-conflicts'||action==='simulate-rule'){
+      if(!this._entryId)return;const id=this._entryId;const index=this._editRule;const signature=JSON.stringify(this._sharedRules);this._error='';if(button)button.disabled=true;
+      try{if(action==='fetch-activity'){const data=await this._ws('activity',{entry_id:id});this._activity=data;this._activityEntry=id;}else if(action==='scan-conflicts'){const data=await this._ws('conflicts',{entry_id:id});this._conflicts=data;this._conflictEntry=id;}else{const data=await this._ws('simulate',{entry_id:id,rules:this._sharedRules,rule_index:index,mode:this._simMode||'current',profile:this._simProfile||'current',light_state:this._simState||'current',gesture:this._simGesture||'toggle'});if(signature===JSON.stringify(this._sharedRules))this._simResult={entry:id,index,data};}}
+      catch(e){this._error=String(e.message||e);}finally{this._render();}return;
+    }
+
+    if(action==='refresh-view'){this._render();return;}
+    if(action==='enable-power-relay'){if(!this._draft||this._busy||this._learning||this._wiringVisibility().relays)return;this._draft.lighting_type='SMART_RELAY_SMART_LIGHT';this._dirty=true;this._error='';this._render();return;}
+    if(action==='bulk-lights'){if(!this._wiringVisibility().lights)return;const f=this._pickerFilters['add-light']||{};if(!f.area&&!f.query?.trim()){this._error=this._t("Choose an HA Area or enter a search before adding matching lights.");this._render();return;}
+      const taken=new Set(this._entries.flatMap(e=>(e.managed_lights||[]).flatMap(z=>[...(z.lights||[]),...(z.relay_outputs||[]),...(z.behaviors||[]).map(r=>r.target)].filter(Boolean))));
+      const selected=[...this.shadowRoot.getElementById('add-light').options].filter(o=>o.value&&o.dataset.matches==='yes'&&!taken.has(o.value)&&!this._draft.lights.includes(o.value)&&this._entityMeta[o.value]?.platform!=='lightlayer').map(o=>o.value);
+      if(!selected.length){this._error=this._t("No unassigned matching lights to add.");this._render();return;}
+      if(!window.confirm(this._t("Add ")+selected.length+this._t(" matching lights to this light draft?\n\n")+selected.join('\n')+this._t("\n\nExisting lights are not modified. No light commands are sent.")))return;
+      this._draft.lights.push(...selected);this._suggestNewArea();this._dirty=true;this._error='';this._message=this._t("Added {0} light(s) to the draft. Save to apply.",{0:(selected.length)});this._render();return;}
+
+    if(action==='duplicate-rule'){const original=this._sharedRules[Number(button.dataset.index)];if(!original)return;this._sharedRules.push({...this._clone(original),id:'',name:original.name+this._t(" (copy)"),enabled:false});this._editRule=this._sharedRules.length-1;this._markSharedDirty();this._render();return;}
+
+    if(action==='select-controller'){
+      if(!this._guardEdits())return;
+      this._entryId=button.dataset.entryId;this._resetLightsSelection();this._visibilityDraft=null;this._visibilityDirty=false;this._visibilityZone='';this._mapFocus='';this._mapArea='';this._simResult=null;
+      this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);
+      this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);
+      this._sharedDirty=false;this._dirty=false;
+      const first=this._zones[0];this._zoneKey=first?.key||'';
+      this._draft=this._makeDraft(first);this._mode='dashboard';this._render();return;
+    }
+    if(action==='choose-backup'){
+      if(this._busy)return;
+      const picker=[...this.shadowRoot.querySelectorAll('[data-import-controller]')].find(x=>x.dataset.importController===button.dataset.entryId);
+      if(picker){picker.value='';picker.click();}return;
+    }
+    if(action==='export-controller'){
+      const entry=this._entries.find(e=>e.id===button.dataset.entryId);
+      if(!entry)return;
+      const blob=new Blob([JSON.stringify({schema_version:4,name:entry.title,managed_lights:entry.managed_lights.map(z=>({...z,area_id:Object.hasOwn(entry.entity_areas||{},z.key)?entry.entity_areas[z.key]||'':z.area_id})),
+        shared_behaviors:entry.shared_behaviors,lighting_schemes:entry.lighting_schemes,visibility_policy:entry.visibility_policy},null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;
+      a.download=`lightlayer-backup-${entry.id.slice(0,8)}.json`;a.click();URL.revokeObjectURL(url);return;
+    }
+    if(action==='remove-controller'){
+      const entry=this._entries.find(e=>e.id===button.dataset.entryId);
+      if(!entry)return;
+      const typed=window.prompt(this._t("Remove controller “{0}” and its {1} virtual light(s)?\n\nThis cannot be undone. Physical Zigbee devices and relay states will NOT be changed.\n\nType REMOVE to confirm:",{0:(entry.title),1:(entry.managed_lights.length)}));
+      if(typed!=='REMOVE')return;
+      this._busy=true;this._error='';
+      try{await this._ws('remove_controller',{entry_id:entry.id,confirmation:`REMOVE ${entry.id}`});
+        this._entryId='';this._resetLightsSelection();this._zoneKey='';this._draft=null;this._sharedDirty=false;this._dirty=false;
+        this._busy=false;await this._load();this._mode='controllers';this._message=this._t("Controller removed from Home Assistant. Physical relay states were not modified.");
+      }catch(e){this._error=this._t("Removal failed: {0}",{0:(e.message||e)});}
+      finally{this._busy=false;this._render();}return;
+    }
+    if(action==='new-rule'){
+      this._sharedRules.push({id:'',name:this._t("New behavior"),enabled:true,targets:this._zones[0]?[this._zones[0].key]:[],
+        trigger:this._newPhysicalTrigger(this._ruleSources.map(x=>x.source),true),when:{period:'any',light_state:'any',cooldown:0},action:{type:'toggle'}});
+      this._editRule=this._sharedRules.length-1;this._markSharedDirty();this._render();return;}
+    if(action==='edit-rule'){this._simResult=null;this._editRule=Number(button.dataset.index);this._render();return;}
+    if(action==='close-rule'){this._editRule=-1;this._render();return;}
+    if(action==='remove-rule'){this._sharedRules.splice(Number(button.dataset.index),1);this._editRule=-1;this._markSharedDirty();this._render();return;}
+    if(action==='new-preset'){
+      const sourceZone=this._zones.find(z=>z.key===this._zoneKey);
+      const settings={};for(const k of ['schedule_mode','profile_apply_mode','day_start','day_brightness','day_kelvin','evening_start','evening_brightness','evening_kelvin','night_start','night_brightness','night_kelvin','fade_in','fade_out','delay_ms','fade_strategy','reverse_off'])settings[k]=sourceZone?.[k]??this._defaults[k];
+      const initialZone=[];settings.schedule_periods=this._clone(sourceZone?.schedule_periods||[]);settings.schedule_interpolation=sourceZone?.schedule_interpolation||'step';settings.set_color_temperature=sourceZone?.set_color_temperature??true;
+      this._sharedProfiles.push({id:'',name:this._t("New lighting scheme"),targets:initialZone,settings});
+      this._editPreset=this._sharedProfiles.length-1;this._markSharedDirty();this._render();return;}
+    if(action==='edit-preset'){this._editPreset=Number(button.dataset.index);this._render();return;}
+    if(action==='close-preset'){this._editPreset=-1;this._render();return;}
+    if(action==='remove-preset'){const p=this._sharedProfiles[Number(button.dataset.index)];if(p?.targets.length&&!window.confirm(this._t("Delete this scheme? Assigned lights will return to their preserved custom settings.")))return;this._sharedProfiles.splice(Number(button.dataset.index),1);this._editPreset=-1;this._markSharedDirty();this._render();return;}
+    if(action==='discard-shared'){if(!this._guardEdits())return;this._sharedDirty=false;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._editRule=-1;this._editPreset=-1;this._render();return;}
+    if(action==='save-shared'){await this._saveShared();return;}
+    if(action==='open-shared'){this._global('profiles');return;}
+    if(action==='new-zone'){this._newZone();return;}
+    if(action==='wizard-step'){if(this._wizardStep!=null)this._wizardGo(Number(button.dataset.step));return;}
+    if(action==='wizard-cancel'){if(this._wizardStep!=null)this._global(this._wizardOrigin);return;}
+    if(action==='wizard-full-editor'){if(this._zoneKey||this._wizardStep==null||this._learning||this._busy)return;this._wizardResumeStep=this._wizardStep;this._wizardStep=null;this._error='';this._render();return;}
+    if(action==='wizard-resume'){if(this._zoneKey||this._wizardResumeStep==null||this._learning||this._busy)return;this._wizardStep=this._wizardResumeStep;this._wizardResumeStep=null;this._error='';this._render();return;}
+
+    if(action==='discard'){this._chooseZone(this._zoneKey);return;}
+    if(action==='save-zone'){await this._save();return;}
+    if(action==='delete-zone'){await this._delete();return;}
+    if(action==='scan-device'){if(this._busy||this._learning)return;if(this._isTasmotaDevice(this._devices.find(d=>d.id===this._deviceId)))this._tasmotaAutoDevice='';await this._scan();return;}
+    if(action==='firmware-retest-device'){if(this._mode!=='switch-library'||this._busy||this._learning)return;const r=this._library?.firmware_retests?.find(x=>x.device_id===button.dataset.deviceId&&x.preset_id===button.dataset.presetId);if(!r)return;this._firmwareRetest=r;this._deviceId=r.device_id;if(!this._devices.some(d=>d.id===r.device_id))this._devices.push({id:r.device_id,name:r.name,manufacturer:r.preset.device.manufacturer,model:r.preset.device.model,fingerprint:r.preset.device});this._deviceInfo=null;this._guidedResult=null;this._switchLibraryTab='learn';await this._scan();return;}
+    if(action==='switch-library-tab'){const tab=['official','converters','matter'].includes(button.dataset.tab)?'catalog':button.dataset.tab;if(this._mode!=='switch-library'||this._learning||this._busy||!['installed','catalog','local','learn','review'].includes(tab))return;this._tasmotaConsole='';this._tasmotaReview=null;this._tasmotaPlan=null;this._tasmotaChoice=null;this._tasmotaAutoDevice='';this._tasmotaReadState=null;this._tasmotaReadError='';this._tasmotaNeedsRead=false;this._tasmotaCompletion=null;this._tasmotaRolloutOrigin=null;this._tasmotaRelatedErrors={};this._tasmotaWizardOpen='';if(this._recipeUpdateReview?.tasmotaReview){this._recipeUpdateRequest=null;this._recipeUpdateReview=null;}this._inventoryReturnZone='';this._inventoryReviewDevice='';this._catalogModel='';this._catalogContext=null;this._catalogProvider='all';this._catalogPage=0;this._libraryQuery='';this._switchLibraryTab=tab;if(tab==='installed'){this._render();await this._loadSwitchLibrary();return;}if(tab==='learn'&&this._deviceId){if(this._deviceInfo?.id===this._deviceId&&this._deviceInfo.fingerprint?.integrations?.includes('tasmota')){await this._readTasmotaConfig();return;}if(this._isTasmotaDevice(this._devices.find(d=>d.id===this._deviceId))){this._deviceInfo=null;this._error='';this._render();await this._scan();return;}}this._render();return;}
+    if(action==='open-catalog-model'){
+      if(this._mode!=='switch-library'||this._busy||this._learning)return;
+      const model=this._catalogModels().find(m=>m.key===button.dataset.modelKey);if(!model)return;
+      this._catalogContext={origin:this._catalogModel?(this._catalogContext?.origin||this._switchLibraryTab):(this._switchLibraryTab||'installed'),device:button.dataset.deviceId||'',zone:button.dataset.zoneKey||'',group:button.dataset.group||'',recipe:button.dataset.presetId||''};
+      this._recipeUpdateRequest=null;this._recipeUpdateReview=null;this._catalogModel=model.key;const requested=model.recipes.find(p=>p.id===button.dataset.presetId);this._switchLibraryTab=requested?(this._libraryRecipe(requested)?'catalog':'local'):this._switchLibraryTab==='local'?'local':'catalog';this._render();this.shadowRoot.querySelector('.page-title')?.scrollIntoView?.({block:'start'});return;
+    }
+    if(action==='back-catalog-model'){
+      if(this._mode!=='switch-library'||this._busy||this._learning)return;
+      const origin=this._catalogContext?.origin;this._recipeUpdateRequest=null;this._recipeUpdateReview=null;this._catalogModel='';this._catalogContext=null;this._switchLibraryTab=origin==='installed'?'installed':origin==='learn'?'learn':origin==='local'?'local':'catalog';this._render();return;
+    }
+    if(action==='catalog-page'){this._catalogPage=Math.max(0,(this._catalogPage||0)+Number(button.dataset.step));this._render();return;}
+    if(action==='link-matching-recipe'){await this._linkMatchingRecipe(button);return;}
+    if(action==='resolve-converter-mapping'){await this._resolveConverterMapping(button.dataset.matchId,button.dataset.decision);return;}
+    if(action==='resolve-recipe-duplicate'){await this._resolveDuplicate(button.dataset.matchId,button.dataset.decision);return;}
+    if(action==='refresh-switch-library'){await this._loadSwitchLibrary();return;}
+    if(action==='extend-profile'){
+      if(this._busy||this._learning)return;
+      const base=(this._library?.presets||[]).find(p=>p.id===button.dataset.presetId);if(!base)return;
+      this._manualPreset={...this._manualDefaults(base.device),baseId:base.id,baseKind:base.kind,baseSnapshot:this._clone(base),variant_name:(base.variant?.name||base.device.model)+' — '+this._t("Custom"),kind:base.kind,actions:(base.actions||[]).join(', '),button:base.button,entity_marker:base.entity_marker,domain:base.domain,edge:base.edge||'both',gesture:base.gesture,window_ms:base.window_ms,gap_ms:base.gap_ms,...Object.fromEntries(['operation_mode','detach_relay','external_trigger_mode','switch_type'].map(k=>['mode_'+k,(base.modes?.[k]||[]).join(', ')]))};
+      this._switchLibraryTab='local';this._catalogModel='';this._catalogContext=null;this._render();return;
+    }
+    if(action==='new-manual-preset'||action==='manual-from-device'){this._manualPreset=this._manualDefaults(action==='manual-from-device'?this._deviceInfo?.fingerprint:{});if(this._mode==='switch-library'){this._switchLibraryTab='local';this._catalogModel='';}this._render();return;}
+    if(action==='cancel-manual-preset'){this._manualPreset=null;this._render();return;}
+    if(action==='save-manual-preset'){await this._saveManualPreset();return;}
+    if(action==='delete-switch-preset'){if(!window.confirm(this._t("Remove this saved recipe? Linked lights are not changed.")))return;try{await this._ws('switch_preset_delete',{preset_id:button.dataset.presetId});await this._loadSwitchLibrary();if(this._deviceId)await this._scan();}catch(e){this._error=String(e.message||e);this._render();}return;}
+    if(action==='export-switch-presets'){const presets=(this._library?.presets||[]).filter(p=>p.origin==='learned').map(({id,...p})=>p);const url=URL.createObjectURL(new Blob([JSON.stringify({schema_version:1,presets},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='lightlayer-learned-recipes.json';a.click();URL.revokeObjectURL(url);return;}
+    if(action==='assign-input-behavior'){const s=this._draft?.sources?.[Number(button.dataset.index)],gesture=button.dataset.gesture;if(!s||this._learning||!this._inputGestures(this._draft,s).includes(gesture))return;const routes=this._gestureAssignments(this._draft,s,gesture);if(routes.local.length||routes.routed.length||routes.fallback||routes.sharedOnly)return;if((this._draft.rules||[]).length>=40){this._error=this._t("Input or rule limit reached.");this._render();return;}this._newBehavior('when');const rule=this._draft.rules.at(-1);Object.assign(rule,{name:this._gestureTitle(gesture),enabled:false,trigger:{type:'input',source:this._sourceId(s),gesture}});if(['toggle','on','off'].includes(gesture))rule.action.type=gesture;if(gesture==='rotate')rule.action={type:'brightness_step',step_pct:s.remote_role?.endsWith('_down')?-5:5};this._dirty=true;this._render();const el=this.shadowRoot.getElementById(`lightlayer-local-${this._draft.rules.length-1}`);if(el){el.open=true;el.scrollIntoView({block:'start'});}return;}
+    if(action==='recipe-updates-review'){const id=button.dataset.presetId,p=(this._library?.presets||[]).find(r=>r.id===id)||this._recipeAvailability?.offers?.find(r=>r.id===id);const tasmota=!!(p?.origin==='learned'&&p.device?.integrations?.includes('tasmota'));if(this._mode==='switch-library'&&!(['catalog','local'].includes(this._switchLibraryTab)&&this._catalogModel))this._switchLibraryTab='review';await this._checkRecipeUpdates(id,true,false,tasmota);this.shadowRoot.querySelector('.recipe-update-review')?.scrollIntoView({block:'nearest'});return;}
+    if(action==='recipe-updates-refresh'){await this._checkRecipeUpdates(this._recipeUpdateReview?.presetId,true,!!this._recipeUpdateReview?.allowFirmwareMismatch,!!this._recipeUpdateReview?.tasmotaReview);return;}
+    if(action==='recipe-updates-firmware'){const review=this._recipeUpdateReview;if(review&&!this._busy&&!this._learning)await this._checkRecipeUpdates(review.presetId,true,!review.allowFirmwareMismatch);return;}
+    if(action==='recipe-updates-apply'){await this._applyRecipeUpdates();return;}
+    if(action==='recipe-updates-dismiss'){this._recipeUpdateRequest=null;this._recipeUpdateReview=null;this._render();return;}
+    if(action==='converter-page'){const key=button.dataset.scope==='installed'?'_converterInstalledPage':'_converterPage';this[key]=Math.max(0,(this[key]||0)+Number(button.dataset.step));this._render();return;}
+    if(action==='return-inventory-origin'){
+      if(this._mode==='switch-library'&&!this._busy&&!this._learning)this._returnInventoryOrigin();return;
+    }
+    if(action==='review-linked-switch'){
+      if(this._mode!=='zone'||!this._zoneKey||this._busy||this._learning||this._dirty)return;
+      const key=this._zoneKey,group=this._inputGroups(this._draft.sources).find(g=>g.key===button.dataset.group);
+      if(!group)return;
+      this._busy=true;this._render();
+      try{
+        await this._loadSwitchLibrary();
+        const info=(this._library?.installed_switches?.devices||[]).find(d=>group.items.every(({source})=>this._inventoryOwns(d,source)));
+        if(!info)throw Error(this._t("The linked switch could not be identified. Inspect it in the Switch library."));
+        this._busy=false;this._mode='switch-library';
+        await this._act('inspect-installed-switch',{dataset:{deviceId:info.id,returnZone:key}});
+      }catch(e){this._error=String(e.message||e);}
+      finally{this._busy=false;this._render();}
+      return;
+    }
+    if(action==='open-reviewed-light'){
+      if(this._mode!=='switch-library'||this._busy||this._learning)return;
+      const device=this._deviceId,key=button.dataset.zoneKey;
+      this._inventoryReturnZone='';this._chooseZone(key);
+      if(this._mode==='zone'&&this._zoneKey===key){this._deviceId=device;await this._scan();this._focusSwitchSection(true);}
+      return;
+    }
+    if(action==='inspect-installed-switch'){
+      if(this._busy||this._learning||this._mode!=='switch-library')return;
+      const info=this._installedDevices().find(d=>d.id===button.dataset.deviceId);if(!info)return;
+      if(!this._devices.some(d=>d.id===info.id))this._devices.push({id:info.id,name:info.name,manufacturer:info.manufacturer,model:info.model,fingerprint:info.fingerprint});
+      this._inventoryReturnZone=button.dataset.returnZone||'';this._inventoryReviewDevice=info.id;this._deviceId=info.id;this._deviceInfo=null;this._guidedResult=null;this._firmwareRetest=(this._library?.firmware_retests||[]).find(r=>r.device_id===info.id)||null;this._tasmotaCompletion=null;this._tasmotaAutoDevice='';this._tasmotaReadState=null;this._tasmotaReview=null;this._tasmotaPlan=null;this._tasmotaChoice=null;this._tasmotaConsole='';this._tasmotaReadError='';this._tasmotaNeedsRead=false;this._tasmotaWizardOpen='';this._switchLibraryTab='learn';this._render();await this._scan();return;
+    }
+    if(['apply-inventory-mapping','decline-inventory-mapping','reopen-inventory-mapping'].includes(action)){
+      if(this._busy||this._learning||this._mode!=='switch-library'||this._deviceInfo?.id!==this._deviceId)return;
+      const info=this._deviceInfo,key=button.dataset.zoneKey,group=button.dataset.group,id=button.dataset.recipeId,type=button.dataset.mappingType;
+      const row=this._inventoryMappings(info).find(r=>r.zone.key===key&&r.group===group&&r.identity&&(r.candidate?.r.id||'')===id&&(r.candidate?.type||'')===type);
+      if(!row)return;
+      if(action==='apply-inventory-mapping')await this._applyInventoryMapping(row);
+      else await this._resolveInventoryReview(row.identity,action.startsWith('decline')?'decline':'reopen');
+      return;
+    }
+    if(['decline-inventory-hardware','reopen-inventory-hardware'].includes(action)){
+      if(this._busy||this._learning||this._mode!=='switch-library'||this._deviceInfo?.id!==this._deviceId)return;
+      const info=this._deviceInfo,field=button.dataset.field;
+      const r=(info.relay_settings||[]).find(r=>r.property===field&&r.status==='different');
+      const identity=r?this._inventoryHardwareIdentity(info,field,r.actual,r.expected):/^aqara_l[12]$/.test(field)?this._inventoryAqaraHardwareIdentity(info,field.slice(6),this._aqaraT2Choice(info)):null;
+      await this._resolveInventoryReview(identity,action.startsWith('decline')?'decline':'reopen');return;
+    }
+    if(action==='apply-relay-detach'){
+      if(this._learning||this._busy||this._deviceInfo?.id!==this._deviceId)return;
+      const info=this._deviceInfo,row=(info.relay_settings||[]).find(r=>r.can_apply&&r.status==='different'&&r.property==='detach_relay_mode');
+      if(!row||!window.confirm(this._t("Enable detached relay mode on this switch? Direct relay control may stop until LightLayer is configured. Relay power is not changed.")))return;
+      this._busy=true;this._error='';this._render();
+      try{await this._ws('relay_detach_apply',{device_id:info.id,expected:row.actual,confirmed:true});await this._scan(false);this._message=this._t("Detached relay setting confirmed. Physically test the switch after linking.");}
+      catch(e){this._error=String(e.message||e);info.relay_settings=[];}
+      finally{this._busy=false;this._render();}return;
+    }
+    if(action==='inspect-converter-device'){if(this._busy||this._learning||this._mode!=='switch-library'||!this._library?.converter_devices?.some(d=>d.id===button.dataset.deviceId))return;const matched=this._library.converter_devices.find(d=>d.id===button.dataset.deviceId);if(!this._devices.some(d=>d.id===matched.id))this._devices.push({id:matched.id,name:matched.name,manufacturer:matched.vendor,model:matched.model});this._deviceId=button.dataset.deviceId;this._firmwareRetest=null;this._deviceInfo=null;this._guidedResult=null;this._switchLibraryTab='learn';await this._scan();this.shadowRoot.getElementById('learn-device-card')?.scrollIntoView({block:'start'});return;}
+    if(action==='aqara-t2-apply'){await this._applyAqaraT2(button.dataset.channel);return;}
+    if(action==='aqara-t2-use'){
+      if(this._mode!=='switch-library'||this._busy||this._learning)return;
+      const channel=button.dataset.channel,info=this._deviceInfo,recipe=this._aqaraChannelRecipe(info,channel),rows=this._aqaraChannelUsage(info,channel),candidate=rows.find(r=>r.zone.key===button.dataset.zoneKey&&(r.status==='update'||r.status==='output'&&rows.length===1)),key=rows.length?(candidate?.zone.key||null):(this._aqaraTargets&&this._aqaraTargets.id===info?.id?this._aqaraTargets[channel]:this.shadowRoot.getElementById('aqara-t2-light-'+channel)?.value);
+      if(!this._aqaraT2Ready(info,recipe)||!this._zones.some(z=>z.key===key)){this._error=this._t("Select a light with matching switch settings first.");this._render();return;}
+      this._chooseZone(key);if(this._mode!=='zone'||this._zoneKey!==key)return;
+      this._deviceId=info.id;await this._act('use-advertised-recipe',{dataset:{recipeId:recipe.id}});return;
+    }
+    if(action==='use-advertised-recipe'){if(this._mode!=='zone'||this._busy||this._learning)return;const id=button.dataset.recipeId,key=this._zoneKey,device=this._deviceId;this._deviceInfo=null;await this._scan();if(this._mode!=='zone'||key!==this._zoneKey||device!==this._deviceId)return;const recipe=this._deviceInfo?.advertised_recipes?.find(p=>p.id===id);const state=this._advertisedSelection(recipe);if(button.dataset.setupChoice&&!this._setupChoices().some(c=>c.id===button.dataset.setupChoice&&!c.blocked&&!c.linked)){this._error=this._t("Mapping changed. Select the control again.");this._render();return;}if(!recipe||state.blocked||state.full||!state.sources.length||(this._deviceInfo?.aqara_t2&&!this._aqaraT2Ready(this._deviceInfo,recipe))){this._error=this._t("Advertised mapping changed or would mix input transports. Use guided learning.");this._render();return;}if(!window.confirm(this._t("Use these advertised inputs? They have not been physically tested. Save the light and test the switch before relying on it.")))return;const preset={gesture:recipe.gesture,kind:state.sources[0].kind,window_ms:this._draft.double_press_window_ms??650,gap_ms:this._draft.double_press_debounce_ms??50};if(recipe.gesture==='single'&&state.sources.some(src=>(this._draft.sources||[]).some(s=>this._sourceId(s)===this._sourceId(src)&&['native','software'].includes(s.preferred_double)))){this._error=this._t("Keep the verified double-tap setting. Use guided learning before replacing it.");this._render();return;}if(this._applySwitchRecipe(state.sources,preset,null,true)){this._message=this._t("Advertised input added to the draft. Save and physically test it.");this._render();}return;}
+    if(action==='use-switch-preset'){if(this._mode!=='zone'||this._busy||this._learning)return;const id=button.dataset.presetId,key=this._zoneKey,device=this._deviceId;this._deviceInfo=null;await this._scan();if(this._mode!=='zone'||key!==this._zoneKey||device!==this._deviceId)return;const selected=this._deviceInfo?.presets?.find(p=>p.id===id);if(!selected){this._error=this._t("Preset no longer matches. Use guided learning instead.");this._render();return;}const state=this._presetSelection(selected);if(button.dataset.setupChoice&&!this._setupChoices().some(c=>c.id===button.dataset.setupChoice&&!c.blocked&&!c.linked)){this._error=this._t("Mapping changed. Select the control again.");this._render();return;}if(state.blocked){this._error=this._t("Use guided learning to avoid mixing input transports.");this._render();return;}if(this._applySwitchRecipe(state.sources,{...selected.preset,kind:state.sources[0].kind},selected)&&['learned','community'].includes(selected.preset.origin)&&selected.preset.device?.firmware)await this._checkRecipeUpdates(id);return;}
+    if(action==='use-guided-result'){const result=this._guidedResult;if(!result||this._busy||this._learning||this._inputLearningPending)return;const resolved=this._deviceInfo?.presets?.find(p=>p.id===result.preset_id)||result;const state=this._presetSelection(resolved);if(state.blocked){this._error=this._t("Use guided learning to avoid mixing input transports.");this._render();return;}const modal=this._inputLearningCurrent();if(modal&&this._learnedMappingConflict(state.sources)){this._error=this._t("This physical control is already linked with a different mapping. Review or replace its mapping rather than adding a second input.");this._render();return;}const preset=result.preset?{...result.preset,kind:state.sources[0].kind}:null;if(this._applySwitchRecipe(state.sources,preset,{id:result.preset_id,revision:result.preset_revision})){if(modal){this._inputLearningDialog=null;this._render();}if(result.preset_id&&result.preset?.device?.firmware)await this._checkRecipeUpdates(result.preset_id);}return;}
+    if(action==='test-control'){const source=this._draft.sources[Number(button.dataset.index)];if(!source||this._learning)return;const device=this._controlDeviceId(source)||this._deviceId;if(!device){this._error=this._t("Select and inspect the device that owns this control.");this._render();return;}if(device!==this._deviceId){this._deviceId=device;this._deviceInfo=null;}this._openInputLearning('capability','',source);return;}
+    if(action==='capability-next'){await this._learningOperation(()=>this._nextLearnPhase());return;}
+    if(action==='add-smart-hold'){this._addSmartHold(this._draft.sources[Number(button.dataset.index)]);this._render();return;}
+    if(action==='link-control-gestures'){const profile=this._controlProfile(this._draft.sources[Number(button.dataset.index)]);if(profile)this._linkControlBindings(Object.values(profile.bindings||{}));this._render();return;}
+    if(action==='copy-tasmota-command'){
+      const input=this.shadowRoot.getElementById('tasmota-command');
+      try{await navigator.clipboard.writeText(this._tasmotaCommand());this._message=this._t("Console command copied.");this._render();}
+      catch(e){input?.focus();input?.select();}return;
+    }
+    if(action==='review-saved-tasmota-recipe'){const r=this._deviceInfo?.presets?.find(x=>x.id===button.dataset.presetId&&x.preset?.origin==='learned'&&x.preset.device?.integrations?.includes('tasmota'));if(r&&!this._learning&&!this._busy)await this._showTasmotaCompletion({result:'verified',preset:r.preset,preset_id:r.id,preset_revision:r.revision,sources:r.sources},true);return;}
+    if(action==='review-tasmota-lights'){const r=this._tasmotaCompletion?.result;if(r?.preset_id&&!this._busy&&!this._learning)await this._checkRecipeUpdates(r.preset_id,true,false,true);return;}
+    if(action==='open-tasmota-wizard'){if(this._busy||this._learning)return;this._tasmotaWizardOpen=this._deviceId;this._render();return;}
+    if(action==='close-tasmota-wizard'){if(this._busy||this._learning)return;this._tasmotaWizardOpen='';this._render();return;}
+    if(action==='reopen-tasmota-wizard'){if(this._busy||this._learning)return;this._tasmotaWizardOpen=this._deviceId;this._tasmotaCompletion=null;this._guidedResult=null;this._recipeUpdateReview=null;this._recipeUpdateRequest=null;this._render();return;}
+    if(action==='check-tasmota-related'){await this._checkTasmotaRelated(button.dataset.deviceId);return;}
+    if(action==='check-tasmota-all'){await this._checkTasmotaRelated();return;}
+    if(action==='configure-tasmota-related'){await this._configureTasmotaRelated(button.dataset.deviceId);return;}
+    if(action==='return-tasmota-report'){await this._returnTasmotaReport();return;}
+    if(action==='read-tasmota-config'){await this._readTasmotaConfig();return;}
+    if(action==='preview-tasmota-config'){await this._previewTasmotaConfig();return;}
+    if(action==='apply-tasmota-config'){await this._applyTasmotaConfig();return;}
+    if(action==='inspect-tasmota-config'){await this._inspectTasmotaConfig();return;}
+    if(action==='learn-tasmota'){
+      const input=this.shadowRoot.getElementById('tasmota-input')?.value;
+      const r=this._tasmotaReview?.id===this._deviceId?this._tasmotaReview.report:this._deviceInfo?.tasmota_profile;
+      if(r?.matches&&r.inputs.includes(input)&&!this._busy&&!this._learning&&!this._tasmotaNeedsRead)await this._startLearn(false,true,'',null,input);return;
+    }
+    if(action==='learn-guided'){if(this._mode==='zone'){this._openInputLearning();return;}await this._startLearn(false,true);return;}
+    if(action==='learn-next'){await this._learningOperation(()=>this._nextLearnPhase());return;}
+    if(action==='use-matter-mapping'){
+      if(this._mode!=='zone'||this._busy||this._learning)return;
+      const entity=button.dataset.entity,role=button.dataset.role,key=this._zoneKey,device=this._deviceId;
+      this._deviceInfo=null;await this._scan();
+      if(this._mode!=='zone'||key!==this._zoneKey||device!==this._deviceId)return;
+      const endpoint=this._deviceInfo?.matter_profile?.endpoints?.find(e=>e.entity_id===entity&&e.role===role&&e.available);
+      if(!endpoint){this._error=this._t("Matter mapping changed. Learn the control instead.");this._render();return;}
+      if(!window.confirm(this._t("Link this documented control? Test the physical switch after saving.")))return;
+      this._linkRemote({kind:'event',entity_id:entity,device_id:device,remote_role:role});this._render();return;
+    }
+    if(action==='learn-remote'){const role=this.shadowRoot.getElementById('matter-remote-role')?.value;if(role){if(this._mode==='zone')this._openInputLearning('remote',role);else await this._startLearn(false,false,role);}return;}
+    if(action==='reuse-remote'){const s=this._zones.flatMap(z=>z.sources||[]).find(x=>x.remote_role&&x.device_id===this._deviceId&&x.entity_id===button.dataset.entity);if(s){this._linkRemote(s);this._render();}return;}
+    if(action==='learn-start'||action==='learn-double'){await this._startLearn(action==='learn-double');return;}
+    if(action==='learn-stop'){await this._learningOperation(()=>this._finishLearn());return;}
+    if(action==='learn-cancel'||action==='cancel-active-switch-test'){if(this._inputLearningCurrent())await this._closeInputLearning();else await this._cancelLearn();return;}
+    if(action==='add-entity-input'){
+      const entity=this.shadowRoot.getElementById('manual-source')?.value;
+      if(entity&&!this._draft.sources.some(s=>s.entity_id===entity)){
+        this._draft.sources.push({kind:entity.startsWith('event.')?'event':'entity',entity_id:entity});this._dirty=true;this._render();}
+      return;}
+    if(action==='reset-light-tuning'){delete this._draft.per_light[button.dataset.entity];this._dirty=true;this._render();return;}
+    if(action==='remove-source'){this._unlinkSource(Number(button.dataset.index));return;}
+    if(action==='remove-control'){this._unlinkControl(button.dataset.group);return;}
+    if(action==='refresh-control-events'){await this._refreshControlEvents(button.dataset.group);return;}
+    for(const kind of ['light','relay']){
+      const key=kind==='light'?'lights':'relay_outputs';
+      if(action==='add-'+kind){if(!this._wiringVisibility()[kind==='light'?'lights':'relays'])return;const entity=this.shadowRoot.getElementById('add-'+kind)?.value;
+        if(entity&&!this._draft[key].includes(entity)){this._draft[key].push(entity);this._error='';this._suggestNewArea();this.shadowRoot.getElementById('add-'+kind).value='';this._dirty=true;this._render();}return;}
+      if(action==='remove-'+kind){const idx=Number(button.dataset.index);const [old]=this._draft[key].splice(idx,1);
+        if(kind==='light')delete this._draft.per_light[old];this._error='';this._suggestNewArea();this._dirty=true;this._render();return;}
+      if(action==='move-'+kind){const idx=Number(button.dataset.index),dest=idx+Number(button.dataset.direction);
+        if(dest>=0&&dest<this._draft[key].length){const [e]=this._draft[key].splice(idx,1);this._draft[key].splice(dest,0,e);this._dirty=true;this._render();}return;}
+    }
+  }
+
+};}

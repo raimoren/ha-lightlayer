@@ -1,0 +1,40 @@
+name: Bug report
+description: Report reproducible LightLayer behavior
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Remove household names, identifiers, private topics and all secrets from screenshots, logs and diagnostics. Do not report security vulnerabilities here; use the security policy.
+  - type: input
+    id: versions
+    attributes:
+      label: Home Assistant and LightLayer versions
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware and wiring
+      description: Models, firmware, wiring type, HA integration and input kind; do not include device IDs or private topics.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps and expected / actual result
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Privacy-reviewed diagnostic summary
+      description: Attach standard HA diagnostics if useful. Never post raw configuration backups, full debug logs or secrets without reviewing them.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before submitting
+      options:
+        - label: I reviewed the information for personal data and credentials.
+          required: true

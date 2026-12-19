@@ -1,0 +1,2139 @@
+"""Virtual light zone engine. Source events and target entities are decoupled.
+
+Does not change a device's electrical detach mode or issue startup commands.
+Optionally links a learned physical input to HA switch entities in software.
+One in-flight generation owns the output sequence; a new event cancels it.
+"""
+from __future__ import annotations
+
+import asyncio
+from inspect import isawaitable
+from collections import deque
+from datetime import timedelta
+import logging
+import math
+import time
+import traceback
+from typing import Any, Callable
+
+from homeassistant.components.light import (
+    ATTR_BRIGHTNESS, ATTR_COLOR_TEMP_KELVIN, ATTR_TRANSITION,
+    ColorMode, LightEntity, LightEntityFeature,
+)
+from homeassistant.components.mqtt import device_trigger as mqtt_device_trigger
+from homeassistant.components import mqtt
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_CALL_SERVICE, STATE_OFF, STATE_ON
+from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import (async_track_state_change_event, async_track_time_interval,
+                                          async_call_later)
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
+
+from .const import DEFAULTS, DOMAIN, MODE_EVENT
+from .insights import condition_failure, fade_duration
+from .runtime import home_mode, journal
+from .input_testing import input_test_active, matches_test_scope
+from .privacy import public_activity, public_verification
+from .discovery import source_identity, gesture_source_key
+from .tasmota_wizard import TasmotaGesture
+from .z2m_input import action_from_message
+from .rules import input_matches, entity_matches, time_matches
+from .rule_conditions import condition_entity_ids, snapshot_conditions
+from .rule_dispatch import RuleDispatch
+from .shared_model import materialize_channels, normalize_shared_profiles, normalize_shared_rules
+from .behaviors import normalize_behaviors, motion_runtime_settings
+from .behavior_runtime import BehaviorEngine
+from .logic import (
+    action_intent, clamp, debounce_accept,
+    independent_sources, light_command, scaled_profile, valid_transition,
+    validate_channel_targets, managed_output_conflicts,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+# Legacy local Double rules also use automatic recognition. Shared rules keep
+# their existing routing and native-only semantics.
+_DOUBLE_GESTURES = frozenset(('double', 'double_auto', 'double_software', 'double_native'))
+_SOFTWARE_DOUBLE_GESTURES = frozenset(('double', 'double_auto', 'double_software'))
+_NATIVE_DOUBLE_GESTURES = frozenset(('double', 'double_auto', 'double_native'))
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
+                            async_add_entities: AddEntitiesCallback) -> None:
+    data = {**entry.data, **entry.options}
+    channels = data['managed_lights']
+    channels = [{**z, 'behaviors': normalize_behaviors(z.get('behaviors', []), z)} for z in channels]
+    conflict = validate_channel_targets(channels)
+    if conflict:
+        _LOGGER.error('Refusing unsafe or invalid zone wiring for %s: %s', entry.entry_id, conflict)
+        raise ValueError(f'Unsafe LightLayer configuration: {conflict}')
+    from homeassistant.helpers import entity_registry as er
+    generated = managed_output_conflicts(channels, er.async_get(hass).async_get)
+    if generated:
+        raise ValueError('Generated LightLayer entities cannot be physical outputs: ' + ', '.join(generated))
+    shared_rules = normalize_shared_rules(data.get('shared_behaviors', []), channels)
+    shared_profiles = normalize_shared_profiles(data.get('lighting_schemes', []), channels, DEFAULTS)
+    effective_channels = materialize_channels(channels, shared_rules, shared_profiles)
+    enabled_rules = [r for channel in effective_channels for r in channel.get('rules', []) if r.get('enabled', True)]
+    dispatch = (RuleDispatch(hass.states.get, condition_entity_ids(enabled_rules), dt_util.now, callback)
+                if any(r.get('when', {}).get('conditions') for r in enabled_rules) else None)
+    zones = [SmartZone(hass, entry.entry_id, {**DEFAULTS, **channel}, dispatch=dispatch) for channel in effective_channels]
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = zones
+    async_add_entities(zones)
+
+
+class SmartZone(LightEntity, RestoreEntity):
+    _attr_should_poll = False
+    _attr_min_color_temp_kelvin = 1800
+    _attr_max_color_temp_kelvin = 10000
+    _attr_has_entity_name = False
+
+    def __init__(self, hass: HomeAssistant, entry_id: str, settings: dict, *, dispatch=None) -> None:
+        settings = motion_runtime_settings({**DEFAULTS, **settings})
+        self.hass = hass
+        self._entry_id = entry_id
+        self._rule_dispatch = dispatch
+        self._settings = settings
+        self._lights: list[str] = list(settings.get('lights', []))
+        # Each relay output must be an independently addressable HA switch entity.
+        # Never bind the same entity as both a physical state input and an output.
+        self._relay_outputs: list[str] = list(settings.get('relay_outputs', []))
+        self._relay_lock = asyncio.Lock()
+        self._state_reconcile_cancel = None
+        self._attr_unique_id = f'{DOMAIN}_{entry_id}_{settings.get("key", "l1")}'
+        self._attr_name = settings.get('name', 'Smart lights')
+        self._desired_on = False
+        self._needs_adopt = settings.get('startup_policy', 'adopt') == 'adopt'
+        self._brightness_pct = int(settings['day_brightness'])
+        self._kelvin = int(settings['day_kelvin'])
+        self._profile = ''
+        self._manual_until = 0.0
+        self._scheme_hold: dict[str, float] = {}
+        self._scheme_hold_reason = None
+        self._scheme_last_values = None
+        self._schedule_cache = None
+        self._scheme_resume_pending = False
+        self._own_output_contexts: deque[str] = deque(maxlen=256)
+        self._verification: dict[str, dict] = {}
+        self._profile_refresh_generation = -1
+        self._last_event: dict[str, float] = {}
+        self._last_fade_decisions: dict[str, dict] = {}
+        self._last_gesture_decisions: dict[str, dict] = {}
+        self._last_synthetic_double: dict[str, float] = {}
+        self._pending_presses: dict[str, tuple[Callable[[], None], str, str, float]] = {}
+        self._slow_off_generation = -1
+        self._hold_off = False
+        self._sleep_deadline: float | None = None
+        self._sleep_end_at: str | None = None
+        self._sleep_status = 'idle'
+        self._sleep_cancel_reason: str | None = None
+        self._sleep_contexts: set[str] = set()
+        self._sleep_expected: dict[str, dict] = {}
+        self._rules: list[dict] = list(settings.get('rules', []))
+        self._rule_last_fired: dict[str, float] = {}
+        self._next_dim_direction: dict[tuple[str, str], int] = {}
+        self._step_hold_sessions: dict[str, dict] = {}
+        self._rule_daily: dict[str, str] = {}
+        self._rule_only_sources: set[str] = set(settings.get('_rule_only_sources', []))
+        self._accept_inputs_after = 0.0
+        self._suppressed = 0
+        self._generation = 0
+        self._suppress_target_until = 0.0
+        self._active_task: asyncio.Task | None = None
+        self._active_reason = None
+        self._rule_service_tasks: set[asyncio.Task] = set()
+        self._motion_task: asyncio.Task | None = None
+        self._occupancy_suspended_until = 0.0
+        self._motion_vacant_since = None
+        self._motion_current_timeout = float(self._settings.get('motion_timeout',120))
+        self._motion_recent_off = None
+        self._unsubscribe: list = []
+        self._tasmota_decoders = {}
+        self._events: deque[dict] = deque(maxlen=20)
+        self._failures: dict[str, int] = {}
+        self._error: str | None = None
+        self._last_input_at: str | None = None
+        self._is_added = False
+        self._behaviors = BehaviorEngine(self, settings.get('behaviors', []))
+        self._hold_dim = None
+        self._held_control = None
+
+    @property
+    def management_enabled(self) -> bool:
+        return self._settings.get('management_enabled', True) is not False
+
+    @callback
+    def set_management_enabled(self, enabled: bool) -> None:
+        """Pause this light's automation without changing its physical power or HA entity."""
+        if self.management_enabled == enabled:
+            return
+        self._settings['management_enabled'] = enabled
+        if not enabled:
+            self._stop_hold_dim('management_disabled', clear=True)
+            self._step_hold_sessions.clear()
+            self._cancel_pending_presses('management_disabled')
+            self._behaviors.close()
+            self.cancel_sleep_fade('management_disabled')
+            for task in self._rule_service_tasks:
+                task.cancel()
+            if self._motion_task and not self._motion_task.done():
+                self._motion_task.cancel()
+            if self._active_task and not self._active_task.done() and self._active_reason != 'virtual_light':
+                self._generation += 1
+                self._cancel_pending_verification()
+                self._active_task.cancel()
+                self._active_task = None
+                self._suppress_target_until = 0
+                self._sync_from_targets()
+        else:
+            # Recreate effect subscriptions and timers; do not replay presses or missed times.
+            self._accept_inputs_after = time.monotonic() + float(self._settings.get('startup_ignore_seconds', 2))
+            self._behaviors = BehaviorEngine(self, self._settings.get('behaviors', []))
+            if self._is_added:
+                self._behaviors.start()
+        self._record('management_enabled' if enabled else 'management_disabled')
+
+    def _run_rule_service(self, domain, operation, entity_id):
+        async def run():
+            if self.management_enabled:
+                await self.hass.services.async_call(domain, operation, {'entity_id': entity_id}, blocking=True)
+        task = self.hass.async_create_task(run())
+        self._rule_service_tasks.add(task)
+        task.add_done_callback(self._rule_service_tasks.discard)
+
+    @property
+    def is_on(self) -> bool:
+        # The command intent is separate from the reported physical state.
+        if self._is_added and self._settings.get('external_policy', 'adopt') == 'adopt':
+            return self._observed_state() == STATE_ON
+        return self._desired_on
+
+    @property
+    def available(self) -> bool:
+        # Keep the virtual control usable when a known supply relay can restore power.
+        return (not self._is_added or self._observed_state() != 'unknown'
+                or any(not self._is_missing(eid) for eid in self._relay_outputs))
+
+    def _observed_state(self) -> str:
+        if self._lights and self._relay_outputs and all(
+                self.hass.states.is_state(eid, STATE_OFF) for eid in self._relay_outputs):
+            return STATE_OFF
+        states = [self.hass.states.get(eid) for eid in (self._lights or self._relay_outputs)]
+        if any(st is not None and st.state == STATE_ON for st in states):
+            return STATE_ON
+        if states and all(st is not None and st.state == STATE_OFF for st in states):
+            return STATE_OFF
+        return 'unknown'
+
+    def _keep_relay_power(self) -> bool:
+        return bool(self._lights and self._settings.get('keep_relay_power', False))
+
+    @staticmethod
+    def _reported_modes(state) -> set[str]:
+        """Use explicit HA capabilities, not the mere presence of a null attribute."""
+        raw = state.attributes.get('supported_color_modes', []) if state else []
+        if not isinstance(raw, (list, tuple, set, frozenset)):
+            return set()
+        return {str(mode) for mode in raw if str(mode) in
+                ('onoff', 'brightness', 'color_temp', 'hs', 'xy', 'rgb', 'rgbw', 'rgbww', 'white')}
+
+    @property
+    def supported_color_modes(self) -> set[ColorMode]:
+        if not self._lights:
+            return {ColorMode.ONOFF}
+        known = [self._reported_modes(self.hass.states.get(eid)) for eid in self._lights]
+        known = [modes for modes in known if modes]
+        color_enabled = self._settings.get('set_color_temperature', True)
+        if known:
+            if color_enabled and any('color_temp' in modes for modes in known):
+                return {ColorMode.COLOR_TEMP}
+            if any(modes - {'onoff'} for modes in known):
+                return {ColorMode.BRIGHTNESS}
+            return {ColorMode.ONOFF}
+        # HA may not have loaded the hardware yet. Preserve the configured
+        # interface until authoritative capabilities become available.
+        return {ColorMode.COLOR_TEMP if color_enabled else ColorMode.BRIGHTNESS}
+
+    @property
+    def supported_features(self) -> LightEntityFeature:
+        return (LightEntityFeature(0) if self.supported_color_modes == {ColorMode.ONOFF}
+                else LightEntityFeature.TRANSITION)
+
+    @property
+    def brightness(self) -> int | None:
+        if self.supported_color_modes == {ColorMode.ONOFF} or not self.is_on:
+            return None
+        return round(clamp(self._brightness_pct * 255 / 100, 1, 255))
+
+    @property
+    def color_mode(self) -> ColorMode | None:
+        return next(iter(self.supported_color_modes)) if self.is_on else None
+
+    @property
+    def color_temp_kelvin(self) -> int | None:
+        return self._kelvin if self.is_on and ColorMode.COLOR_TEMP in self.supported_color_modes else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            'management_enabled': self.management_enabled,
+            'desired_state': 'on' if self._desired_on else 'off',
+            'observed_state': self._observed_state(),
+            'keep_relay_power': self._keep_relay_power(),
+            **self._sleep_snapshot(),
+            'target_lights': self._lights,
+            'relay_outputs': self._relay_outputs,
+            'relay_states': {relay: (self.hass.states.get(relay).state
+                                    if self.hass.states.get(relay) else 'unavailable')
+                             for relay in self._relay_outputs},
+            'input_count': len(self._settings.get('sources', [])),
+            'active_behavior': self._behaviors.active['name'] if self._behaviors.active else None,
+            'enabled_rules': sum(bool(r.get('enabled', True)) for r in self._rules),
+            'input_verification': self._settings.get('verification', 'legacy'),
+            'active_profile': self._profile,
+            'last_input': self._last_input_at,
+            'last_error': 'Output or control error — see Activity history' if self._error else None,
+            'unavailable_targets': [light for light in self._lights if self._is_missing(light)],
+            'ignored_input_count': self._suppressed,
+            'recent_activity': public_activity(list(self._events)[-8:]),
+            'last_fade_decisions': self._last_fade_decisions.copy(),
+            'last_gesture_decisions': {rid: {k: v for k, v in decision.items() if k != 'source'}
+                                       for rid, decision in self._last_gesture_decisions.items()},
+            'pending_press_count': len(self._pending_presses),
+            'output_sequence_running': bool(self._active_task and not self._active_task.done()),
+            'manual_override_active': time.monotonic() < self._manual_until or bool(self._held_scheme_attributes()),
+            **self._scheme_status(), 'output_verification': public_verification(self._verification),
+            'channel': self._settings.get('key', 'l1'),
+            **self._behavior_summary(),
+            'occupancy_mode': self._settings.get('motion_mode', 'standard'),
+            **self._occupancy_status(),
+        }
+
+    def diagnostic_snapshot(self) -> dict:
+        return {'name': self._attr_name, 'key': self._settings.get('key'),
+                'state': 'on' if self.is_on else 'off',
+                'observed_state': self._observed_state(), 'desired_state': 'on' if self._desired_on else 'off',
+                **self._sleep_snapshot(),
+                'profile': self._profile, 'targets': self._lights,
+                **self._scheme_status(), **self._occupancy_status(), 'output_verification': dict(self._verification),
+                'relay_outputs': self._relay_outputs,
+                'relay_states': {relay: (state.state if (state := self.hass.states.get(relay)) else 'missing')
+                                 for relay in self._relay_outputs},
+                'failures': self._failures, 'last_error': self._error,
+                'ignored_events': self._suppressed, 'events': list(self._events),
+                'last_fade_decisions': self._last_fade_decisions.copy(),
+                'last_gesture_decisions': self._last_gesture_decisions.copy(),
+                **self._behavior_summary()}
+
+    def _behavior_summary(self) -> dict[str, Any]:
+        """Expose actual modular effect status; no legacy flat alert state."""
+        engine = self._behaviors
+        active = engine.active
+        wakeups = [r for r in engine.rules if r['type'] == 'wake_up']
+        status = ('running' if active and active['type'] == 'wake_up'
+                  else 'scheduled' if engine.timers else 'ready' if wakeups else 'disabled')
+        return {'wake_up_status': status,
+                'wake_up_next_alarm': min((engine.keys[rid] for rid in engine.timers
+                                           if engine.keys.get(rid)), default=None),
+                'behaviors': engine.statuses()}
+
+    def gesture_debug_snapshot(self) -> dict:
+        now = time.monotonic()
+        return {
+            'generation': self._generation, 'added_to_ha': self._is_added,
+            'startup_ignore_remaining_ms': max(0, round((self._accept_inputs_after - now) * 1000)),
+            'last_input_at': self._last_input_at,
+            'pending_presses': [{'family': key, 'source': item[1], 'intent': item[2],
+                                 'age_ms': round((now - item[3]) * 1000)}
+                                for key, item in self._pending_presses.items()],
+            'last_event_age_ms': {key: round((now - at) * 1000) for key, at in self._last_event.items()},
+            'rule_only_sources': sorted(self._rule_only_sources),
+            'effective_rules': self._rules,
+            'subscription_count': len(self._unsubscribe),
+            'output_task_running': bool(self._active_task and not self._active_task.done()),
+        }
+
+    def _record(self, event: str, *, publish: bool = True, **detail: Any) -> None:
+        item = {'at': dt_util.utcnow().isoformat(), 'event': event, **detail}
+        self._events.append(item)
+        activity = journal(self.hass, self._entry_id)
+        if activity:
+            activity.append({**item, 'zone': self._settings.get('key'), 'zone_name': self._attr_name, 'generation': self._generation})
+        if publish and self._is_added:
+            try:
+                self.async_write_ha_state()
+            except Exception:
+                _LOGGER.exception('Unable to publish LightLayer activity for %s', self._attr_name)
+
+    def _is_missing(self, light: str) -> bool:
+        state = self.hass.states.get(light)
+        return state is None or state.state not in (STATE_ON, STATE_OFF)
+
+    def _sync_from_targets(self) -> bool:
+        observed = self._observed_state()
+        if observed == 'unknown':
+            return False
+        self._desired_on = observed == STATE_ON
+        return True
+
+    def _reconcile_idle(self, *, force=False) -> None:
+        if (self._settings.get('external_policy', 'adopt') != 'adopt'
+                or self._hold_dim or self._sleep_active or self._behaviors.active or self._behaviors.restoring
+                or (self._active_task and not self._active_task.done())):
+            return
+        if not force and time.monotonic() < self._suppress_target_until:
+            return
+        old = self._desired_on
+        if self._sync_from_targets():
+            self._needs_adopt = False
+            self._sleep_sync_brightness()
+            if old != self._desired_on:
+                self._record('external_light_state_adopted', observed_state=self._observed_state())
+        elif self._observed_state() == 'unknown':
+            # Never let an unconfirmed ON intent block the next physical toggle.
+            self._desired_on = False
+        self._publish_runtime_status()
+
+    def _schedule_state_reconcile(self) -> None:
+        if not self._is_added:
+            return
+        if self._state_reconcile_cancel:
+            self._state_reconcile_cancel()
+        generation = self._generation
+        @callback
+        def reconcile(_now):
+            self._state_reconcile_cancel = None
+            if generation == self._generation:
+                self._reconcile_idle(force=True)
+        self._state_reconcile_cancel = async_call_later(
+            self.hass, max(0, self._suppress_target_until - time.monotonic()), reconcile)
+
+    async def _listen_rule_trigger(self, key, connect, receiver):
+        """Share exact input subscriptions only when an additional IF guard exists."""
+        if self._rule_dispatch is not None:
+            unsub = await self._rule_dispatch.subscribe(key, connect, receiver)
+        else:
+            result = connect(receiver)
+            unsub = await result if isawaitable(result) else result
+        self._unsubscribe.append(unsub)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._is_added = True
+        self._accept_inputs_after = time.monotonic() + float(self._settings.get('startup_ignore_seconds', 2))
+        previous = await self.async_get_last_state()
+        if previous is not None and previous.state in (STATE_ON, STATE_OFF):
+            self._desired_on = previous.state == STATE_ON
+            if previous.attributes.get('brightness') is not None:
+                self._brightness_pct = round(previous.attributes['brightness'] / 255 * 100)
+            if previous.attributes.get('color_temp_kelvin') is not None:
+                self._kelvin = int(previous.attributes['color_temp_kelvin'])
+        if self._needs_adopt and self._sync_from_targets():
+            self._needs_adopt = False
+        self._profile = self._current_profile()
+        p = self._schedule_values()
+        self._scheme_last_values = (p.brightness, p.kelvin if self._settings.get('set_color_temperature') else None)
+
+        sources=independent_sources(self._settings.get('sources', []))
+        tasmota_groups={}
+        for source in sources:
+            if source['kind']=='tasmota_action':
+                tasmota_groups.setdefault(gesture_source_key(source),[]).append(source)
+        for family, group in tasmota_groups.items():
+            base=group[0]
+            decoder=TasmotaGesture(base['subtype'][-1])
+            self._tasmota_decoders[family]=decoder
+            by_action={s['subtype']:s for s in group}
+            @callback
+            def on_tasmota(message, decoder=decoder, base=base, by_action=by_action):
+                if (not self.management_enabled or input_test_active(self.hass,base)
+                        or time.monotonic()<self._accept_inputs_after):
+                    decoder.reset()
+                    return
+                action=decoder.feed(message,time.monotonic())
+                if action in by_action:
+                    self._receive_source(by_action[action],action)
+            try:
+                await self._listen_rule_trigger(('tasmota_topic', base['topic']),
+                                               lambda cb: mqtt.async_subscribe(self.hass, base['topic'], cb), on_tasmota)
+                for source in group:
+                    self._record('input_attached',source=source_identity(source))
+            except Exception:
+                _LOGGER.exception('Unable to attach Tasmota dimmer input')
+                for source in group:
+                    self._record('input_attach_failed',source=source_identity(source))
+        for source in sources:
+            if source.get('kind') == 'mqtt_device':
+                cfg = {'platform': 'device', 'domain': 'mqtt', 'type': 'action',
+                       'device_id': source['device_id'], 'subtype': source['subtype']}
+                @callback
+                def on_mqtt(_run_variables, item=source) -> None:
+                    self._receive_source(item, item['subtype'])
+                try:
+                    await self._listen_rule_trigger(('mqtt_device', source_identity(source)),
+                        lambda cb: mqtt_device_trigger.async_attach_trigger(
+                            self.hass, cfg, cb,
+                            {'name': self._attr_name, 'trigger_data': {'id': 'lightlayer', 'idx': 0}}),
+                        on_mqtt)
+                    self._record('input_attached', source=source_identity(source))
+                except Exception as exc:  # noqa: BLE001 - preserve other input subscriptions
+                    self._record('input_attach_failed', source=source_identity(source), error=str(exc))
+                    _LOGGER.exception('Unable to attach input %s', source)
+            elif source.get('kind') == 'z2m_action':
+                @callback
+                def on_z2m_message(message, item=source) -> None:
+                    action = action_from_message(message)
+                    if action == item.get('subtype'):
+                        self._receive_source(item, action)
+                try:
+                    await self._listen_rule_trigger(('z2m_topic', source['topic']),
+                        lambda cb: mqtt.async_subscribe(self.hass, source['topic'], cb), on_z2m_message)
+                    self._record('input_attached', source=source_identity(source))
+                except Exception as exc:  # noqa: BLE001 - report unhealthy source
+                    self._record('input_attach_failed', source=source.get('topic'), error=str(exc))
+                    _LOGGER.exception('Unable to attach Zigbee2MQTT input %s', source)
+            elif source.get('entity_id'):
+                @callback
+                def on_state(event, item=source) -> None:
+                    old = event.data.get('old_state')
+                    new = event.data.get('new_state')
+                    if old is None or new is None:
+                        return
+                    if item['kind'] == 'entity':
+                        if valid_transition(old.state, new.state):
+                            self._receive_source(item, new.state)
+                    elif (old.state not in ('unknown', 'unavailable')
+                          and new.state not in ('unknown', 'unavailable')
+                          and old.state != new.state):
+                        etype = new.attributes.get('event_type')
+                        if etype and (not item.get('event_type') or etype == item['event_type']):
+                            if item.get('button') and str(new.attributes.get('button', '')) != str(item['button']):
+                                return
+                            self._receive_source(item, str(etype))
+                await self._listen_rule_trigger(('state', source['entity_id']),
+                    lambda cb: async_track_state_change_event(self.hass, [source['entity_id']], cb), on_state)
+                self._record('input_attached', source=source_identity(source))
+
+        # Additional declarative trigger routes. Event subscriptions are scoped to
+        # this zone, registered once, and removed on unloading the entity.
+        for rule in self._rules:
+            if not rule.get('enabled', True):
+                continue
+            trig = rule['trigger']
+            if trig['type'] in ('entity', 'numeric'):
+                @callback
+                def on_rule_entity(event, item=rule):
+                    if time.monotonic() < self._accept_inputs_after:
+                        return
+                    before = event.data.get('old_state')
+                    after = event.data.get('new_state')
+                    if before is None or after is None:
+                        return
+                    if entity_matches(item['trigger'], before.state, after.state):
+                        source = {'kind':'entity', 'entity_id':item['trigger']['entity_id']}
+                        if input_test_active(self.hass, source):
+                            self._record('input_test_suppressed', source=source_identity(source), action=after.state)
+                            return
+                        self._fire_rule(item, reason='entity')
+                await self._listen_rule_trigger(('state', trig['entity_id']),
+                    lambda cb: async_track_state_change_event(self.hass, [trig['entity_id']], cb), on_rule_entity)
+            elif trig['type'] == 'ha_event':
+                @callback
+                def on_rule_event(event, item=rule):
+                    if time.monotonic() < self._accept_inputs_after:
+                        return
+                    rule_trigger = item['trigger']
+                    field = rule_trigger.get('field')
+                    if field and str(event.data.get(field, '')) != rule_trigger.get('equals', ''):
+                        return
+                    if (input_test_active(self.hass, {'kind':'mqtt_device','device_id':event.data.get('device_id')})
+                            or input_test_active(self.hass, {'kind':'event','entity_id':event.data.get('entity_id')})):
+                        self._record('input_test_suppressed', action='event')
+                        return
+                    self._fire_rule(item, reason='event')
+                await self._listen_rule_trigger(('event', trig['event_type']),
+                    lambda cb: self.hass.bus.async_listen(trig['event_type'], cb), on_rule_event)
+
+        mode_rules = [r for r in self._rules if r.get('enabled', True)
+                      and r['trigger']['type'] == 'home_mode']
+        if mode_rules:
+            @callback
+            def on_mode(event):
+                current = home_mode(self.hass.config_entries.async_get_entry(self._entry_id))
+                if (event.data.get('entry_id') != self._entry_id or event.data.get('mode') != current
+                        or event.data.get('old_mode') == current
+                        or time.monotonic() < self._accept_inputs_after):
+                    return
+                for item in mode_rules:
+                    if item['trigger']['mode'] == current and self._fire_rule(item, reason='home_mode'):
+                        break
+            await self._listen_rule_trigger(('event', MODE_EVENT),
+                lambda cb: self.hass.bus.async_listen(MODE_EVENT, cb), on_mode)
+
+        self._unsubscribe.append(async_track_state_change_event(
+            self.hass, [*self._lights, *self._relay_outputs], self._target_changed))
+        self._unsubscribe.append(self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._sleep_service_called))
+        motion = self._settings.get('motion_entity')
+        if motion:
+            self._unsubscribe.append(async_track_state_change_event(
+                self.hass, [motion], self._motion_changed))
+            sensor = self.hass.states.get(motion)
+            self._record('motion_input_attached', source=motion,
+                         state=sensor.state if sensor is not None else 'missing')
+        self._unsubscribe.append(async_track_time_interval(
+            self.hass, self._periodic, timedelta(minutes=1)))
+        if self.management_enabled:
+            self._behaviors.start()
+        self.async_write_ha_state()
+        # Entity registration may finish after the platform setup returns.
+        # Reconcile once the virtual replacement is actually registered.
+        if self._settings.get('hide_managed_lights') or self._settings.get('hide_managed_relays'):
+            from .visibility import async_sync_visibility
+            try:
+                await async_sync_visibility(self.hass)
+            except Exception:
+                _LOGGER.warning('Could not apply managed output visibility', exc_info=True)
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._stop_hold_dim('unload', clear=True)
+        self._step_hold_sessions.clear()
+        self._behaviors.close()
+        for task in self._rule_service_tasks:
+            task.cancel()
+        self.cancel_sleep_fade('unload')
+        self._is_added = False
+        self._generation += 1
+        self._cancel_pending_verification()
+        if self._state_reconcile_cancel:
+            self._state_reconcile_cancel()
+            self._state_reconcile_cancel = None
+        self._cancel_pending_presses('unload')
+        for unsub in self._unsubscribe:
+            unsub()
+        self._unsubscribe.clear()
+        for task in (self._active_task, self._motion_task):
+            if task is not None and not task.done():
+                task.cancel()
+        await super().async_will_remove_from_hass()
+
+    def _sun_above(self) -> bool | None:
+        state = self.hass.states.get('sun.sun')
+        if state is None or state.state not in ('above_horizon', 'below_horizon'):
+            return None
+        return state.state == 'above_horizon'
+
+    def _schedule_values(self):
+        from .schedule import resolve_schedule, ha_solar
+        now = dt_util.now()
+        above = self._sun_above()
+        key = (now.replace(second=0,microsecond=0).timestamp(),above)
+        if self._schedule_cache is None or self._schedule_cache[0] != key:
+            self._schedule_cache = (key,resolve_schedule(self._settings,now,sun_above=above,
+                                    solar=lambda anchor,date: ha_solar(self.hass,anchor,date)))
+        return self._schedule_cache[1]
+
+    def _current_profile(self) -> str:
+        return self._schedule_values().category
+
+    def _held_scheme_attributes(self):
+        now = time.monotonic()
+        return {key for key, until in self._scheme_hold.items() if until > now}
+
+    def _scheme_status(self):
+        attrs = self._held_scheme_attributes()
+        active = self._schedule_values()
+        remaining = max((until-time.monotonic() for key,until in self._scheme_hold.items()
+                         if key in attrs and until != float('inf')), default=0)
+        return {'scheme_override_attributes': sorted(attrs), 'scheme_override_active': bool(attrs),
+                'scheme_override_reason': self._scheme_hold_reason if attrs else None,
+                'scheme_resume_policy': self._settings['scheme_resume'],
+                'scheme_override_remaining_seconds': max(0, round(remaining)),
+                'scheme_period': active.name, 'scheme_brightness': active.brightness,
+                'scheme_kelvin': active.kelvin, 'scheme_schedule_note': active.note}
+
+    def _hold_scheme(self, attrs, reason):
+        if not self._lights or not attrs:
+            return
+        until = (time.monotonic() + self._settings['scheme_hold_minutes'] * 60
+                 if self._settings['scheme_resume'] == 'timed' else float('inf'))
+        for attr in attrs:
+            self._scheme_hold[attr] = until
+        self._scheme_hold_reason = reason
+        self._record('scheme_override_started', attributes=sorted(attrs), reason=reason)
+
+    def _clear_scheme_hold(self, reason):
+        if self._scheme_hold:
+            self._scheme_hold.clear()
+            self._scheme_hold_reason = None
+            self._record('scheme_override_resumed', reason=reason)
+
+    def _refresh_scheme(self, *, force=False):
+        if not self.management_enabled:
+            return False
+        # Never turn on a dark output, restore a cut supply, or interrupt an effect.
+        if (not self._lights or not self._desired_on or self._observed_state() != STATE_ON
+                or self._hold_dim or self._sleep_active or self._behaviors.active or self._behaviors.restoring
+                or self._pending_presses
+                or (self._active_task and not self._active_task.done())):
+            return False
+        if self._relay_outputs and not all(self.hass.states.is_state(e, STATE_ON) for e in self._relay_outputs):
+            return False
+        targets = [e for e in self._lights if self.hass.states.is_state(e, STATE_ON)]
+        held = self._held_scheme_attributes()
+        profile = self._schedule_values()
+        values = (profile.brightness if 'brightness' not in held else None,
+                  profile.kelvin if 'color' not in held and self._settings.get('set_color_temperature') else None)
+        if not targets or values == (None,None) or (not force and values == self._scheme_last_values):
+            return False
+        self._scheme_last_values = values
+        self._generation += 1
+        gen = self._generation
+        self._profile_refresh_generation = gen
+        self._active_reason = "schedule"
+        self._active_task = self.hass.async_create_task(self._apply_scheme_values(targets, values, gen))
+        self._active_task.add_done_callback(self._publish_sequence_done)
+        return True
+
+    async def _apply_scheme_values(self, targets, values, generation):
+        for eid in targets:
+            if generation != self._generation: return
+            if not self.hass.states.is_state(eid, STATE_ON): continue
+            if self._relay_outputs and not all(self.hass.states.is_state(r,STATE_ON) for r in self._relay_outputs): return
+            state = self.hass.states.get(eid)
+            b,k = scaled_profile(values[0] or self._brightness_pct, values[1] or self._kelvin,
+                                 self._settings.get('per_light',{}).get(eid,{}))
+            dim, color, native = self._capabilities(eid)
+            attrs = {}
+            if dim and values[0] is not None: attrs['brightness_pct'] = b
+            if color and values[1] is not None:
+                attrs['color_temp_kelvin'] = int(clamp(k,state.attributes.get('min_color_temp_kelvin') or 1800,state.attributes.get('max_color_temp_kelvin') or 10000))
+            if not attrs: continue
+            if native: attrs['transition'] = min(10,float(self._settings['fade_in']))
+            try:
+                await self._service(eid,'turn_on',**attrs)
+                if await self._verify_output('light',eid,True,attrs,generation,grace=attrs.get('transition',0)):
+                    self._report_success(eid)
+            except asyncio.CancelledError: raise
+            except Exception as exc: self._report_failure(eid,str(exc))
+        if generation == self._generation:
+            self._record('scheme_refresh_finished', brightness=values[0], kelvin=values[1])
+
+    async def async_resume_scheme(self):
+        self.resume_scheme()
+
+    async def async_cancel_timed_off(self):
+        self.cancel_sleep_fade('user_cancel')
+
+    def resume_scheme(self):
+        self._clear_scheme_hold('user_resume')
+        self._scheme_last_values = None
+        self._scheme_resume_pending = self._observed_state()==STATE_ON
+        started = self._refresh_scheme(force=True)
+        if started: self._scheme_resume_pending = False
+        self._publish_runtime_status()
+        return started
+
+    @callback
+    def _periodic(self, _now) -> None:
+        self._reconcile_idle()
+        if not self.management_enabled:
+            return
+        self._behaviors.tick()
+        profile = self._current_profile()
+        changed = profile != self._profile
+        if changed:
+            self._record('profile_changed', profile=profile)
+            self._profile = profile
+        expired = bool(set(self._scheme_hold) - self._held_scheme_attributes())
+        if expired:
+            self._scheme_hold = {k:v for k,v in self._scheme_hold.items() if k in self._held_scheme_attributes()}
+            self._record('scheme_override_expired')
+        if expired: self._scheme_resume_pending = self._observed_state()==STATE_ON
+        if self._observed_state()!=STATE_ON: self._scheme_resume_pending=False
+        if self._scheme_resume_pending or self._settings.get('profile_apply_mode') == 'continuous':
+            if self._refresh_scheme(force=self._scheme_resume_pending or changed): self._scheme_resume_pending=False
+        # Time rules are only evaluated in the current wall-clock minute, once
+        # per date. This is intentionally not a catch-up scheduler after a reboot.
+        now = dt_util.now()
+        for rule in self._rules:
+            if not rule.get('enabled', True) or rule['trigger']['type'] != 'time':
+                continue
+            if not time_matches(rule['trigger'], now):
+                continue
+            if time.monotonic() < self._accept_inputs_after:
+                continue
+            today = now.date().isoformat()
+            if self._rule_daily.get(rule['id']) != today:
+                self._rule_daily[rule['id']] = today
+                snapshot = self._rule_dispatch.time_snapshot(now) if self._rule_dispatch is not None else None
+                self._fire_rule(rule, reason='time', snapshot=snapshot)
+        if self._needs_adopt and self._sync_from_targets():
+            self._needs_adopt = False
+            self._record('adopted_after_startup')
+
+    @property
+    def _sleep_active(self) -> bool:
+        return self._sleep_deadline is not None and self._slow_off_generation == self._generation
+
+    def _sleep_snapshot(self) -> dict:
+        return {'sleep_fade_active': self._sleep_active,
+                'sleep_fade_mode': 'delayed_off' if self._hold_off else 'slow_off',
+                'sleep_fade_status': self._sleep_status,
+                'sleep_fade_ends_at': self._sleep_end_at,
+                'sleep_fade_cancel_reason': self._sleep_cancel_reason,
+                'sleep_fade_remaining_seconds': max(0, round(self._sleep_deadline - time.monotonic()))
+                if self._sleep_active else 0}
+
+    def _sleep_sync_brightness(self) -> None:
+        values = [state.attributes.get('brightness') for eid in self._lights
+                  if (state := self.hass.states.get(eid)) is not None and state.state == STATE_ON]
+        values = [v for v in values if isinstance(v, (int, float))]
+        if values:
+            self._brightness_pct = round(clamp(max(values) * 100 / 255, 1, 100))
+        temperatures = [s.attributes.get('color_temp_kelvin') for eid in self._lights
+                        if (s := self.hass.states.get(eid)) is not None and s.state==STATE_ON]
+        temperatures = [v for v in temperatures if isinstance(v,(int,float))]
+        if temperatures: self._kelvin = int(clamp(temperatures[0],1800,10000))
+
+    def _clear_sleep(self, status: str, reason: str | None = None) -> None:
+        self._sleep_deadline = None
+        self._sleep_end_at = None
+        self._slow_off_generation = -1
+        self._sleep_status = status
+        self._sleep_cancel_reason = reason
+        self._sleep_contexts.clear()
+        self._sleep_expected.clear()
+
+    @callback
+    def cancel_sleep_fade(self, reason: str = 'user_cancel', *, target: str | None = None) -> bool:
+        """Invalidate the generation before cancelling; never issue a new output command."""
+        if not self._sleep_active:
+            return False
+        self._generation += 1
+        self._cancel_pending_verification()
+        self._clear_sleep('cancelled', reason)
+        self._cancel_pending_presses('sleep_cancelled:' + reason)
+        if self._active_task and not self._active_task.done():
+            self._active_task.cancel()
+        self._active_task = None
+        self._suppress_target_until = 0
+        self._sync_from_targets()
+        self._sleep_sync_brightness()
+        self._record('slow_off_cancelled', reason=reason, target=target)
+        return True
+
+    def _sleep_own_context(self, context) -> bool:
+        return any(getattr(context, key, None) in self._sleep_contexts
+                   for key in ('id', 'parent_id'))
+
+    def _sleep_service_targets(self, data: dict, domain: str, targets=None) -> set[str]:
+        """Resolve explicit entities, groups, scenes and common registry selectors."""
+        def items(value):
+            return [value] if isinstance(value, str) else (value or [])
+        targets = set(self._lights + self._relay_outputs) if targets is None else set(targets)
+        selected = set(items(data.get('entity_id')))
+        if 'all' in selected:
+            return {eid for eid in targets if domain == 'homeassistant' or eid.startswith(domain + '.')}
+        # Group and scene membership is exposed by HA as entity_id attributes.
+        queue = list(selected)
+        while queue:
+            state = self.hass.states.get(queue.pop())
+            members = set(items(state.attributes.get('entity_id'))) if state else set()
+            queue.extend(members - selected)
+            selected.update(members)
+        areas = set(items(data.get('area_id')))
+        devices = set(items(data.get('device_id')))
+        labels = set(items(data.get('label_id')))
+        floors = set(items(data.get('floor_id')))
+        if areas or devices or labels or floors:
+            from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+            for eid in targets:
+                ent = er.async_get(self.hass).async_get(eid)
+                if not ent:
+                    continue
+                dev = dr.async_get(self.hass).async_get(ent.device_id) if ent.device_id else None
+                area_id = ent.area_id or getattr(dev, 'area_id', None)
+                area = ar.async_get(self.hass).async_get_area(area_id) if area_id else None
+                if (ent.device_id in devices or area_id in areas or getattr(area, 'floor_id', None) in floors
+                        or labels.intersection(set(getattr(ent, 'labels', ()) or ()) | set(getattr(dev, 'labels', ()) or ()) | set(getattr(area, 'labels', ()) or ()))):
+                    if domain == 'homeassistant' or eid.startswith(domain + '.'):
+                        selected.add(eid)
+        return targets.intersection(selected)
+
+    @callback
+    def _sleep_service_called(self, event) -> None:
+        context = getattr(event, 'context', None)
+        if getattr(context,'id',None) in self._own_output_contexts or getattr(context,'parent_id',None) in self._own_output_contexts:
+            return
+        domain, service = event.data.get('domain'), event.data.get('service')
+        if domain in ('light','switch','homeassistant','scene') and service in ('turn_on','turn_off','toggle','apply'):
+            data = event.data.get('service_data') or {}
+            affected = self._sleep_service_targets(data,domain)
+            if domain=='scene' and service=='apply': affected.update(set(data.get('entities',{})) & set(self._lights+self._relay_outputs))
+            if affected and not (self._behaviors.own(context) or self._sleep_own_context(context)):
+                if not self._sleep_active and not self._behaviors.active and self._active_task and not self._active_task.done():
+                    self._generation += 1
+                    self._active_task.cancel()
+                    self._suppress_target_until = time.monotonic()
+                    self._cancel_pending_verification()
+                    self._record('output_interrupted_external_service', service=service)
+                brightness = any(k in data for k in ('brightness','brightness_pct','brightness_step','brightness_step_pct'))
+                color = any(k in data for k in ('color_temp','color_temp_kelvin','kelvin','hs_color','rgb_color','xy_color','rgbw_color','rgbww_color','color_name','effect'))
+                attrs = ({'brightness'} if brightness else set()) | ({'color'} if color else set())
+                if domain=='scene' or (service in ('turn_on','toggle') and not attrs): attrs = {'brightness','color'}
+                if service != 'turn_off': self._hold_scheme(attrs,'external_service')
+        if (self._behaviors.active or self._behaviors.detached_targets) and not self._behaviors.own(getattr(event,'context',None)):
+            domain, service = event.data.get('domain'), event.data.get('service')
+            if domain in ('light','switch','homeassistant','scene') and service in ('turn_on','turn_off','toggle','apply'):
+                data=event.data.get('service_data') or {}
+                def matched_targets(targets):
+                    targets=set(targets)
+                    matched=self._sleep_service_targets(data,domain,targets)
+                    if domain=='scene' and service=='apply': matched.update(set(data.get('entities',{})) & targets)
+                    return matched
+                if self._behaviors.detached_targets and matched_targets(self._behaviors.detached_targets): self._behaviors.cancel_detached_restore()
+                if self._behaviors.active and matched_targets(self._behaviors.targets(self._behaviors.active)): self._behaviors.manual('external_service_'+service)
+        if not self._sleep_active or getattr(getattr(event, 'context', None), 'id', None) in self._sleep_contexts:
+            return
+        domain, service = event.data.get('domain'), event.data.get('service')
+        if domain not in ('light', 'switch', 'homeassistant', 'scene') or service not in ('turn_on', 'turn_off', 'toggle', 'apply'):
+            return
+        data = event.data.get('service_data') or {}
+        targets = self._sleep_service_targets(data, domain)
+        if domain == 'scene' and service == 'apply':
+            targets.update(set(data.get('entities', {})).intersection(self._lights + self._relay_outputs))
+        if targets:
+            self.cancel_sleep_fade('external_service_' + service, target=','.join(sorted(targets)))
+
+    def _sleep_state_changed(self, before, after, entity_id: str) -> None:
+        # Unknown/unavailable is never a normal dimming acknowledgement.
+        if after is None or after.state not in (STATE_ON, STATE_OFF):
+            self.cancel_sleep_fade('target_unavailable', target=entity_id)
+            return
+        if before is None:
+            self.cancel_sleep_fade('target_reappeared', target=entity_id)
+            return
+        attrs = ('brightness', 'color_temp_kelvin', 'color_temp', 'hs_color', 'rgb_color',
+                 'rgbw_color', 'rgbww_color', 'xy_color', 'effect', 'color_mode')
+        changed = [key for key in attrs if before.attributes.get(key) != after.attributes.get(key)]
+        if before.state == after.state and not changed:
+            return
+        expected = self._sleep_expected.get(entity_id, {})
+        own = self._sleep_own_context(getattr(after, 'context', None))
+        if before.state != after.state:
+            if after.state != STATE_OFF or expected.get('operation') != 'turn_off':
+                self.cancel_sleep_fade('external_target_state', target=entity_id)
+                return
+        elif changed:
+            # Some Zigbee devices publish contextless transition progress. Only
+            # accept brightness moving down within the last commanded interval.
+            if not own:
+                old, new = before.attributes.get('brightness'), after.attributes.get('brightness')
+                low, high = expected.get('low'), expected.get('high')
+                if (changed != ['brightness'] or expected.get('operation') != 'turn_on'
+                        or not all(isinstance(v, (int, float)) for v in (old, new, low, high))
+                        or not (low - 3 <= new <= high + 3 and new <= old + 1)):
+                    self.cancel_sleep_fade('external_target_attributes', target=entity_id)
+                    return
+        self._sleep_sync_brightness()
+        if self._is_added:
+            self.async_write_ha_state()
+
+    @callback
+    def _target_changed(self, event) -> None:
+        # Always publish raw target changes, even during a fade or an effect.
+        # Keep command intent separate so acknowledgements cannot cancel a sequence.
+        if self._behaviors.active:
+            self._publish_runtime_status()
+            return
+        if self._sleep_active:
+            before, after = event.data.get('old_state'), event.data.get('new_state')
+            eid = event.data.get('entity_id') or getattr(after or before, 'entity_id', '')
+            self._sleep_state_changed(before, after, eid)
+            self._publish_runtime_status()
+            return
+        if self._needs_adopt and self._sync_from_targets():
+            self._needs_adopt = False
+            self._record('adopted_after_startup')
+        before, after = event.data.get('old_state'), event.data.get('new_state')
+        changed = before is None or after is None or before.state != after.state
+        eid = event.data.get('entity_id') or getattr(after or before,'entity_id','')
+        context = getattr(after,'context',None)
+        own = getattr(context,'id',None) in self._own_output_contexts or getattr(context,'parent_id',None) in self._own_output_contexts
+        pending = self._active_task and not self._active_task.done()
+        if pending and not own and eid in self._lights and after is not None and after.state == STATE_OFF and before is not None and before.state == STATE_ON and self._desired_on:
+            # A real ON -> OFF during an ON command means a newer external decision.
+            self._generation += 1
+            self._active_task.cancel()
+            self._suppress_target_until = time.monotonic()
+            self._cancel_pending_verification()
+            self._sync_from_targets()
+            self._record('output_interrupted_external_state', light=eid)
+        if not own and not pending and time.monotonic() >= self._suppress_target_until and eid in self._lights and before is not None and after is not None and after.state == STATE_ON:
+            attrs = set()
+            if before.state == STATE_OFF or before.attributes.get('brightness') != after.attributes.get('brightness'): attrs.add('brightness')
+            if before.state == STATE_OFF or any(before.attributes.get(k)!=after.attributes.get(k) for k in ('color_temp_kelvin','hs_color','rgb_color','xy_color','effect')): attrs.add('color')
+            self._hold_scheme(attrs,'external_report')
+        self._reconcile_idle(force=changed)
+        self._publish_runtime_status()
+
+    def _input_rules(self, signature: str) -> list[dict]:
+        return [r for r in self._rules if r.get('enabled', True)
+                and r['trigger']['type'] == 'input' and r['trigger'].get('source') == signature]
+
+    def _explicit_double_rules(self, signature: str, source=None) -> list[dict]:
+        """Match explicit local double modes by verified physical endpoint."""
+        if signature in self._rule_only_sources:
+            return []
+        sources = {source_identity(s): s for s in self._settings.get('sources', [])}
+        source = source or sources.get(signature)
+        family = gesture_source_key(source) if source else signature
+        return [r for r in self._rules if r.get('enabled', True)
+                and r['trigger']['type'] == 'input'
+                and r['trigger'].get('gesture') in _DOUBLE_GESTURES
+                and r['trigger'].get('source') not in self._rule_only_sources
+                and (r['trigger'].get('source') == signature or
+                     (r['trigger'].get('source') in sources and
+                      gesture_source_key(sources[r['trigger']['source']]) == family))]
+
+    @callback
+    def _receive_source(self, source: dict, action: str) -> None:
+        self._record('input_callback_received', publish=False, source=source_identity(source), action=action)
+        try:
+            self._receive_source_impl(source, action)
+        except Exception as exc:
+            _LOGGER.exception('Input processing failed for %s / %s', self._attr_name, source_identity(source))
+            self._record('input_processing_failed', source=source_identity(source), action=action, error=str(exc), traceback=traceback.format_exc(limit=12))
+
+    def _receive_source_impl(self, source: dict, action: str) -> None:
+        if not self.management_enabled:
+            return
+        signature = source_identity(source)
+        if input_test_active(self.hass, source):
+            self._record('input_test_suppressed', source=signature, action=action)
+            return
+        now = time.monotonic()
+        if now < self._accept_inputs_after:
+            self._suppressed += 1
+            self._record('startup_event_suppressed', source=signature)
+            return
+        # Release bypasses ordinary debounce and never affects another control.
+        if self._step_hold_sessions and action_intent(action) == 'release':
+            for key, session in list(self._step_hold_sessions.items()):
+                if signature in session['releases']:
+                    self._step_hold_sessions.pop(key, None)
+        if self._held_control:
+            start, release = self._held_control
+            if signature == release and action_intent(action) == 'release':
+                self._stop_hold_dim('release', clear=True)
+                return
+            if signature == start and action_intent(action) == 'long':
+                if source.get('kind')=='tasmota_action' and self._hold_dim is not None:
+                    self._hold_dim['heartbeat']=now
+                return  # Repeated hold reports cannot restart a completed/expired hold.
+            if signature == start:
+                self._stop_hold_dim('new_press', clear=True)
+        if source.get('remote_role'):
+            from .matter_remote import decode_remote
+            decoded = decode_remote(source['remote_role'], action)
+            if decoded:
+                self._last_input_at = dt_util.utcnow().isoformat()
+                self._record('input_received', source=signature, intent=decoded[0], action=action, count=decoded[1])
+                self._dispatch_input(signature, decoded[0], source=source, count=decoded[1])
+            return
+        # Momentary inputs report both press and release. Ignore release before
+        # debounce, gesture counting, alerts and output interruption.
+        if source.get('kind') == 'entity' and self._settings.get('entity_behavior') != 'follow':
+            edge = source.get('press_edge', 'both')
+            if edge in ('on', 'off') and action != edge:
+                self._record('input_release_ignored', source=signature, action=action, press_edge=edge)
+                return
+        intent = action_intent(action) if source.get('kind') != 'entity' else (
+            action if self._settings.get('entity_behavior') == 'follow' else 'toggle')
+        rules = self._input_rules(signature)
+        explicit = self._explicit_double_rules(signature, source)
+        explicit_soft = source.get('kind')!='tasmota_action' and any(r['trigger']['gesture'] in _SOFTWARE_DOUBLE_GESTURES for r in explicit)
+        # Only explicit local double rules participate in software detection.
+        enabled = explicit_soft and source.get('kind')!='tasmota_action'
+        key = gesture_source_key(source) if explicit or not rules else signature
+        ordinary = intent in ('toggle', 'on', 'off')
+        interval = int(self._settings.get('double_press_debounce_ms', 50) if (enabled and ordinary) or (explicit and intent == 'double')
+                       else self._settings.get('debounce_ms', 250))
+        # Debounce per actual event source; complementary ON/OFF reports are
+        # distinct events. Also check the physical-input interval below.
+        if not debounce_accept(self._last_event.get(signature, float('-inf')), now, interval):
+            self._suppressed += 1
+            self._record('duplicate_suppressed', source=signature, action=action, debounce_ms=interval)
+            return
+        self._last_event[signature] = now
+        self._last_input_at = dt_util.utcnow().isoformat()
+        self._record('input_received', source=signature, intent=intent, action=action,
+                     software_double=enabled, source_key=key,
+                     double_rules=','.join(r.get('name', r.get('id', '?')) for r in explicit))
+        was_effect = bool(self._behaviors.active)
+        if intent != 'release' and self._behaviors.active and self._behaviors.manual('physical'):
+            self._cancel_pending_presses('behavior_acknowledged')
+            return
+        if self._sleep_active and ordinary and not any(r['trigger'].get('gesture') not in ('double', 'double_auto', 'double_software', 'double_native') for r in rules):
+            # Keep the existing immediate re-light behavior for toggle; an
+            # explicit OFF/ON keeps its own meaning, without waiting.
+            self._dispatch_input(signature, intent)
+            return
+        if intent == 'double' and explicit:
+            window = float(self._settings.get('double_press_window_ms', 650)) / 1000
+            if now - self._last_synthetic_double.get(key, float('-inf')) <= window:
+                self._record('native_double_suppressed_after_software', source=signature)
+                return
+            # Software-only rules deliberately ignore native events. Keep pending single.
+            if all(r['trigger']['gesture'] == 'double_software' for r in explicit):
+                self._record('native_double_ignored_software_only', source=signature)
+                return
+        if intent in ('double', 'long'):
+            pending = self._pending_presses.pop(key, None)
+            if pending is not None:
+                pending[0]()
+        if enabled and ordinary and not was_effect:
+            window = float(self._settings.get('double_press_window_ms', 650)) / 1000
+            pending = self._pending_presses.get(key)
+            if pending is not None:
+                elapsed = now - pending[3]
+                if elapsed * 1000 < interval:
+                    self._suppressed += 1
+                    self._record('duplicate_suppressed', source=signature, action=action, debounce_ms=interval)
+                    return
+                if elapsed <= window:
+                    self._pending_presses.pop(key)[0]()
+                    self._record('double_press_detected', source=signature, first_source=pending[1],
+                                 interval_ms=round(elapsed * 1000), action=action)
+                    if explicit_soft:
+                        self._last_synthetic_double[key] = now
+                    self._dispatch_input(signature, 'double', synthetic=True, source=source)
+                    return
+                # If the loop was busy, do not turn an expired single into a double.
+                self._finish_single_press(key)
+            # Register through HA's callback scheduler rather than a bare asyncio
+            # callback. The timestamp guards against a late, cancelled callback
+            # accidentally consuming a newer gesture from the same input.
+            @callback
+            def confirm_single(_now):
+                current = self._pending_presses.get(key)
+                self._record('gesture_timer_callback', publish=False, source=signature,
+                             family=key, pending=current is not None,
+                             elapsed_ms=round((time.monotonic() - now) * 1000),
+                             matches=current is not None and current[3] == now)
+                if current is not None and current[3] == now:
+                    self._finish_single_press(key, timer_fired=True)
+            try:
+                cancel = async_call_later(self.hass, window, confirm_single)
+            except Exception as exc:
+                # A timer failure must not make an ordinary light switch unusable.
+                _LOGGER.exception('Unable to schedule double tap for %s', self._attr_name)
+                self._record('gesture_timer_failed', source=signature, error=str(exc), fallback='single', traceback=traceback.format_exc(limit=12))
+                self._dispatch_input(signature, intent, source=source)
+                return
+            self._pending_presses[key] = (cancel, signature, intent, now)
+            self._record('double_press_waiting', source=signature, window_ms=round(window * 1000))
+            return
+        self._dispatch_input(signature, intent, source=source)
+
+    def _dispatch_input(self, signature: str, intent: str, *, synthetic: bool = False, source=None, count: int = 1) -> None:
+        if not self.management_enabled:
+            return
+        try:
+            source = source or next((s for s in self._settings.get('sources', []) if source_identity(s)==signature), None)
+            if source and input_test_active(self.hass, source):
+                self._record('input_test_suppressed', source=signature, action=intent)
+                return
+            if self._is_added and self._settings.get('external_policy','adopt')=='adopt':
+                self._reconcile_idle(force=not bool(source and source.get('remote_role') and intent == 'rotate'))
+            self._dispatch_input_impl(signature, intent, synthetic=synthetic, source=source, count=count)
+        except Exception as exc:
+            _LOGGER.exception('Gesture dispatch failed for %s / %s / %s', self._attr_name, signature, intent)
+            self._record('gesture_dispatch_failed', source=signature, gesture=intent, error=str(exc), traceback=traceback.format_exc(limit=12))
+
+    def _dispatch_input_impl(self, signature: str, intent: str, *, synthetic: bool = False, source=None, count: int = 1) -> None:
+        sources = {source_identity(s): s for s in self._settings.get('sources', [])}
+        source = source or sources.get(signature)
+        if source and source.get('remote_role'):
+            gestures = {intent}
+            if intent == 'double':
+                gestures.update(('double_native', 'double_auto'))
+            matches = [r for r in self._rules if r.get('enabled', True)
+                       and r['trigger']['type'] == 'input' and r['trigger'].get('source') == signature
+                       and r['trigger'].get('gesture', 'any') in gestures | {'any'}]
+            matches.sort(key=lambda r: r['trigger'].get('gesture') == 'any')
+            for rule in matches:
+                if self._fire_rule(rule, reason='physical', count=count):
+                    break
+            return
+        family = gesture_source_key(source) if source else signature
+        def matches(rule):
+            if input_matches(rule, signature, intent):
+                return True
+            # A local Toggle gesture means one ordinary physical activation.
+            # Some switches report alternating ON/OFF rather than 'toggle'.
+            # Only use a known sibling of the same endpoint, never another channel.
+            t = rule['trigger']
+            rule_source = t.get('source')
+            return (intent in ('toggle', 'on', 'off') and rule.get('enabled', True)
+                    and t['type'] == 'input' and t.get('gesture') == 'toggle'
+                    and signature not in self._rule_only_sources
+                    and rule_source not in self._rule_only_sources
+                    and (rule_source == signature or (rule_source in sources
+                         and gesture_source_key(sources[rule_source]) == family)))
+        matching = [r for r in self._rules if matches(r)]
+        if intent == 'double':
+            modes = _SOFTWARE_DOUBLE_GESTURES if synthetic else _NATIVE_DOUBLE_GESTURES
+            local_double = self._explicit_double_rules(signature, source)
+            explicit = [r for r in local_double if r['trigger']['gesture'] in modes]
+            # A legacy Double can match both paths; execute it only once.
+            matching = explicit + [r for r in matching if r not in local_double]
+        # A specific Double rule takes precedence over a generic Any rule for
+        # a recognized double; preserve displayed order within each group.
+        if synthetic:
+            matching.sort(key=lambda r: r['trigger'].get('gesture') not in ('double', 'double_auto', 'double_software'))
+        if matching:
+            self._record('gesture_routed', source=signature, gesture=intent, synthetic=synthetic,
+                         candidates=', '.join(r.get('name', r.get('id', '?')) for r in matching))
+            for rule in matching:
+                accepted = self._fire_rule(rule, reason='physical')
+                if intent == 'double' and rule['trigger'].get('gesture') in _DOUBLE_GESTURES:
+                    decision = {'at': dt_util.utcnow().isoformat(), 'method': 'software' if synthetic else 'native',
+                                'accepted': accepted, 'source': signature}
+                    self._last_gesture_decisions[rule['id']] = decision
+                    self._record('gesture_method_selected', rule_id=rule['id'], rule=rule.get('name', rule['id']), **{k:v for k,v in decision.items() if k != 'at'})
+                if accepted:
+                    return
+            self._record('gesture_no_eligible_rule', source=signature, gesture=intent)
+            return
+        if any(r['trigger'].get('gesture') not in _DOUBLE_GESTURES for r in self._input_rules(signature)):
+            self._record('input_rule_unmatched', source=signature, gesture=intent)
+            return
+        if signature in self._rule_only_sources:
+            self._record('shared_source_unmatched', source=signature, intent=intent)
+            return
+        if not self._settings.get('default_when_enabled', True):
+            self._record('default_when_disabled', source=signature)
+            return
+        if intent == 'toggle' and self._sleep_active:
+            self._set_desired(True, reason='physical')
+            return
+        if intent in ('double', 'long', 'release', 'triple'):
+            return
+        target = light_command(intent, self._desired_on)
+        if target is not None:
+            self._record('default_when_dispatched', source=signature, gesture=intent, requested_state='on' if target else 'off')
+            self._set_desired(target, reason='physical')
+
+    @callback
+    def _finish_single_press(self, key: str, *, timer_fired: bool = False) -> None:
+        pending = self._pending_presses.pop(key, None)
+        if pending is not None:
+            if not timer_fired:
+                pending[0]()
+            self._record('single_press_confirmed', source=pending[1], intent=pending[2])
+            self._dispatch_input(pending[1], pending[2])
+
+    def cancel_test_input_presses(self, scope) -> None:
+        """Discard in-flight gestures for the selected device, not other inputs."""
+        sources = [s for s in self._settings.get('sources', []) if matches_test_scope(scope, s)]
+        signatures = {source_identity(s) for s in sources}
+        for key, session in list(self._step_hold_sessions.items()):
+            if session['start'] in signatures or session['releases'] & signatures:
+                self._step_hold_sessions.pop(key, None)
+        if self._held_control and any(sig in signatures for sig in self._held_control):
+            self._stop_hold_dim('input_test', clear=True)
+        families = {gesture_source_key(s) for s in sources}
+        for key, pending in list(self._pending_presses.items()):
+            if pending[1] in signatures or key in families:
+                self._pending_presses.pop(key, None)
+                pending[0]()
+                self._record('pending_press_cancelled', source=pending[1], intent=pending[2], reason='input_test')
+        for family in families:
+            if family in self._tasmota_decoders:
+                self._tasmota_decoders[family].reset()
+        for signature in signatures:
+            self._last_event.pop(signature, None)
+        for family in families | signatures:
+            self._last_synthetic_double.pop(family, None)
+
+    def _cancel_pending_presses(self, reason: str = 'cleanup') -> None:
+        for decoder in self._tasmota_decoders.values():
+            decoder.reset()
+        pending_presses = list(self._pending_presses.values())
+        self._pending_presses.clear()
+        for pending in pending_presses:
+            pending[0]()
+            self._record('pending_press_cancelled', source=pending[1], intent=pending[2], reason=reason)
+
+    def _fire_rule(self, rule: dict, *, reason: str, count: int = 1, snapshot=None) -> bool:
+        if not self.management_enabled:
+            return False
+        when = rule['when']
+        now = time.monotonic()
+        if when.get('conditions') and snapshot is None:
+            snapshot = (self._rule_dispatch.snapshot() if self._rule_dispatch is not None else
+                        snapshot_conditions(self.hass.states.get, condition_entity_ids([rule]), dt_util.now()))
+        failure = condition_failure(when, mode=home_mode(self.hass.config_entries.async_get_entry(self._entry_id)),
+                                    profile=self._current_profile(), desired=self._desired_on,
+                                    elapsed=now-self._rule_last_fired.get(rule['id'], float('-inf')), snapshot=snapshot)
+        if failure:
+            self._record('rule_cooldown_skipped' if failure == 'cooldown' else 'rule_condition_skipped',
+                         rule=rule['name'], rule_id=rule['id'], condition=failure)
+            return False
+        if rule['action']['type'] == 'smart_hold':
+            if reason != 'physical' or not self._lights or self.supported_color_modes == {ColorMode.ONOFF}:
+                return False
+            if self._held_control and self._held_control[0] == rule['trigger']['source']:
+                return True
+        if rule['action']['type'] in ('brightness_step', 'color_temp_step'):
+            kind = rule['action']['type']
+            if not self._desired_on or not self._lights:
+                return False
+            if kind == 'brightness_step' and self.supported_color_modes == {ColorMode.ONOFF}:
+                return False
+            if kind == 'color_temp_step' and ColorMode.COLOR_TEMP not in self.supported_color_modes:
+                return False
+        if self._behaviors.active:
+            if reason=='physical': self._behaviors.manual(reason)
+            elif self._behaviors.active['type']=='while': return False
+            else: self._behaviors.interrupt(reason)
+        self._rule_last_fired[rule['id']] = now
+        self._record('rule_triggered', rule=rule['name'], rule_id=rule['id'], reason=reason,
+                     action=rule['action']['type'])
+        action = rule['action']
+        kind = action['type']
+        if kind == 'smart_hold':
+            return self._start_hold_dim(rule)
+        if kind == 'brightness_step':
+            step = action['step_pct']
+            direction = action.get('direction')
+            if direction == 'alternate':
+                step = abs(step) * self._alternating_step_direction(rule, reason)
+            elif direction in ('increase', 'decrease'):
+                step = abs(step) * (1 if direction == 'increase' else -1)
+            self._set_desired(True, brightness_pct=round(clamp(self._brightness_pct + step * count, 1, 100)),
+                              transition=0, reason=reason, relative_step=True)
+            return True
+        if kind == 'color_temp_step':
+            bounds = [(st.attributes.get('min_color_temp_kelvin') or 1800,
+                       st.attributes.get('max_color_temp_kelvin') or 10000)
+                      for eid in self._lights if (st := self.hass.states.get(eid))
+                      and 'color_temp' in self._reported_modes(st)]
+            low = max([1800, *(int(lo) for lo, _ in bounds)])
+            high = min([10000, *(int(hi) for _, hi in bounds)])
+            if low > high:
+                low, high = 1800, 10000  # Mixed non-overlapping capabilities: outputs clamp individually.
+            self._set_desired(True, kelvin=round(clamp(self._kelvin + action['step_kelvin'] * count, low, high)),
+                              transition=0, reason=reason, relative_step=True)
+            return True
+        if kind in ('slow_off', 'delayed_off'):
+            if self._desired_on:
+                self._set_desired(False, reason=reason, slow_off=True,
+                                  transition=float(action.get('duration_seconds', 300)),
+                                  hold_off=(kind == 'delayed_off'))
+            else:
+                self._record('timed_off_skipped_already_off', rule=rule['name'], rule_id=rule['id'])
+            return True
+        if kind == 'scene':
+            self._stop_hold_dim('scene')
+            self.cancel_sleep_fade('rule_scene')
+            self._run_rule_service('scene', 'turn_on', action['scene_entity'])
+            return True
+        if kind in ('relay_on', 'relay_off'):
+            self._stop_hold_dim('relay')
+            # Relay-only zones can preserve their virtual ON/OFF semantics.
+            if not self._lights and self._relay_outputs == [action['relay_entity']]:
+                self._set_desired(kind == 'relay_on', reason=reason)
+            else:
+                if action['relay_entity'] in self._relay_outputs:
+                    self.cancel_sleep_fade('rule_relay')
+                self._run_rule_service('switch', 'turn_on' if kind == 'relay_on' else 'turn_off', action['relay_entity'])
+            return True
+        if kind == 'toggle':
+            self._set_desired(True if self._sleep_active and reason == 'physical' else not self._desired_on, brightness_pct=action.get('brightness_pct') or None, kelvin=action.get('kelvin') or None, transition=action.get('transition') if action.get('transition',-1)>=0 else None, reason=reason)
+        elif kind == 'off':
+            self._set_desired(False, transition=action.get('transition') if action.get('transition',-1)>=0 else None, reason=reason)
+        elif kind in ('on', 'profile'):
+            brightness = action.get('brightness_pct') or None
+            kelvin = action.get('kelvin') or None
+            transition = action.get('transition', -1)
+            if kind == 'profile':
+                profile = action.get('profile', 'night')
+                from .schedule import category_values
+                b,k = category_values(self._settings,profile)
+                brightness = brightness or b
+                kelvin = kelvin or k
+            self._set_desired(True, brightness_pct=brightness, kelvin=kelvin,
+                              transition=transition if transition >= 0 else None,
+                              reason=reason)
+        return True
+
+    @callback
+    def _occupancy_status(self):
+        return {'occupancy_suspended_seconds': max(0,round(self._occupancy_suspended_until-time.monotonic())),
+                'occupancy_adaptive': bool(self._settings.get('motion_adaptive')),
+                'occupancy_current_timeout': round(self._motion_current_timeout)}
+
+    def suspend_occupancy(self, minutes):
+        self._occupancy_suspended_until = time.monotonic()+minutes*60 if minutes else 0
+        self._motion_vacant_since = None
+        self._motion_recent_off = None
+        if self._motion_task and not self._motion_task.done(): self._motion_task.cancel()
+        self._record('occupancy_suspended' if minutes else 'occupancy_resumed',minutes=minutes)
+
+    @callback
+    def _motion_changed(self, event) -> None:
+        # HA must run this synchronous listener on its event loop: the motion
+        # handler creates/cancels asyncio tasks and publishes entity states.
+        try:
+            self._process_motion_event(event)
+        except Exception as exc:
+            self._error = str(exc)
+            self._record('motion_dispatch_failed', error=str(exc),
+                         traceback=traceback.format_exc())
+            raise
+
+    def _process_motion_event(self, event) -> None:
+        if not self.management_enabled:
+            return
+        old, new = event.data.get('old_state'), event.data.get('new_state')
+        if old is None or new is None or not valid_transition(old.state, new.state):
+            return
+        if input_test_active(self.hass, {'kind':'entity','entity_id':self._settings.get('motion_entity')}):
+            self._record('input_test_suppressed', action='motion')
+            return
+        self._record('motion_state_changed', publish=False,
+                     previous=old.state, state=new.state)
+        if time.monotonic() < self._occupancy_suspended_until:
+            self._record('motion_ignored_suspended')
+            return
+        if time.monotonic() < self._manual_until:
+            self._record('motion_ignored_manual_override')
+            return
+        if self._motion_task and not self._motion_task.done():
+            self._motion_task.cancel()
+        if new.state == STATE_ON:
+            if self._settings.get('motion_adaptive') and self._motion_recent_off is not None:
+                gap = time.monotonic()-self._motion_recent_off
+                if gap <= 60:
+                    self._motion_current_timeout = min(float(self._settings['motion_max_timeout']),max(self._motion_current_timeout+15,self._motion_current_timeout*1.5))
+                else:
+                    self._motion_current_timeout = max(float(self._settings['motion_timeout']), self._motion_current_timeout*.9)
+                self._record('occupancy_timeout_adjusted',seconds=round(self._motion_current_timeout))
+            self._motion_recent_off = None
+            lux_entity = self._settings.get('lux_entity')
+            if lux_entity:
+                lux = self.hass.states.get(lux_entity)
+                try:
+                    if lux is not None and float(lux.state) > float(self._settings.get('lux_threshold', 40)):
+                        self._record('motion_ignored_bright_room')
+                        return
+                except (TypeError, ValueError):
+                    # Unknown lux data is ignored instead of falsely signaling darkness.
+                    self._record('lux_unavailable')
+            if self._settings.get('motion_mode') == 'presence':
+                # Presence means ON even if already on; it immediately interrupts
+                # an unfinished 15-second fade-out from the previous absence.
+                configured = int(self._settings.get('motion_on_brightness', 0))
+                configured_fade = float(self._settings.get('motion_on_transition', -1))
+                self._set_desired(True, brightness_pct=configured or None,
+                                  transition=configured_fade if configured_fade >= 0 else None,
+                                  reason='motion')
+            elif not self._desired_on:
+                self._set_desired(True, reason='motion')
+        elif new.state == STATE_OFF:
+            self._motion_task = self.hass.async_create_task(self._motion_timeout())
+
+    async def _motion_timeout(self) -> None:
+        try:
+            await asyncio.sleep(max(0, self._motion_current_timeout))
+            # Never finish an old absence event after presence returned, or
+            # while the occupancy source is unknown/unavailable.
+            sensor = self.hass.states.get(self._settings.get('motion_entity'))
+            if sensor is None or sensor.state != STATE_OFF:
+                self._record('occupancy_off_cancelled_sensor_changed')
+                return
+            if time.monotonic() >= max(self._manual_until,self._occupancy_suspended_until) and self._desired_on:
+                self._motion_recent_off = time.monotonic()
+                self._set_desired(False, reason='motion')
+        except asyncio.CancelledError:
+            raise
+
+    def _stop_hold_dim(self, reason, *, clear=False):
+        state = self._hold_dim
+        self._hold_dim = None
+        if clear:
+            self._held_control = None
+        if state is not None:
+            if state.get('cancel'):
+                state['cancel']()
+            self._record('smart_hold_stopped', reason=reason)
+
+    def _alternating_step_direction(self, rule, reason):
+        # A long press can emit several identical events while held. If a
+        # matching release is linked, use one direction throughout that press.
+        # With one-shot inputs (no release mapping) retain per-event alternation.
+        trigger = rule['trigger']
+        if reason == 'physical' and trigger['type'] == 'input' and trigger.get('gesture') == 'long':
+            from .control_capabilities import control_matches, source_supports_gesture
+            sources = self._settings.get('sources', [])
+            start = next((s for s in sources if source_identity(s) == trigger['source']), None)
+            releases = set()
+            if start:
+                for source in sources:
+                    if not control_matches(start, source) or not source_supports_gesture(source, 'release'):
+                        continue
+                    if source['kind'] == 'event' and not source.get('event_type'):
+                        # Wildcard event sources need evidence of a release type.
+                        st = self.hass.states.get(source.get('entity_id'))
+                        events = st.attributes.get('event_types', []) if st else []
+                        if not isinstance(events, (list, tuple)) or not any(
+                                isinstance(e, str) and action_intent(e) == 'release' for e in events):
+                            continue
+                    releases.add(source_identity(source))
+            if releases:
+                now = time.monotonic()
+                session = self._step_hold_sessions.get(rule['id'])
+                # A missing release must not lock one direction forever. An
+                # idle gap is a recovery fallback, not an output timer.
+                if (session and session['start'] == trigger['source']
+                        and now - session['last'] <= 3):
+                    session['last'] = now
+                    return session['direction']
+                direction = self._alternating_direction(rule, minimum=1)
+                self._step_hold_sessions[rule['id']] = {
+                    'start':trigger['source'], 'releases':releases,
+                    'direction':direction, 'last':now}
+                return direction
+        return self._alternating_direction(rule, minimum=1)
+
+    def _alternating_direction(self, rule, *, minimum, off_at_minimum=False):
+        # Runtime-only, independent per light and rule. Do not spend a press
+        # on an already reached boundary; an OFF-capable hold can still dim
+        # to OFF at its minimum. No direction changes on skipped rules.
+        key = (rule['id'], rule['action']['type'])
+        direction = self._next_dim_direction.get(key, -1)
+        if not self._desired_on:
+            direction = 1
+        elif direction < 0 and self._brightness_pct <= minimum and not off_at_minimum:
+            direction = 1
+        elif direction > 0 and self._brightness_pct >= 100:
+            direction = -1
+        self._next_dim_direction[key] = -direction
+        return direction
+
+    def _start_hold_dim(self, rule):
+        action = rule['action']
+        self._stop_hold_dim('new_hold', clear=True)
+        self._held_control = (rule['trigger']['source'], action['release_source'])
+        full_range = action.get('direction') == 'state_full_range'
+        floor = 1 if full_range else int(action['minimum_pct'])
+        direction = (-1 if self._desired_on else 1)
+        if action.get('direction') == 'alternate':
+            direction = self._alternating_direction(rule, minimum=floor,
+                                                     off_at_minimum=action['off_at_minimum'])
+        state = {'direction':direction, 'floor':floor, 'delta':max(1, round(100*.4/action['duration_seconds'])),
+                 'deadline':time.monotonic()+20, 'off':full_range or action['off_at_minimum'], 'cancel':None}
+        if rule['trigger']['source'].startswith('tasmota_action|'):
+            state['heartbeat']=time.monotonic()
+        self._hold_dim = state
+        if not self._desired_on:
+            self._set_desired(True, brightness_pct=floor, transition=0, reason='physical', relative_step=True, hold_step=True)
+        self._record('smart_hold_started', direction=direction)
+        @callback
+        def step(_now):
+            if self._hold_dim is not state:
+                return
+            state['cancel'] = None
+            if not self.management_enabled or time.monotonic() >= state['deadline']:
+                self._stop_hold_dim('timeout')
+                return
+            if 'heartbeat' in state and time.monotonic()-state['heartbeat']>1.2:
+                self._stop_hold_dim('tasmota_heartbeat_timeout')
+                return
+            # Do not cancel an in-flight power recovery or output update.
+            if not (self._active_task and not self._active_task.done()):
+                target = int(clamp(self._brightness_pct + state['direction']*state['delta'], min(state['floor'],self._brightness_pct) if state['direction']<0 else state['floor'], 100))
+                if (state['direction'] < 0 and target <= state['floor'] and state['off']
+                        and (not full_range or self._brightness_pct <= state['floor'])):
+                    self._set_desired(False, transition=0, reason='physical', hold_step=True)
+                    self._stop_hold_dim('minimum')
+                    return
+                if target != self._brightness_pct:
+                    self._set_desired(True, brightness_pct=target, transition=0, reason='physical', relative_step=True, hold_step=True)
+                # Full-range mode gives a real minimum-brightness step before
+                # OFF, so releasing at 1% leaves the light on at 1%.
+                if target == 100 or (target <= state['floor'] and not (full_range and state['direction'] < 0)):
+                    self._stop_hold_dim('limit')
+                    return
+            state['cancel'] = async_call_later(self.hass,.4,step)
+        state['cancel'] = async_call_later(self.hass,.4,step)
+        return True
+
+    def _set_desired(self, desired_on: bool, *, brightness_pct: int | None = None,
+                     kelvin: int | None = None, transition: float | None = None,
+                     reason: str = 'virtual_light', avoid_startup: bool = False,
+                     slow_off: bool = False, hold_off: bool = False, relative_step: bool = False, hold_step: bool = False) -> None:
+        if not self.management_enabled and reason != 'virtual_light':
+            return
+        if not hold_step:
+            self._stop_hold_dim('new_command')
+        # A background profile refresh must not swallow a physical press that
+        # is still waiting for its second tap. Manual commands can supersede it.
+        if reason != 'schedule':
+            self._cancel_pending_presses('output:' + reason)
+        if self._behaviors.active:
+            if reason in ('physical','virtual_light'): self._behaviors.manual(reason)
+            elif self._behaviors.active['type']=='while': return
+            else: self._behaviors.interrupt(reason)
+        if avoid_startup and self._needs_adopt:
+            return
+        self.cancel_sleep_fade(reason)
+        active = self._schedule_values()
+        profile_b, profile_k = active.brightness, active.kelvin
+        self._profile = active.category
+        if desired_on and not self._desired_on and self._settings['scheme_resume']=='next_on':
+            self._clear_scheme_hold('next_on')
+        if desired_on and reason in ('physical','virtual_light'):
+            self._hold_scheme(({ 'brightness' } if brightness_pct is not None else set()) | ({ 'color' } if kelvin is not None else set()), reason)
+        held = self._held_scheme_attributes()
+        if desired_on and (self._desired_on or self._settings['scheme_resume']!='next_on'):
+            if self._desired_on and reason in ('physical','virtual_light') and (brightness_pct is not None or kelvin is not None):
+                if not relative_step:
+                    self._sleep_sync_brightness()
+                if brightness_pct is None: profile_b = self._brightness_pct
+                if kelvin is None: profile_k = self._kelvin
+            if brightness_pct is None and 'brightness' in held: profile_b = self._brightness_pct
+            if kelvin is None and 'color' in held: profile_k = self._kelvin
+        self._scheme_last_values = (profile_b if 'brightness' not in held else None, profile_k if 'color' not in held and self._settings.get('set_color_temperature') else None)
+        self._brightness_pct = int(clamp(brightness_pct if brightness_pct is not None else profile_b, 1, 100))
+        self._kelvin = int(clamp(kelvin if kelvin is not None else profile_k, 1800, 10000))
+        self._desired_on = bool(desired_on or slow_off)
+        if slow_off:
+            self._sleep_sync_brightness()
+        if reason in ('physical', 'virtual_light'):
+            self._manual_until = time.monotonic() + float(self._settings.get('manual_hold_minutes', 15)) * 60
+            if self._motion_task and not self._motion_task.done():
+                self._motion_task.cancel()
+        self._needs_adopt = False
+        if self._state_reconcile_cancel:
+            self._state_reconcile_cancel()
+            self._state_reconcile_cancel = None
+        self._generation += 1
+        self._cancel_pending_verification()
+        self._slow_off_generation = self._generation if slow_off else -1
+        self._hold_off = hold_off and slow_off
+        if self._active_task and not self._active_task.done():
+            self._active_task.cancel()
+            self._record('sequence_interrupted', reason=reason)
+        fade = float(transition if transition is not None else self._settings['fade_in' if desired_on else 'fade_out'])
+        total = (max(0, len(self._lights) - 1) * float(self._settings.get('delay_ms', 0)) / 1000)
+        total += max(0, len(self._relay_outputs) - 1) * float(self._settings.get('relay_delay_ms', 0)) / 1000
+        if self._lights and self._relay_outputs:
+            total += float(self._settings.get('relay_on_settle_ms', 500)) / 1000
+        longest = fade if slow_off else max((fade_duration(self._settings, eid, desired_on, fade) for eid in self._lights), default=fade)
+        extra = max((float(self._settings.get("per_light", {}).get(eid, {}).get("extra_delay_ms", 0))/1000 for eid in self._lights), default=0)
+        if slow_off:
+            # Estimate includes staggered targets and relay sequencing; actual completion
+            # is governed by the output task, not by the displayed countdown.
+            duration = fade + total + extra
+            self._sleep_deadline = time.monotonic() + duration
+            self._sleep_end_at = (dt_util.utcnow() + timedelta(seconds=duration)).isoformat()
+            self._sleep_status = 'running'
+            self._sleep_cancel_reason = None
+            self._record('slow_off_started', seconds=fade, mode='delayed_off' if self._hold_off else 'slow_off')
+        self._suppress_target_until = time.monotonic() + longest + total + extra + 2.0
+        self._record('desired_state', value='on' if self._desired_on else 'off', reason=reason, pending_off=slow_off)
+        self._active_reason = reason
+        self._active_task = self.hass.async_create_task(self._apply_outputs(desired_on, fade, self._generation))
+        self._active_task.add_done_callback(self._publish_sequence_done)
+        self._publish_runtime_status()
+
+    @callback
+    def _publish_sequence_done(self, task) -> None:
+        # The task may have been replaced by a newer command or unloaded.
+        if self._active_task is task:
+            if self._failures and self._hold_dim:
+                self._stop_hold_dim('output_failed')
+            if self._failures or self._observed_state() == (STATE_ON if self._desired_on else STATE_OFF):
+                self._reconcile_idle(force=True)
+            self._schedule_state_reconcile()
+            self._publish_runtime_status()
+
+    def _publish_runtime_status(self) -> None:
+        if self._is_added:
+            try:
+                self.async_write_ha_state()
+            except Exception:
+                _LOGGER.exception('Unable to publish output sequence status for %s', self._attr_name)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        pct = kwargs.get(ATTR_BRIGHTNESS)
+        if pct is not None:
+            pct = round(clamp(pct / 255 * 100, 1, 100))
+        self._set_desired(True, brightness_pct=pct,
+                          kelvin=kwargs.get(ATTR_COLOR_TEMP_KELVIN),
+                          transition=kwargs.get(ATTR_TRANSITION))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._set_desired(False, transition=kwargs.get(ATTR_TRANSITION))
+
+    async def _apply_outputs(self, desired: bool, fade: float, generation: int) -> None:
+        """Coordinate relay outputs and bulbs, respecting cancellation.
+
+        ON: relays first, allow power-up, then apply bulb profiles.
+        OFF: finish bulb fades first, then switch the relays off.
+        For a relay-only zone, output switches receive the command immediately.
+        No output service is called just because the integration starts.
+        """
+        try:
+            if desired:
+                if not await self._ensure_power(generation):
+                    self._record('bulb_command_skipped', reason='relay_unavailable')
+                    return
+                if generation == self._generation and self._lights:
+                    await self._apply_lights(True, fade, generation)
+            else:
+                if self._lights and not (self._relay_outputs and all(self.hass.states.is_state(eid, STATE_OFF) for eid in self._relay_outputs)):
+                    # A native HA transition is initiated by the service call,
+                    # but its completion is not awaited. Keep power available
+                    # until the estimated end of the longest bulb fade.
+                    started = time.monotonic()
+                    await self._apply_lights(False, fade, generation)
+                    spacing = float(self._settings.get('delay_ms', 0)) / 1000
+                    duration = max((i * spacing + float(
+                        self._settings.get('per_light', {}).get(light, {}).get('extra_delay_ms', 0)) / 1000
+                        + (fade if generation == self._slow_off_generation else fade_duration(self._settings, light, False, fade))
+                        for i, light in enumerate(reversed(self._lights) if self._settings.get('reverse_off', True)
+                                                   else self._lights)), default=0)
+                    remaining = duration - (time.monotonic() - started)
+                    if self._relay_outputs and remaining > 0:
+                        await asyncio.sleep(remaining)
+                elif generation == self._slow_off_generation:
+                    await asyncio.sleep(fade)
+                if generation == self._generation:
+                    if not self._keep_relay_power():
+                        if self._settings['verify_outputs'] and self._lights and self._failures:
+                            self._record('supply_off_skipped',reason='bulb OFF not confirmed')
+                        else:
+                            await self._apply_relays(False, generation)
+            if generation == self._generation:
+                if self._sleep_active:
+                    self._clear_sleep('failed' if self._failures else 'completed')
+                    if self._failures:
+                        self._sync_from_targets()
+                    else:
+                        self._desired_on = False
+                    self._record('slow_off_failed' if self._failures else 'slow_off_completed')
+                self._record('sequence_commands_finished', requested_state='on' if desired else 'off', failures=len(self._failures))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if generation == self._generation and self._sleep_active:
+                self._clear_sleep('failed')
+                self._sync_from_targets()
+                self._record('slow_off_failed', reason=str(exc))
+            self._error = str(exc)
+            self._record('output_sequence_error', error=str(exc))
+            _LOGGER.exception('Output sequence failed for %s', self._attr_name)
+
+    async def _wait_for_states(self, entities, states, generation, timeout, *, require_all=True) -> bool:
+        deadline = time.monotonic() + timeout
+        while generation == self._generation:
+            ready = [self.hass.states.get(eid) is not None and self.hass.states.get(eid).state in states
+                     for eid in entities]
+            if (all(ready) if require_all else any(ready)):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(min(.2, max(0, deadline - time.monotonic())))
+        return False
+
+    async def _ensure_power(self, generation: int, targets=None) -> bool:
+        """Restore configured supply on demand, wait for real HA state, never guess wiring."""
+        targets = self._lights if targets is None else list(targets)
+        mixed = bool(self._lights and self._relay_outputs)
+        if not mixed:
+            return await self._apply_relays(True, generation)
+        timeout = float(self._settings.get('power_ready_timeout', 20))
+        was_off = any(not self.hass.states.is_state(eid, STATE_ON) for eid in self._relay_outputs)
+        if was_off:
+            self._record('power_recovery_started', relays=self._relay_outputs)
+        # An updating relay may itself be temporarily unavailable.
+        if not await self._wait_for_states(self._relay_outputs, (STATE_ON, STATE_OFF), generation, timeout):
+            if generation == self._generation:
+                for eid in self._relay_outputs:
+                    if self._is_missing(eid): self._report_failure(eid, 'supply relay unavailable')
+                self._record('power_recovery_failed', reason='relay_unavailable')
+            return False
+        if not await self._apply_relays(True, generation):
+            return False
+        if not await self._wait_for_states(self._relay_outputs, (STATE_ON,), generation, timeout):
+            if generation == self._generation:
+                for eid in self._relay_outputs:
+                    if not self.hass.states.is_state(eid, STATE_ON): self._report_failure(eid, 'supply ON not confirmed')
+                self._record('power_recovery_failed', reason='relay_on_not_confirmed')
+            return False
+        if was_off:
+            await asyncio.sleep(float(self._settings.get('relay_on_settle_ms', 500)) / 1000)
+        waited = bool(targets and any(self._is_missing(eid) for eid in targets))
+        if waited:
+            self._record('power_waiting_for_lights', targets=targets)
+            await self._wait_for_states(targets, (STATE_ON, STATE_OFF), generation, timeout)
+        if generation != self._generation:
+            return False
+        if not all(self.hass.states.is_state(eid, STATE_ON) for eid in self._relay_outputs):
+            self._record('power_recovery_failed', reason='relay_lost_power')
+            return False
+        missing = [eid for eid in targets if self._is_missing(eid)]
+        if targets and len(missing) == len(targets):
+            for eid in missing: self._report_failure(eid, 'bulb not available after supply ON')
+            self._record('power_recovery_failed', reason='lights_not_ready', targets=missing)
+            return False
+        if was_off or waited:
+            self._record('power_recovery_partial' if missing else 'power_recovery_finished', unavailable=missing)
+        return True
+
+    async def _apply_relays(self, desired: bool, generation: int) -> bool:
+        """Apply explicit ON/OFF, never switch.toggle, to avoid state races.
+
+        The relay must remain in detached mode *at the device*. Never set
+        decoupling or power-on behavior through this method.
+        """
+        relays = list(self._relay_outputs)
+        if not desired and self._settings.get('reverse_off', True):
+            relays.reverse()
+        gap = float(self._settings.get('relay_delay_ms', 0)) / 1000
+        for index, relay in enumerate(relays):
+            if index:
+                await asyncio.sleep(gap)
+            # The lock serializes relay service calls within one zone.
+            async with self._relay_lock:
+                if generation != self._generation:
+                    return False
+                state = self.hass.states.get(relay)
+                if state is None or state.state not in (STATE_ON, STATE_OFF):
+                    self._report_failure(relay, 'relay unavailable')
+                    return False
+                if state.state == (STATE_ON if desired else STATE_OFF):
+                    if not await self._verify_output('switch',relay,desired,{},generation): return False
+                    self._report_success(relay)
+                    continue
+                if not relay.startswith('switch.'):
+                    self._report_failure(relay, 'not a switch entity')
+                    return False
+                try:
+                    await self._output_service('switch', relay, 'turn_on' if desired else 'turn_off')
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    self._report_failure(relay, str(exc))
+                    return False
+                if not await self._verify_output('switch',relay,desired,{},generation):
+                    return False
+                self._report_success(relay)
+                self._record('relay_command_sent', relay=relay,
+                             requested_state='on' if desired else 'off')
+        return generation == self._generation
+
+    async def _apply_lights(self, desired: bool, fade: float, generation: int) -> None:
+        targets = list(self._lights)
+        if not desired and self._settings.get('reverse_off', True):
+            targets.reverse()
+        spacing = float(self._settings.get('delay_ms', 0)) / 1000
+        try:
+            async with asyncio.TaskGroup() as group:
+                for index, target in enumerate(targets):
+                    group.create_task(self._apply_one(target, desired, fade,
+                                                       index * spacing, generation))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._error = str(exc)
+            self._record('sequence_error', error=str(exc))
+            _LOGGER.exception('Smart zone %s failed', self._attr_name)
+
+    def _capabilities(self, entity_id: str) -> tuple[bool, bool, bool]:
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return False, False, False
+        modes = self._reported_modes(state)
+        brightness = state.attributes.get('brightness')
+        dimmer = bool(modes - {'onoff'}) if modes else (isinstance(brightness, (int, float)) and math.isfinite(brightness) and brightness > 0)
+        kelvin = 'color_temp' in modes
+        transition = bool(int(state.attributes.get('supported_features', 0)) & int(LightEntityFeature.TRANSITION))
+        return dimmer, kelvin, transition
+
+    async def _service(self, entity_id: str, operation: str, **attrs: Any) -> None:
+        await self._output_service('light', entity_id, operation, **attrs)
+
+    async def _output_service(self, domain: str, entity_id: str, operation: str, **attrs: Any) -> None:
+        kwargs = {'context': Context()}
+        if self._behaviors.active or self._behaviors.restoring:
+            context = Context()
+            self._behaviors.contexts.append(context.id)
+            kwargs['context'] = context
+        if self._sleep_active:
+            context = Context()
+            self._sleep_contexts.add(context.id)
+            kwargs['context'] = context
+            state = self.hass.states.get(entity_id)
+            old = state.attributes.get('brightness') if state else None
+            pct = attrs.get('brightness_pct')
+            self._sleep_expected[entity_id] = {'operation': operation,
+                'low': round(pct * 255 / 100) if isinstance(pct, (int, float)) else None,
+                'high': old}
+        self._own_output_contexts.append(kwargs['context'].id)
+        await self.hass.services.async_call(domain, operation,
+                                            {'entity_id': entity_id, **attrs}, blocking=True, **kwargs)
+
+    def _cancel_pending_verification(self) -> None:
+        """Retire in-flight status when a newer generation owns the outputs."""
+        self._verification = {
+            eid: {**value, 'status': 'cancelled'} if value.get('status') == 'pending' else value
+            for eid, value in self._verification.items()
+        }
+
+    async def _verify_output(self, domain, eid, desired, attrs, generation, *, grace=0):
+        if not self._settings['verify_outputs']:
+            return generation == self._generation
+        from .verification import matches_report
+        wanted = STATE_ON if desired else STATE_OFF
+        expected = {k:v for k,v in attrs.items() if k in ('brightness_pct','color_temp_kelvin')}
+        if not desired: expected = {}
+        attempts = 0
+        def status(value, **kw):
+            if generation != self._generation: return
+            self._verification[eid] = {'status':value,'requested_state':wanted,'attempts':attempts+1,
+                'expected':expected,'at':dt_util.utcnow().isoformat(),**kw}
+            self._publish_runtime_status()
+        status('pending')
+        try:
+            if grace: await asyncio.sleep(grace)
+            while generation == self._generation:
+                deadline = time.monotonic() + self._settings['verify_timeout']
+                while generation == self._generation:
+                    ok, mismatch = matches_report(self.hass.states.get(eid),wanted,expected,
+                        self._settings['verify_brightness_tolerance'],self._settings['verify_kelvin_tolerance'])
+                    if ok:
+                        status('confirmed')
+                        self._record('output_confirmed',light=eid,attempts=attempts+1)
+                        return True
+                    if time.monotonic() >= deadline: break
+                    await asyncio.sleep(min(.2,max(0,deadline-time.monotonic())))
+                if generation != self._generation: return False
+                if attempts >= self._settings['verify_attempts'] or self._is_missing(eid):
+                    status('failed',reason=mismatch)
+                    self._report_failure(eid,'reported state not confirmed: '+mismatch)
+                    self._record('output_verification_failed',light=eid,reason=mismatch)
+                    return False
+                await asyncio.sleep(min(2, .5 * 2**attempts))
+                if generation != self._generation: return False
+                # Re-check after backoff; a late acknowledgement avoids extra traffic.
+                ok,_ = matches_report(self.hass.states.get(eid),wanted,expected,self._settings['verify_brightness_tolerance'],self._settings['verify_kelvin_tolerance'])
+                if ok:
+                    status('confirmed');self._record('output_confirmed',light=eid,attempts=attempts+1);return True
+                if self._is_missing(eid) or (domain=='light' and desired and self._relay_outputs and not all(self.hass.states.is_state(r,STATE_ON) for r in self._relay_outputs)) or (generation==self._profile_refresh_generation and not self.hass.states.is_state(eid,STATE_ON)):
+                    status('failed',reason='output or supply no longer ready')
+                    self._report_failure(eid,'output or supply no longer ready');return False
+                attempts += 1
+                status('pending')
+                self._record('output_retry',light=eid,attempt=attempts+1)
+                # Explicit terminal command only; never toggle or cycle a supply.
+                await self._output_service(domain,eid,'turn_on' if desired else 'turn_off',**expected)
+            return False
+        except asyncio.CancelledError:
+            status('cancelled')
+            raise
+        except Exception as exc:
+            status('failed',reason=str(exc));self._report_failure(eid,str(exc));return False
+
+    def _repair_id(self, entity_id: str) -> str:
+        return f'{self._attr_unique_id}_{entity_id.replace(".", "_")}'
+
+    def _report_failure(self, entity_id: str, message: str) -> None:
+        self._failures[entity_id] = self._failures.get(entity_id, 0) + 1
+        self._error = f'{entity_id}: {message}'
+        self._record('target_error', light=entity_id, reason=message)
+        if self._failures[entity_id] >= 3:
+            ir.async_create_issue(self.hass, DOMAIN, self._repair_id(entity_id),
+                                  is_fixable=False, is_persistent=True,
+                                  severity=ir.IssueSeverity.WARNING,
+                                  translation_key='target_unavailable',
+                                  translation_placeholders={'light': entity_id})
+
+    def _report_success(self, entity_id: str) -> None:
+        if self._failures.get(entity_id):
+            ir.async_delete_issue(self.hass, DOMAIN, self._repair_id(entity_id))
+        self._failures.pop(entity_id, None)
+        if not self._failures:
+            self._error = None
+
+    async def _apply_one(self, entity_id: str, desired: bool, fade: float,
+                         sequence_delay: float, generation: int) -> None:
+        try:
+            tuning = self._settings.get('per_light', {}).get(entity_id, {})
+            slow_off = not desired and generation == self._slow_off_generation
+            if not slow_off:
+                fade = fade_duration(self._settings, entity_id, desired, fade)
+            await asyncio.sleep(max(0, sequence_delay + float(tuning.get('extra_delay_ms', 0)) / 1000))
+            if generation != self._generation:
+                return
+            if desired and self._lights and self._relay_outputs and not all(self.hass.states.is_state(eid, STATE_ON) for eid in self._relay_outputs):
+                self._report_failure(entity_id, 'supply relay not ON')
+                return
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state not in (STATE_ON, STATE_OFF):
+                if slow_off and self._sleep_active:
+                    self.cancel_sleep_fade('target_unavailable', target=entity_id)
+                    return
+                self._report_failure(entity_id, 'unavailable')
+                return
+            dimmable, color_temp, transition = self._capabilities(entity_id)
+            strategy = tuning.get('fade_strategy', 'auto')
+            origin = 'individual light'
+            if strategy == 'auto':
+                strategy = self._settings.get('fade_strategy', 'auto')
+                origin = 'lighting scheme' if self._settings.get('active_lighting_scheme') else 'light default'
+            if strategy == 'auto':
+                strategy = 'native' if desired else 'hybrid'
+                origin += ' / automatic'
+            configured_fade = fade
+            if not slow_off:
+                if strategy == 'instant':
+                    fade = 0
+                if not transition and strategy != 'software':
+                    fade = 0
+            # Describe the branch actually taken, not the configured label.
+            if not desired and state.state == STATE_OFF:
+                method, explanation = 'already_off', 'Output already OFF'
+            elif slow_off:
+                stepped = not self._hold_off and dimmable and isinstance(state.attributes.get('brightness'), (int, float))
+                method = 'timed_steps' if stepped else 'delayed_off'
+                explanation = 'Timed OFF overrides normal fade method' if stepped or self._hold_off else 'No usable brightness for timed fade; wait then OFF'
+            elif strategy == 'software' and dimmable and fade > 0:
+                method, explanation = 'software', 'Software brightness steps'
+            elif fade <= 0 or not transition:
+                method = 'instant'
+                explanation = 'No native transition support' if not transition and configured_fade > 0 and strategy != 'instant' else 'Zero duration or instant setting' if fade <= 0 else 'Software steps require dimming'
+            elif desired and strategy == 'two_step' and dimmable and state.state == STATE_OFF:
+                method, explanation = 'two_step', 'Start at minimum brightness, then native fade'
+            elif not desired and strategy in ('hybrid', 'two_step') and dimmable:
+                method, explanation = 'hybrid', 'Dim to minimum, then OFF'
+            else:
+                method, explanation = 'native', 'Native transition command'
+            decision = {'at': dt_util.utcnow().isoformat(), 'direction': 'on' if desired else 'off',
+                        'method': method, 'strategy': strategy, 'origin': origin, 'reason': explanation,
+                        'seconds': 0 if method in ('instant', 'already_off') else fade}
+            self._last_fade_decisions[entity_id] = decision
+            self._record('fade_method_selected', light=entity_id, **{k:v for k,v in decision.items() if k != 'at'})
+            verify_attrs = {}
+            grace = 0
+            if desired:
+                target_b, target_k = scaled_profile(self._brightness_pct, self._kelvin, tuning)
+                attrs = {'brightness_pct': target_b} if dimmable else {}
+                if color_temp and self._settings.get('set_color_temperature', True):
+                    minimum = int(state.attributes.get('min_color_temp_kelvin') or 1800)
+                    maximum = int(state.attributes.get('max_color_temp_kelvin') or 10000)
+                    attrs['color_temp_kelvin'] = int(clamp(target_k, minimum, maximum))
+                verify_attrs = dict(attrs)
+                if strategy == 'software' and dimmable and fade > 0:
+                    await self._software_fade(entity_id, target_b, fade, generation, turn_off=False, attrs=attrs)
+                else:
+                    if strategy == 'two_step' and dimmable and fade > 0 and state.state == STATE_OFF:
+                        await self._service(entity_id, 'turn_on', brightness_pct=int(self._settings.get('min_brightness', 1)))
+                        await asyncio.sleep(float(self._settings.get('fade_start_delay_ms', 120)) / 1000)
+                    if fade > 0 and transition:
+                        attrs['transition'] = fade
+                    if generation != self._generation:
+                        return
+                    await self._service(entity_id, 'turn_on', **attrs)
+                    grace = attrs.get('transition',0)
+            else:
+                if state.state == STATE_OFF:
+                    if await self._verify_output('light',entity_id,False,{},generation): self._report_success(entity_id)
+                    return
+                if slow_off:
+                    await self._slow_fade_off(entity_id, fade, generation, dimmable, transition)
+                elif strategy == 'software' and dimmable and fade > 0:
+                    await self._software_fade(entity_id, int(self._settings.get('min_brightness', 1)),
+                                              fade, generation, turn_off=True)
+                elif strategy in ('hybrid', 'two_step') and dimmable and transition and fade > 0:
+                    await self._service(entity_id, 'turn_on',
+                                        brightness_pct=int(self._settings.get('min_brightness', 1)), transition=fade)
+                    await asyncio.sleep(fade + .07)
+                    if generation == self._generation:
+                        await self._service(entity_id, 'turn_off', transition=0)
+                else:
+                    await self._service(entity_id, 'turn_off', **({'transition': fade} if fade > 0 and transition else {}))
+                    grace = fade if fade > 0 and transition else 0
+            if generation == self._generation and await self._verify_output('light',entity_id,desired,verify_attrs,generation,grace=grace):
+                self._report_success(entity_id)
+                self._record('target_command_ok', light=entity_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            _LOGGER.exception('Failed to control %s in zone %s', entity_id, self._attr_name)
+            self._report_failure(entity_id, str(exc))
+
+    async def _slow_fade_off(self, entity_id: str, duration: float, generation: int,
+                             dimmable: bool, transition: bool) -> None:
+        # Never rely on one multi-minute device-native transition. Keep the
+        # lamp powered until the deadline and use at most one update per 5s.
+        state = self.hass.states.get(entity_id)
+        raw = state.attributes.get('brightness') if state else None
+        start = max(1, min(100, round(raw * 100 / 255))) if isinstance(raw, (int, float)) else None
+        if not self._hold_off and dimmable and start is not None:
+            target = min(start, int(self._settings.get('min_brightness', 1)))
+            steps = max(1, min(120, int(duration / 5)))
+            interval = duration / steps
+            began = time.monotonic()
+            last = start
+            for n in range(1, steps + 1):
+                if generation != self._generation:
+                    return
+                current = self.hass.states.get(entity_id)
+                if current is None or current.state != STATE_ON:
+                    if self._sleep_active:
+                        self.cancel_sleep_fade('target_unavailable' if current is None or current.state != STATE_OFF else 'external_target_state', target=entity_id)
+                    return  # Do not relight an externally switched-off lamp.
+                value = round(start + (target - start) * n / steps)
+                if value != last:
+                    kwargs = {'brightness_pct': value}
+                    if transition:
+                        kwargs['transition'] = min(5, interval)
+                    await self._service(entity_id, 'turn_on', **kwargs)
+                    last = value
+                await asyncio.sleep(max(0, began + n * interval - time.monotonic()))
+        else:
+            await asyncio.sleep(duration)
+        if generation == self._generation:
+            current = self.hass.states.get(entity_id)
+            if current is None or current.state not in (STATE_ON, STATE_OFF):
+                self.cancel_sleep_fade('target_unavailable', target=entity_id)
+                return
+            if current.state == STATE_ON:
+                await self._service(entity_id, 'turn_off', **({'transition': 0} if transition else {}))
+
+    async def _software_fade(self, entity_id: str, target: int, duration: float,
+                             generation: int, *, turn_off: bool, attrs: dict | None = None) -> None:
+        state = self.hass.states.get(entity_id)
+        brightness = state.attributes.get('brightness') if state else None
+        start = max(1, round(brightness * 100 / 255)) if brightness else (100 if turn_off else 1)
+        steps = min(12, max(2, int(duration / .18)))
+        interval = duration / steps
+        for n in range(1, steps + 1):
+            if generation != self._generation:
+                return
+            value = max(1, round(start + (target - start) * n / steps))
+            kwargs = {'brightness_pct': value}
+            if attrs and n == 1 and 'color_temp_kelvin' in attrs:
+                kwargs['color_temp_kelvin'] = attrs['color_temp_kelvin']
+            await self._service(entity_id, 'turn_on', **kwargs)
+            await asyncio.sleep(interval)
+        if turn_off and generation == self._generation:
+            await self._service(entity_id, 'turn_off')

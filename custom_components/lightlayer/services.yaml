@@ -1,0 +1,14 @@
+resume_scheme:
+  name: Resume lighting scheme
+  description: Clear manual scheme overrides and adjust already-on bulbs. Does not switch on an off bulb.
+  target:
+    entity:
+      integration: lightlayer
+      domain: light
+cancel_timed_off:
+  name: Cancel timed switch-off
+  description: Cancel the active timed-off operation without issuing a new light command.
+  target:
+    entity:
+      integration: lightlayer
+      domain: light

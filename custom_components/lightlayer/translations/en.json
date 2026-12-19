@@ -1,0 +1,40 @@
+{
+  "title": "LightLayer",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Create LightLayer",
+        "description": "Open LightLayer in the sidebar to add lights, devices and behaviors.",
+        "data": {
+          "name": "Controller name"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "LightLayer is already configured.",
+      "preview_entry_exists": "Export your configuration and remove the preview integration entry before adding LightLayer. Follow the migration guide."
+    }
+  },
+  "options": {
+    "step": {},
+    "abort": {
+      "use_sidebar_editor": "Open LightLayer in the Home Assistant sidebar to configure your lights."
+    }
+  },
+  "issues": {
+    "target_unavailable": {
+      "title": "A controlled light is unavailable",
+      "description": "LightLayer could not control {light} repeatedly. Check the device connection and entity availability, then test the light again."
+    }
+  },
+  "services": {
+    "resume_scheme": {
+      "name": "Resume lighting scheme",
+      "description": "Clear manual scheme overrides and adjust already-on bulbs. Does not switch on an off bulb."
+    },
+    "cancel_timed_off": {
+      "name": "Cancel timed switch-off",
+      "description": "Cancel the active timed-off operation without issuing a new light command."
+    }
+  }
+}

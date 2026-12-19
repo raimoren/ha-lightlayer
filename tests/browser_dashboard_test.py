@@ -1,0 +1,161 @@
+"""Direct overview control, physical-state feedback, Czech rule routing and theme layouts."""
+from frontend_test_helpers import frontend_script, open_lights, choose_value
+import json, os, sys, types
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+root=Path(__file__).resolve().parents[1]
+component=root/'custom_components/lightlayer'
+pkg=types.ModuleType('lightlayer_test');pkg.__path__=[str(component)];sys.modules[pkg.__name__]=pkg
+from lightlayer_test.configuration import PUBLIC_DEFAULTS
+
+zones=[{**PUBLIC_DEFAULTS,'key':key,'name':name,'lights':bulbs,'relay_outputs':relays,'sources':[],'rules':[],'behaviors':[]} for key,name,bulbs,relays in [
+    ('bed','Ložnice',['light.bulb'],[]),('relay','Kuchyně',[],['switch.relay']),('missing','Chodba',['light.missing_bulb'],[]),('stale','Neplatná mapa',['light.other'],[]),('binary','Předsíň',['light.onoff'],[]),('supply','Napájení',['light.unpowered'],['switch.supply'])]]
+entry={'id':'demo','title':'LightLayer','managed_lights':zones,'shared_behaviors':[],'lighting_schemes':[],'revision':'x','home_mode':'home','entity_areas':{},'light_entity_ids':{z['key']:'light.virtual_'+z['key'] for z in zones},'visibility_policy':{'default':'visible','overrides':{}}}
+def virtual(key,state,observed,modes,**attrs):
+    return {'state':state,'attributes':{'channel':key,'observed_state':observed,'desired_state':observed,'scheme_resume_policy':'next_on','supported_color_modes':modes,**attrs}}
+states={'light.virtual_bed':virtual('bed','on','on',['brightness'],brightness=128),'light.virtual_relay':virtual('relay','off','off',['onoff']),'light.virtual_missing':virtual('missing','unavailable','unknown',['brightness']),'light.virtual_stale':virtual('another_key','on','on',['brightness'],brightness=100),'light.virtual_binary':virtual('binary','off','off',['brightness']),'light.virtual_supply':virtual('supply','off','off',['brightness']),
+ 'light.bulb':{'state':'on','attributes':{'brightness':128,'supported_color_modes':['brightness']}},'light.onoff':{'state':'off','attributes':{'supported_color_modes':['onoff']}},'light.unpowered':{'state':'unavailable','attributes':{}},'switch.supply':{'state':'off','attributes':{}},'switch.relay':{'state':'off','attributes':{}},'binary_sensor.presence':{'state':'off','attributes':{}},'scene.evening':{'state':'scening','attributes':{}}}
+meta={eid:{'platform':'lightlayer' if eid.startswith('light.virtual_') else 'mqtt','name':eid} for eid in states}
+data={'entries':[entry],'areas':[],'devices':[],'entity_meta':meta,'defaults':PUBLIC_DEFAULTS,'version':'1.0.0b53'}
+cs=json.loads((component/'frontend/locales/cs.json').read_text())
+
+def launch(pw):
+    return pw.chromium.launch(executable_path=os.environ.get('LIGHTLAYER_CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+
+with sync_playwright() as pw:
+    browser=launch(pw); page=browser.new_page(viewport={'width':1400,'height':1000});page.set_default_timeout(10000);errors=[];page.on('pageerror',lambda e: errors.append(str(e)))
+    page.set_content('<html><body style="margin:0"><lightlayer-panel style="height:100vh"></lightlayer-panel></body></html>')
+    page.evaluate('''cs=>{window.fetch=async()=>({ok:true,json:async()=>cs});window.confirm=()=>true;}''',cs)
+    page.add_script_tag(content=frontend_script())
+    page.evaluate('''([data,states])=>{const el=document.querySelector('lightlayer-panel');window.el=el;window.services=[];window.calls=[];window.more=[];el.addEventListener('hass-more-info',e=>more.push(e.detail.entityId));el.hass={locale:{language:'cs'},states,callWS:async msg=>{calls.push(msg);return data},callService:async(...a)=>{services.push(a);if(window.fail)throw Error('Rejected <img data-test-probe src=x>');if(window.hold)await new Promise(r=>window.release=r);}};window.state=(id,value,attrs)=>{const prev=el._hass.states[id];el.hass={...el._hass,states:{...el._hass.states,[id]:{state:value,attributes:{...prev.attributes,...attrs}}}}};}''',[data,states])
+    page.get_by_role('heading',name='Přehled osvětlení').wait_for()
+    open_lights(page, cards=True)
+    bed=page.locator('[data-live-control="bed"]');relay=page.locator('[data-live-control="relay"]');missing=page.locator('[data-live-control="missing"]');stale=page.locator('[data-live-control="stale"]');binary=page.locator('[data-live-control="binary"]');supply=page.locator('[data-live-control="supply"]')
+    on=lambda card:card.locator('[data-control-command="on"]')
+    off=lambda card:card.locator('[data-control-command="off"]')
+    assert on(bed).is_disabled() and off(bed).is_enabled()
+    assert bed.locator('[data-control-state]').inner_text()=='ZAP'
+    assert bed.locator('[data-control-state]').is_visible()
+    assert stale.locator('[data-control-observed]').get_attribute('data-control-observed')=='unknown'
+    assert stale.locator('[data-control-state]').inner_text()=='Není dostupné'
+    assert stale.locator('[data-control-value]').inner_text()=='—'
+    assert relay.locator('.control-brightness').is_hidden() and binary.locator('.control-brightness').is_hidden()
+    assert on(missing).is_disabled() and off(missing).is_disabled() and on(stale).is_disabled()
+    assert on(supply).is_enabled(), 'Recoverable relay power must not disable generated light'
+    # Hold a call to check duplicate suppression; no optimistic display on success.
+    page.evaluate('window.hold=true');off(bed).click();assert on(bed).is_disabled() and off(bed).is_disabled()
+    assert page.evaluate('services')==[['light','turn_off',{'entity_id':'light.virtual_bed'}]]
+    assert on(bed).get_attribute('aria-pressed')=='true'
+    assert bed.locator('[data-control-state]').inner_text()=='ZAP'
+    page.evaluate('''()=>{window.hold=false;window.release()}''');off(bed).wait_for();page.wait_for_function("!el.shadowRoot.querySelector('[data-live-control=bed] [data-control-command=off]').disabled")
+    assert on(bed).get_attribute('aria-pressed')=='true'
+    assert bed.locator('[data-control-state]').inner_text()=='ZAP'
+    # Report actual off despite enforce-mode desired HA state on.
+    page.evaluate("state('light.virtual_bed','on',{observed_state:'off',desired_state:'on',output_sequence_running:true})")
+    assert off(bed).is_enabled() and off(bed).get_attribute('aria-pressed')=='true'
+    assert bed.locator('[data-control-state]').inner_text()=='VYP'
+    assert bed.locator('[data-control-observed]').get_attribute('data-control-observed')=='off'
+    assert bed.locator('[data-control-value]').inner_text()=='—'
+    assert page.locator('[data-live-zone=bed] .live-state-line strong').count()==0
+    # Real feedback + editing across frequent updates.
+    page.evaluate("state('light.virtual_bed','on',{observed_state:'on',desired_state:'on',output_sequence_running:false,brightness:128})")
+    slider=bed.locator('[data-control-brightness]');assert slider.input_value()=='50'
+    slider.evaluate("x=>{x.value='77';x.dispatchEvent(new Event('input',{bubbles:true}))}")
+    page.evaluate("state('light.virtual_bed','on',{brightness:130})")
+    assert slider.input_value()=='77'
+    slider.evaluate("x=>x.dispatchEvent(new Event('change',{bubbles:true}))")
+    page.wait_for_function("services.length===2")
+    assert page.evaluate('services.at(-1)')==['light','turn_on',{'entity_id':'light.virtual_bed','brightness_pct':77}]
+    relay.locator('[data-control-command=on]').click();assert page.evaluate('services.at(-1)')==['light','turn_on',{'entity_id':'light.virtual_relay'}]
+    # Native more-info, and errors rendered as text.
+    bed.locator('[data-control-command=more]').click();assert page.evaluate('more')==['light.virtual_bed']
+    page.evaluate('window.fail=true');off(bed).click();indicator=bed.locator('[data-control-communication=error]');indicator.wait_for();indicator.locator('summary').click();assert 'Příkaz se nezdařil' in indicator.locator('.communication-popover').inner_text();indicator.locator('summary').click();assert page.locator('img[data-test-probe]').count()==0
+    page.evaluate('window.fail=false')
+    # A stale input event after the device became unavailable cannot issue a command.
+    page.evaluate("state('light.virtual_bed','unavailable',{observed_state:'unknown'})")
+    before=page.evaluate('services.length');slider.evaluate("x=>{x.value='90';x.dispatchEvent(new Event('change',{bubbles:true}))}");assert page.evaluate('services.length')==before
+    page.evaluate("state('light.virtual_bed','on',{observed_state:'on',desired_state:'on',brightness:179})")
+    page.locator('[data-view-query]').fill('loznice');assert page.locator('.zone-card:visible').count()==1
+    page.locator('[data-view-query]').fill('light.virtual_relay');assert page.locator('.zone-card:visible').count()==1
+    page.locator('[data-view-query]').fill('VYP');assert page.locator('.zone-card:visible').count()==0
+    page.locator('[data-view-query]').fill('')
+    # Compact cards preserve live exceptions and controls; technical details are disclosed.
+    page.evaluate("""()=>{el._zones.find(z=>z.key==='bed').behaviors=[{id:'motion',type:'motion',enabled:true,motion_entity:'binary_sensor.presence'}];el._render()}""")
+    page.evaluate("""state('light.virtual_bed','on',{scheme_period:'Evening',scheme_brightness:45,scheme_kelvin:3000,scheme_override_active:true,scheme_override_attributes:['brightness'],occupancy_suspended_seconds:120,output_verification:{'light.bulb':{status:'failed'}},last_error:'Output mismatch',desired_state:'off',sleep_fade_active:true,sleep_fade_status:'running',sleep_fade_remaining_seconds:42,last_fade_decisions:{'light.bulb':{direction:'off',method:'hybrid'}},last_gesture_decisions:{input:{at:new Date().toISOString(),method:'software'}},recent_activity:[{event:'desired_state',reason:'physical',at:new Date().toISOString()},{event:'target_command_ok',at:new Date().toISOString()}]})""")
+    summary=page.locator('[data-live-zone=bed]');disclosure=page.locator('#overview-connections-bed');diagnostics=page.locator('[data-live-detail-zone=bed]')
+    assert not disclosure.evaluate('e=>e.open') and diagnostics.is_hidden()
+    assert bed.locator('[data-control-state]').inner_text()=='ZAP'
+    assert '45%' in summary.inner_text() and 'Output mismatch' in summary.inner_text() and 'failed' not in summary.inner_text()
+    assert summary.locator('[data-live-action=resume-scheme]').is_visible()
+    assert summary.locator('[data-live-action=occupancy-resume]').is_visible()
+    assert page.locator('[data-sleep-zone=bed] [data-action=cancel-sleep]').is_visible()
+    assert page.locator('[data-live-key=bed] [data-action=zone-history]').is_visible()
+    assert summary.locator('.compact-activity').is_visible()
+    assert on(bed).is_enabled(), 'ON can still interrupt pending OFF/fade'
+    summary.locator('[data-live-action=resume-scheme]').click();assert page.evaluate("calls.at(-1).type.endsWith('/resume_scheme')")
+    summary.locator('[data-live-action=occupancy-resume]').click();assert page.evaluate("calls.at(-1).type.endsWith('/suspend_occupancy')&&calls.at(-1).minutes===0")
+    page.locator('[data-sleep-zone=bed] [data-action=cancel-sleep]').click();assert page.evaluate("calls.at(-1).type.endsWith('/cancel_sleep_fade')")
+    disclosure.locator('summary').click();assert diagnostics.is_visible()
+    assert 'light.bulb' in diagnostics.inner_text() and 'software' in diagnostics.inner_text() and 'failed' in diagnostics.inner_text()
+    page.evaluate("state('light.bulb','unavailable',{})");assert disclosure.evaluate('e=>e.open')
+    assert diagnostics.locator('.live-output .state-dot.unavailable').is_visible()
+    assert disclosure.locator('.connection').count()>0 and disclosure.locator('.live-connection-count').is_visible()
+    disclosure.locator('summary').click();assert diagnostics.is_hidden()
+    page.evaluate("""state('light.bulb','on',{});state('light.virtual_bed','on',{desired_state:'on',scheme_override_active:false,scheme_override_attributes:[],occupancy_suspended_seconds:0,output_verification:{},last_error:null,sleep_fade_active:false,sleep_fade_status:'idle',sleep_fade_remaining_seconds:0,active_profile:'evening',occupancy_current_timeout:30,scheme_period:'Evening',scheme_brightness:45,scheme_kelvin:3000})""")
+    # Clear the deliberately injected error for representative preview images.
+    page.evaluate("el._controlErrors.clear();el._updateControls()")
+    # Themes with real HA-like variables; test widths and status contrast of new controls.
+    for theme,vars in [('light',{'--primary-text-color':'#212121','--secondary-text-color':'#616161','--primary-background-color':'#fafafa','--secondary-background-color':'#f0f0f0','--card-background-color':'#ffffff','--divider-color':'#dadada','--primary-color':'#0277bd','--error-color':'#b00020'}),('dark',{'--primary-text-color':'#e6e6e6','--secondary-text-color':'#b0b0b0','--primary-background-color':'#151719','--secondary-background-color':'#292c31','--card-background-color':'#222529','--divider-color':'#494c50','--primary-color':'#80c9f8','--error-color':'#ff8484'})]:
+        page.evaluate('''vars=>{for(const [k,v] of Object.entries(vars))document.body.style.setProperty(k,v);}''',vars)
+        page.set_viewport_size({'width':1400,'height':1100});page.locator('.editor').evaluate('(e)=>{e.scrollTop=0}');assert page.locator('.zone-card').first.evaluate('(e)=>e.getBoundingClientRect().height<400');page.screenshot(path=str(root/f'dashboard_regression_cs_{theme}.png'))
+        page.set_viewport_size({'width':390,'height':844});assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2');assert on(bed).evaluate('(e)=>e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44');page.locator('.editor').evaluate('(e)=>{e.scrollTop=0}');page.screenshot(path=str(root/f'dashboard_regression_cs_{theme}_mobile.png'))
+        page.set_viewport_size({'width':320,'height':800});assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+    page.set_viewport_size({'width':1400,'height':1000})
+    # Czech shared-rule editor: stable field key, not translated text.
+    page.locator('[data-global=rules]').first.click();page.locator('[data-action=new-rule]').click();choose_value(page.locator('[data-rule-field=type]'), 'entity');choose_value(page.locator('[data-rule-field=entity_id]'), 'binary_sensor.presence');choose_value(page.locator('[data-rule-field=action]'), 'scene');choose_value(page.locator('[data-rule-field=scene_entity]'), 'scene.evening');rule=page.evaluate('el._sharedRules[el._editRule]');assert rule['trigger']['entity_id']=='binary_sensor.presence' and rule['action']['scene_entity']=='scene.evening',rule
+    assert not errors,errors
+    # Household slider survives a fresh HA state while being adjusted, and a
+    # deferred commit is rejected if the entity becomes unavailable.
+    page.close();page=browser.new_page(viewport={'width':700,'height':650});page.set_default_timeout(10000);page.on('pageerror',lambda e: errors.append(str(e)))
+    page.set_content('<lightlayer-household-card></lightlayer-household-card>');page.add_script_tag(content=frontend_script('household-card.js'))
+    page.evaluate("""states=>{window.card=document.querySelector('lightlayer-household-card');window.services=[];card.setConfig({entities:['light.virtual_bed','light.virtual_relay','light.bulb']});card.hass={states,callService:async(...a)=>services.push(a)};window.state=(id,value,attrs)=>{const prev=card._hass.states[id];card.hass={...card._hass,states:{...card._hass.states,[id]:{state:value,attributes:{...prev.attributes,...attrs}}}}};}""",states)
+    slider=page.locator('input[data-id="light.virtual_bed"]');slider.wait_for();slider.evaluate("x=>{x.value='64';x.dispatchEvent(new Event('input',{bubbles:true}))}")
+    page.evaluate("state('light.virtual_bed','on',{brightness:140})");assert slider.input_value()=='64'
+    slider.evaluate("x=>x.dispatchEvent(new Event('change',{bubbles:true}))");page.wait_for_function("services.length===1");assert page.evaluate('services[0]')==['light','turn_on',{'entity_id':'light.virtual_bed','brightness_pct':64}]
+    slider.evaluate("x=>{x.value='95';x.dispatchEvent(new Event('input',{bubbles:true}))}");page.evaluate("state('light.virtual_bed','unavailable',{observed_state:'unknown'})");slider.evaluate("x=>x.dispatchEvent(new Event('change',{bubbles:true}))");assert page.evaluate('services.length')==1;assert slider.is_disabled()
+    assert page.locator('button.power[data-id="light.bulb"]').is_disabled();assert page.locator('button.more[data-id="light.bulb"]').is_disabled()
+    assert not errors,errors
+    page.close()
+    # Documentation images use the same clean sample fixture, rendered in the
+    # actual UI language with localized example room names (not translated IDs).
+    names={'en':['Bedroom','Kitchen','Hallway','Invalid mapping','Entryway','Power supply'],
+           'cs':['Ložnice','Kuchyně','Chodba','Neplatná mapa','Předsíň','Napájení']}
+    for locale,heading,first in [('en','Lighting overview','Bedroom'),('cs','Přehled osvětlení','Ložnice')]:
+        sample=json.loads(json.dumps(data))
+        for zone,name in zip(sample['entries'][0]['managed_lights'],names[locale]):
+            zone['name']=name
+        shot=browser.new_page(viewport={'width':1400,'height':1100})
+        shot.set_default_timeout(10000);shot.on('pageerror',lambda e: errors.append(str(e)))
+        shot.set_content('<html><body style="margin:0"><lightlayer-panel style="height:100vh"></lightlayer-panel></body></html>')
+        shot.evaluate('cs=>{window.fetch=async()=>({ok:true,json:async()=>cs})}',cs)
+        shot.add_script_tag(content=frontend_script())
+        shot.evaluate("""([sample,states,locale])=>{const el=document.querySelector('lightlayer-panel');el.hass={locale:{language:locale},states,callWS:async()=>sample,callService:async()=>{}}}""",[sample,states,locale])
+        shot.get_by_role('heading',name=heading,exact=True).wait_for()
+        open_lights(shot, cards=True)
+        shot.locator('.zone-card').first.wait_for()
+        assert first in shot.locator('.zone-card').first.inner_text()
+        assert shot.locator('[data-live-control="bed"] [data-control-state]').inner_text()==('ON' if locale=='en' else 'ZAP')
+        for theme,vars in [('light',{'--primary-text-color':'#212121','--secondary-text-color':'#616161','--primary-background-color':'#fafafa','--secondary-background-color':'#f0f0f0','--card-background-color':'#ffffff','--divider-color':'#dadada','--primary-color':'#0277bd','--error-color':'#b00020'}),('dark',{'--primary-text-color':'#e6e6e6','--secondary-text-color':'#b0b0b0','--primary-background-color':'#151719','--secondary-background-color':'#292c31','--card-background-color':'#222529','--divider-color':'#494c50','--primary-color':'#80c9f8','--error-color':'#ff8484'})]:
+            shot.evaluate('vars=>{for(const [k,v] of Object.entries(vars))document.body.style.setProperty(k,v)}',vars)
+            shot.set_viewport_size({'width':1400,'height':1100})
+            shot.locator('.editor').evaluate('e=>{e.scrollTop=0}')
+            shot.screenshot(path=str(root/f'dashboard_{locale}_{theme}.png'))
+            shot.set_viewport_size({'width':390,'height':844})
+            assert shot.locator('.editor').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+            shot.locator('.editor').evaluate('e=>{e.scrollTop=0}')
+            shot.screenshot(path=str(root/f'dashboard_{locale}_{theme}_mobile.png'))
+        shot.close()
+    assert not errors,errors
+    browser.close()
+    print('Overview: compact controls, reported state, live diagnostics disclosure, pending/error handling, brightness drag, relay-only, Czech rule keys and light/dark mobile passed.')

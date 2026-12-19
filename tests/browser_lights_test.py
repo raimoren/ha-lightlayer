@@ -1,0 +1,67 @@
+"""Compact managed Lights list: real DOM, live updates and scoped actions."""
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from frontend_test_helpers import frontend_script, open_lights
+
+root=Path(__file__).resolve().parents[1]
+lights=[{'key':'a','name':'Ceiling','lights':['light.a'],'sources':[],'relay_outputs':[],'management_enabled':True},
+        {'key':'b','name':'Counter','lights':[],'sources':[],'relay_outputs':['switch.b'],'management_enabled':True},
+        {'key':'c','name':'Lamp','lights':['light.c'],'sources':[],'relay_outputs':[],'management_enabled':False}]
+entry={'id':'demo','title':'LightLayer','managed_lights':lights,'shared_behaviors':[],'lighting_schemes':[],'revision':'r1','entity_areas':{'a':'k','b':'k','c':'r'},'light_entity_ids':{k:f'light.virtual_{k}' for k in 'abc'}}
+def state(key,on,dim):return {'state':on,'attributes':{'channel':key,'observed_state':on,'desired_state':on,'supported_color_modes':['brightness' if dim else 'onoff'],**({'brightness':128} if dim and on=='on' else {})}}
+states={'light.virtual_a':state('a','on',True),'light.virtual_b':state('b','off',False),'light.virtual_c':state('c','off',True),'light.a':state('a','on',True),'switch.b':state('b','off',False),'light.c':state('c','off',True)}
+data={'entries':[entry],'areas':[{'id':'k','name':'Kitchen'},{'id':'r','name':'Living room'}],'devices':[],'entity_meta':{k:{'platform':'lightlayer' if k.startswith('light.virtual') else 'mqtt'} for k in states},'defaults':{},'version':'1.0.0b53'}
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=os.environ.get('LIGHTLAYER_CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox']);page=browser.new_page(viewport={'width':1440,'height':900});page.set_default_timeout(10000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+    page.set_content('<lightlayer-panel style="height:100vh"></lightlayer-panel>');page.add_script_tag(content=frontend_script())
+    page.evaluate('''([data,states])=>{window.el=document.querySelector('lightlayer-panel');window.calls=[];window.services=[];window.allowRemove=false;window.confirm=()=>window.allowRemove;el.hass={states,callService:async(...a)=>services.push(a),callWS:async m=>{calls.push(structuredClone(m));if(m.type.endsWith('/manage_lights')){const e=data.entries[0];if(m.operation==='remove')e.managed_lights=e.managed_lights.filter(z=>!m.light_keys.includes(z.key));else for(const z of e.managed_lights)if(m.light_keys.includes(z.key))z.management_enabled=m.operation==='enable';e.revision='r2';return {changed:m.light_keys.length};}return structuredClone(data);}};}''',[data,states])
+    page.get_by_role('heading',name='Lighting overview').wait_for();assert page.locator('.sidebar [data-zone]').count()==0;assert page.locator('[data-light-row]').count()==0
+    assert page.locator('.zone-card').count()==3;assert page.locator('[data-live-control]').count()==3;assert page.locator('[data-bulk-toolbar]').count()==0
+    # Hold the HA service promise, then emulate the asynchronous hardware sequence.
+    # Neither indicators nor verification text may move the card/row/power control.
+    def bounds(locator, command):
+        return locator.evaluate("""(e,command)=>[e,e.querySelector('[data-live-control]'),e.querySelector('[data-control-command='+command+']')].map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height]})""",command)
+    def stable_control(locator,command):
+        before=bounds(locator,command)
+        indicator=locator.locator('[data-control-communication]')
+        assert indicator.get_attribute('data-control-communication')=='idle'
+        page.evaluate("""()=>{window.savedService=el._hass.callService;el._hass.callService=async()=>await new Promise(r=>window.finishCommand=r)}""")
+        locator.locator('[data-control-command='+command+']').click()
+        assert indicator.get_attribute('data-control-communication')=='pending'
+        assert bounds(locator,command)==before
+        page.evaluate("""()=>{const v=el._hass.states['light.virtual_a'];el.hass={...el._hass,states:{...el._hass.states,'light.virtual_a':{...v,attributes:{...v.attributes,desired_state:'off',output_sequence_running:true,output_verification:{'light.a':{status:'pending'}},recent_activity:[{event:'power_waiting_for_lights',at:new Date().toISOString()}]}}}};window.finishCommand()}""")
+        page.wait_for_function("!el._controlPending.size")
+        assert indicator.get_attribute('data-control-communication')=='pending'
+        assert bounds(locator,command)==before
+        page.evaluate("""()=>{const v=el._hass.states['light.virtual_a'];el.hass={...el._hass,callService:window.savedService,states:{...el._hass.states,'light.virtual_a':{...v,attributes:{...v.attributes,desired_state:'on',output_sequence_running:false,output_verification:{'light.a':{status:'confirmed'}}}}}}}""")
+        assert indicator.get_attribute('data-control-communication')=='idle'
+        assert bounds(locator,command)==before
+        assert indicator.is_visible()
+        indicator.locator('summary').hover()
+        assert indicator.locator('.communication-popover').is_visible()
+        assert 'Recent communication' in indicator.locator('.communication-popover').inner_text()
+        assert 'Waiting for bulbs to reconnect' in indicator.locator('.communication-popover').inner_text()
+        assert bounds(locator,command)==before
+        locator.locator('[data-control-command='+command+']').hover()
+        assert indicator.locator('.communication-popover').is_hidden()
+    stable_control(page.locator('[data-live-key=a]'),'off')
+    page.locator('[data-live-filter=on]').click();assert page.locator('[data-live-key=a]').is_visible();assert page.locator('[data-live-key=b]').is_hidden();assert page.locator('[data-live-key=c]').is_hidden()
+    page.locator('[data-live-filter=all]').click();assert page.locator('[data-live-key=b]').is_visible()
+    open_lights(page);assert page.locator('[data-light-row]').count()==3
+    toolbar=page.locator('[data-bulk-toolbar]');assert toolbar.is_hidden()
+    row=lambda k:page.locator(f'[data-light-row="{k}"]')
+    assert row('b').locator('.control-brightness').is_hidden();assert row('a').locator('[data-control-brightness]').is_visible();assert row('a').locator('[role=switch]').get_attribute('aria-checked')=='true';assert row('c').locator('[role=switch]').is_enabled()
+    stable_control(row('a'),'power')
+    row('a').locator('[role=switch]').click();assert page.evaluate('services.at(-1)')==['light','turn_off',{'entity_id':'light.virtual_a'}];assert row('a').locator('[role=switch]').get_attribute('aria-checked')=='true'
+    slider=row('a').locator('[data-control-brightness]');slider.evaluate("x=>{x.value='77';x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}))}");page.wait_for_function("services.length===2");assert page.evaluate('services.at(-1)')==['light','turn_on',{'entity_id':'light.virtual_a','brightness_pct':77}]
+    page.locator('[data-select-area=k]').check();assert toolbar.is_visible();assert '2 selected' in toolbar.inner_text();assert toolbar.locator('[data-bulk-operation]').evaluate_all('xs=>xs.map(x=>x.dataset.bulkOperation)')==['on','off','enable','disable','remove']
+    page.locator('[data-bulk-operation=disable]').click();page.wait_for_function("calls.some(x=>x.type.endsWith('/manage_lights')&&x.operation==='disable')");page.wait_for_function("el._zones.filter(z=>z.management_enabled===false).length===3");assert row('a').locator('[role=switch]').is_enabled();assert page.evaluate("calls.find(x=>x.operation==='disable').light_keys.sort()") == ['a','b']
+    page.locator('[data-bulk-operation=remove]').click();assert page.evaluate("!calls.some(x=>x.operation==='remove')")
+    page.locator('[data-clear-selection]').click();assert toolbar.is_hidden()
+    page.locator('[data-lights-query]').fill('Lamp');assert page.locator('[data-light-row]:visible').count()==1;page.locator('[data-select-matching]').check();assert '1 selected' in toolbar.inner_text()
+    page.locator('[data-lights-query]').fill('');assert row('c').locator('[data-select-light]').is_checked();assert not row('a').locator('[data-select-light]').is_checked()
+    page.set_viewport_size({'width':390,'height':844});assert page.locator('.editor').evaluate('e=>e.scrollWidth<=e.clientWidth+2');page.screenshot(path=str(root/'lights_list_mobile.png'))
+    page.set_viewport_size({'width':1440,'height':900});page.screenshot(path=str(root/'lights_list.png'))
+    page.evaluate('window.allowRemove=true');page.locator('[data-bulk-operation=remove]').click();page.wait_for_function("el._zones.length===2");assert toolbar.is_hidden();assert row('c').count()==0;assert not errors,errors
+    browser.close();print('Lights: collapsed navigation, capability-based controls, selection, scoped bulk actions, confirmation, filter and mobile passed.')

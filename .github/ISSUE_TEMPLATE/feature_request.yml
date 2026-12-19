@@ -1,0 +1,19 @@
+name: Feature request
+description: Propose a lighting workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and intended behavior
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Suggested solution and existing alternatives
+  - type: textarea
+    id: devices
+    attributes:
+      label: Relevant hardware (optional)

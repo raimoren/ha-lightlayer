@@ -1,0 +1,85 @@
+"""Occupancy card migration and the unchanged legacy occupancy runtime."""
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import TestCase, IsolatedAsyncioTestCase
+from unittest.mock import Mock, AsyncMock
+from test_runtime import FakeHA, SmartZone, DEFAULTS
+from lightlayer_runtime_test.behaviors import migrate_behaviors, normalize_behaviors, motion_runtime_settings, MOTION_FIELDS
+from lightlayer_runtime_test.panel_api import _normalized_zone
+from lightlayer_runtime_test.visibility import configured_references
+
+
+def motion(**kw):
+    return {'type':'motion','id':'motion1','name':'Occupancy','enabled':True,'motion_entity':'binary_sensor.presence','lux_entity':'sensor.lux','motion_mode':'presence','motion_timeout':.02,'motion_on_brightness':80,'motion_on_transition':1.5,'manual_hold_minutes':0,**kw}
+
+
+def zone(**kw):
+    return {**DEFAULTS,'key':'zone','name':'Kitchen','lights':['light.a'],**kw}
+
+
+def state(v): return SimpleNamespace(state=v,attributes={})
+def event(old,new): return SimpleNamespace(data={'old_state':state(old),'new_state':state(new)})
+
+
+class MotionModelTests(TestCase):
+    def test_alpha16_migration_and_idempotence(self):
+        old=zone(behaviors=[],motion_entity='binary_sensor.presence',motion_mode='presence',motion_timeout=0,motion_on_brightness=100,motion_on_transition=1.5,lux_entity='sensor.lux',lux_threshold=25,manual_hold_minutes=0)
+        m=migrate_behaviors(old)
+        self.assertEqual(m,migrate_behaviors(m))
+        self.assertEqual(m['key'],old['key'])
+        self.assertEqual(m['motion_entity'],'');self.assertEqual(m['lux_entity'],'')
+        self.assertEqual(m['behaviors'][0]['id'],'legacy_motion')
+        self.assertEqual(m['behaviors'][0]['type'],'motion')
+        normalized=_normalized_zone(m,'zone')
+        effective=motion_runtime_settings(normalized)
+        for k in MOTION_FIELDS: self.assertEqual(effective[k],old[k],k)
+        self.assertEqual(old['motion_entity'],'binary_sensor.presence')
+    def test_disable_and_remove_never_resurrect(self):
+        raw=zone(behaviors=[motion(enabled=False)],motion_entity='binary_sensor.old')
+        saved=_normalized_zone(raw,'zone');self.assertEqual(motion_runtime_settings(saved)['motion_entity'],'')
+        self.assertEqual(saved['behaviors'][0]['motion_entity'],'binary_sensor.presence')
+        saved['behaviors']=[];saved=_normalized_zone(saved,'zone')
+        self.assertEqual(saved['behaviors'],[]);self.assertEqual(motion_runtime_settings(saved)['motion_entity'],'')
+    def test_validation(self):
+        with self.assertRaises(ValueError): _normalized_zone(zone(behaviors=[motion(),motion(id='two')]),'zone')
+        with self.assertRaises(ValueError): _normalized_zone(zone(behaviors=[motion(motion_entity='')]),'zone')
+        with self.assertRaises(ValueError): _normalized_zone(zone(behaviors=[motion(motion_entity='light.a')]),'zone')
+        with self.assertRaises(ValueError): _normalized_zone(zone(behaviors=[motion(motion_timeout=-1)]),'zone')
+        self.assertEqual(_normalized_zone(zone(behaviors=[motion(enabled=False,motion_entity='')]),'zone')['behaviors'][0]['enabled'],False)
+    def test_visibility(self):
+        z=_normalized_zone(zone(behaviors=[motion(enabled=False)]),'zone')
+        refs=configured_references(SimpleNamespace(data={'managed_lights':[z]},options={}))
+        self.assertIn('Presence',refs['binary_sensor.presence']['roles']);self.assertIn('Illuminance',refs['sensor.lux']['roles'])
+    def test_full_legacy_limit(self):
+        rules=[{'id':f'w{i}','name':f'Wake {i}','type':'wake_up','enabled':False} for i in range(40)]
+        old=zone(behaviors=rules,motion_entity='binary_sensor.presence')
+        self.assertEqual(len(_normalized_zone(migrate_behaviors(old),'zone')['behaviors']),41)
+
+
+class MotionRuntimeTests(IsolatedAsyncioTestCase):
+    def make_zone(self, **kw):
+        h=FakeHA();h.states['sensor.lux']=state('1');h.states['binary_sensor.presence']=state('on')
+        settings=_normalized_zone(zone(behaviors=[motion(**kw)]),'zone')
+        z=SmartZone(h,'demo',settings);z._needs_adopt=False;z._apply_outputs=AsyncMock()
+        return h,z
+    async def test_presence_timeout_and_return(self):
+        h,z=self.make_zone()
+        self.assertEqual(z._behaviors.rules,[]) # never run through Wake up / While engine
+        z._motion_changed(event('off','on'));await z._active_task
+        self.assertTrue(z.is_on);self.assertEqual(z._brightness_pct,80)
+        self.assertEqual(z._apply_outputs.await_args.args[:2],(True,1.5))
+        h.states['binary_sensor.presence']=state('off');z._motion_changed(event('on','off'));pending=z._motion_task
+        h.states['binary_sensor.presence']=state('on');z._motion_changed(event('off','on'));await z._active_task;await asyncio.sleep(.035)
+        self.assertTrue(pending.cancelled());self.assertTrue(z.is_on)
+        h.states['binary_sensor.presence']=state('off');z._motion_changed(event('on','off'));await z._motion_task;await z._active_task
+        self.assertFalse(z.is_on)
+    async def test_lux_and_manual_override(self):
+        h,z=self.make_zone(manual_hold_minutes=15)
+        h.states['sensor.lux']=state('500');z._motion_changed(event('off','on'));self.assertFalse(z.is_on);self.assertIsNone(z._active_task)
+        z._set_desired(False,reason='physical');await z._active_task
+        h.states['sensor.lux']=state('1');z._motion_changed(event('off','on'));self.assertFalse(z.is_on)
+    async def test_disabled_motion_not_subscribed(self):
+        h,z=self.make_zone(enabled=False)
+        self.assertEqual(z._settings['motion_entity'],'');self.assertEqual(z._settings['lux_entity'],'');self.assertEqual(z._behaviors.rules,[])

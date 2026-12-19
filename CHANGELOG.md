@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0rc2 — Marketplace validation
+
+- Declare the Home Assistant lighting systems integration category and check it in public package validation.
+- Upgrade GitHub Actions to Node.js 24-compatible versions across regression, Hassfest, Marketplace and release workflows.
+- Refresh release metadata and frontend module versions. No changes to light control behavior, saved configuration or migration requirements.
+
 ## 1.0.0rc1 — first release candidate
 
 - Consolidate the private preview into one release-ready baseline, with the current configuration workflow, tests, documentation and frontend.

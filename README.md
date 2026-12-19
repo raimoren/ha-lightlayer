@@ -6,7 +6,7 @@
 
 Combine smart bulbs, relays, switches and sensors into a consistent lighting control layer, configured from a single sidebar panel. Use generated `light.*` entities in your dashboards and automations instead of maintaining separate device-control automations for each physical light.
 
-> **Release candidate — 1.0.0rc1.** Experimental custom integration, not an official Home Assistant component. Back up HA and begin with one non-critical light. Minimum declared compatibility target: HA 2026.12.0. Earlier versions and different hardware combinations have not been independently validated.
+> **Release candidate — 1.0.0rc2.** Experimental custom integration, not an official Home Assistant component. Back up HA and begin with one non-critical light. Minimum declared compatibility target: HA 2026.12.0. Earlier versions and different hardware combinations have not been independently validated.
 
 
 LightLayer includes Motion & Presence controls and administrator-only configuration APIs. See the [security review](docs/SECURITY_REVIEW.md) and [security policy](SECURITY.md) for verified scope and remaining release gates.
@@ -51,7 +51,7 @@ Once the repository is public and the HACS validation has passed, add `raimoren/
 
 ### Build an installation ZIP
 
-Download the approved prerelease when available, download the source from the repository’s Code menu, or build an installation ZIP locally from the current source with `python tools/check_release.py --zip lightlayer_v1.0.0rc1_install.zip`. Do not copy the repository root or upload any private HA exports to GitHub. Manual installation is the candidate packaging path; HACS installation and updates require live acceptance. See the [RC1 acceptance checklist](docs/RC1_ACCEPTANCE.md).
+Download the approved prerelease from [GitHub Releases](https://github.com/raimoren/ha-lightlayer/releases), download the source from the repository’s Code menu, or build an installation ZIP locally from the current source with `python tools/check_release.py --zip lightlayer_v1.0.0rc2_install.zip`. Do not copy the repository root or upload any private HA exports to GitHub. Manual installation is the candidate packaging path; HACS installation and updates require live acceptance. See the [RC1 acceptance checklist](docs/RC1_ACCEPTANCE.md).
 
 **Existing private-preview installations:** follow the [migration guide](docs/UPGRADE.md) before installation. Do not run two controllers over the same physical outputs. Future updates using the LightLayer domain retain the existing configuration entry.
 

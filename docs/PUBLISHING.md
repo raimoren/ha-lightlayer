@@ -1,7 +1,7 @@
 # LightLayer development and publication
 
 - Repository: `raimoren/ha-lightlayer`; public release branch: `master`.
-- Candidate: `1.0.0rc1`; technical domain: `lightlayer`; license: Apache-2.0.
+- Candidate: `1.0.0rc2`; technical domain: `lightlayer`; license: Apache-2.0.
 - The single-commit release-candidate baseline belongs on master; subsequent changes follow the branch workflow below. Public source visibility and release artifacts are separate decisions. Never create release tags or releases automatically.
 
 ## Branch workflow
@@ -36,4 +36,4 @@ Official HACS requirements: [General](https://www.hacs.xyz/docs/publish/start/),
 
 ## Local build
 
-Use the repository source archive or run `python tools/check_release.py --public --zip lightlayer_v1.0.0rc1_install.zip` to validate publication metadata and produce an installation archive without publishing. `--public` is a local validation flag; it does not change repository visibility. See [upgrade guide](UPGRADE.md) and [licensing](LICENSING.md).
+Use the repository source archive or run `python tools/check_release.py --public --zip lightlayer_v1.0.0rc2_install.zip` to validate publication metadata and produce an installation archive without publishing. `--public` is a local validation flag; it does not change repository visibility. See [upgrade guide](UPGRADE.md) and [licensing](LICENSING.md).

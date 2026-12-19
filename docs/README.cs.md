@@ -2,7 +2,7 @@
 
 LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovládaných světel Home Assistantu. Každé spravované světlo má jednu HA entitu. LightLayer nabízí ovládání z přehledu, stav ON/OFF, jas dle možností zařízení, světelné režimy, automatizaci pohybem/přítomností a volitelnou kartu pro domácnost. Rozhraní podporuje češtinu i angličtinu a světlý/tmavý motiv.
 
-**Kandidát verze 1.0.0rc1.** Cílová verze HA je 2026.12.0. Testy používají simulovaná data; ověření na skutečných zařízeních pokračuje. Licence: [Apache 2.0](../LICENSE). Viz [NOTICE](../NOTICE) a [informace o licencích a závislostech](LICENSING.md).
+**Kandidát verze 1.0.0rc2.** Cílová verze HA je 2026.12.0. Testy používají simulovaná data; ověření na skutečných zařízeních pokračuje. Licence: [Apache 2.0](../LICENSE). Viz [NOTICE](../NOTICE) a [informace o licencích a závislostech](LICENSING.md).
 
 ![Přehled osvětlení — simulovaná data](screenshots/overview-cs.webp)
 

@@ -5,6 +5,9 @@
     "lovelace",
     "mqtt"
   ],
+  "categories": [
+    "lighting.lighting_systems"
+  ],
   "codeowners": [
     "@raimoren"
   ],

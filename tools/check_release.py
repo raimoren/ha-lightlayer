@@ -49,6 +49,7 @@ def check(public=False):
     from check_translations import validate
     validate()
     if public:
+        assert 'lighting.lighting_systems' in manifest.get('categories', []), 'Declare the lighting systems integration category'
         assert re.fullmatch(r'https://github\.com/[\w.-]+/[\w.-]+', manifest.get('documentation','')), 'Set the real project documentation URL'
         assert manifest.get('issue_tracker') == manifest['documentation']+'/issues', 'Set issue tracker'
         assert manifest.get('codeowners') and all(x.startswith('@') for x in manifest['codeowners']), 'Set maintainer(s)'

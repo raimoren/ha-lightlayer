@@ -42,6 +42,8 @@ LightLayer does not require a separate cloud account. It does not flash relay fi
 
 ### Home Assistant Marketplace
 
+> **Does Marketplace say an older `master` build is up to date?** If the installed version is a number like `8231541`, back up Home Assistant and [open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). On the repository page, choose **⋮ → Install another version**. Leave **Pre-release** off and check that `v1.0.0` or a newer stable release is already selected. Choose **Update**, restart Home Assistant and keep your existing integration entry.
+
 [![Open LightLayer in Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration)
 
 1. Back up Home Assistant. Before updating, export your LightLayer configuration too.
@@ -53,7 +55,7 @@ LightLayer does not require a separate cloud account. It does not flash relay fi
 
 Open LightLayer in the sidebar as an administrator. A new controller starts empty. See [gestures, actions and priorities](docs/CONTROLS.md).
 
-**Upgrading from an RC or a branch install?** If the latest version still shows a short commit ID or you see a 404, choose **Refresh information** in the Marketplace repository menu. Check that the offered version is `v1.0.0` or a newer stable release before updating. See the [upgrade guide](docs/UPGRADE.md).
+If the latest version still shows a short commit ID or you see a 404, choose **Refresh information** in the Marketplace repository menu. See the [upgrade guide](docs/UPGRADE.md).
 
 **Choosing a version.** The repository menu lets you select a published release. Enable **Pre-release** only if you want to test upcoming versions. The `develop` branch is for ongoing work.
 

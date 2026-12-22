@@ -14,10 +14,12 @@ LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovlád
 
 1. Zálohujte Home Assistant. Před aktualizací si také exportujte nastavení LightLayer.
 2. Tlačítkem otevřete LightLayer v Marketplace. Pokud vás k tomu HA vyzve, přidejte `raimoren/ha-lightlayer` jako vlastní repozitář typu **Integrace**.
-3. Zapněte předběžné verze (**Pre-release**), vyberte **v1.0.0rc3** a nainstalujte ji. Restartujte HA a obnovte stránku v prohlížeči.
+3. Zvolte **Instalovat** nebo **Aktualizovat**, restartujte HA a obnovte stránku v prohlížeči. Do prvního stabilního vydání se standardně instaluje kód RC3 z větve `master`. Místo čísla verze se může zobrazit krátký identifikátor commitu. Pokud už aktualizace selhala s chybou 404 pro `master/lightlayer.zip`, v nabídce repozitáře nejprve obnovte informace (**Refresh information**) a zkuste to znovu.
 4. Při první instalaci otevřete **Nastavení → Zařízení a služby → Přidat integraci → LightLayer** nebo použijte tlačítko níže. Při aktualizaci ponechte stávající integraci.
 
 [![Přidat LightLayer do Home Assistantu](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer)
+
+Pokud odkaz **Read release announcement** vede na chybu 404, otevřete [přehled změn v RC3](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0rc3). Home Assistant může při aktualizaci z větve zaměnit identifikátor commitu za označení vydané verze.
 
 Jinou vydanou verzi můžete vybrat v nabídce repozitáře v Marketplace. RC3 je předběžná verze. Až vyjde první stabilní verze, stačí pro přechod na stabilní vydání vypnout nabídku předběžných verzí a nainstalovat stabilní verzi. Větev `develop` slouží k průběžnému vývoji.
 
@@ -25,7 +27,7 @@ Jinou vydanou verzi můžete vybrat v nabídce repozitáře v Marketplace. RC3 j
 
 Stáhněte [lightlayer_v1.0.0rc3_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0rc3/lightlayer_v1.0.0rc3_install.zip), rozbalte jej a zkopírujte pouze složku `custom_components/lightlayer/` do složky `custom_components/` v konfiguraci HA. Po restartu pokračujte krokem 4. Při přechodu ze soukromé testovací verze postupujte podle [návodu k migraci](UPGRADE.md).
 
-Marketplace stahuje samostatný soubor `lightlayer.zip`. GitHub započítá každé stažení včetně aktualizací a opakovaných pokusů. LightLayer žádné údaje o instalaci neodesílá.
+Při instalaci vydané verze `v1.0.0rc3` stahuje Marketplace soubor `lightlayer.zip`. GitHub počítá jeho stažení včetně aktualizací a opakovaných pokusů. Instalace z větve `master` se do tohoto počítadla nezahrnují. LightLayer žádné údaje o instalaci neodesílá.
 
 Panel LightLayer otevřete jako správce v postranní nabídce. V [návodu k ovladačům](CONTROLS.cs.md) najdete příklad, jak dvojstiskem ovládat světlo a zároveň spustit automatizaci, jak přidat ovladač bez světla a jak nastavit priority.
 

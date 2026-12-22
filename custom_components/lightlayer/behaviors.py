@@ -49,6 +49,10 @@ def normalize_behaviors(items, zone):
         enabled=r.get('enabled',True)
         if type(enabled) is not bool: raise ValueError('Invalid enabled flag')
         b={'id':rid,'type':kind,'name':name.strip(),'enabled':enabled}
+        if 'priority' in r:
+            if type(r['priority']) is not int or not 1 <= r['priority'] <= 100:
+                raise ValueError('Behavior priority must be an integer between 1 and 100')
+            b['priority'] = r['priority']
         def choice(k, default, choices):
             v=r.get(k,default)
             if v not in choices: raise ValueError(f'{name}: invalid {k}')

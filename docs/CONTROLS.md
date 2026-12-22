@@ -1,14 +1,76 @@
-# Overview controls and targeted review
+# Controls, gestures and actions
 
-## User-facing changes
+[Česky](CONTROLS.cs.md)
+
+A double press can dim the office light and run a script to close the blinds. If you want Home Assistant to decide what to do with the blinds, publish the gesture and use it as an automation trigger.
+
+## Run a lighting action and a script together
+
+1. Open a light in LightLayer and link the switch. Add a local **When** behavior, select the input and choose **Double tap (auto)**.
+2. Select the light's turn-on action and set the brightness.
+3. Select **+ Add action → Run script** and pick the blinds script. You can also use **Trigger automation**.
+4. Under **Run actions**, choose **In parallel** or **In order**. Save and double-press the switch.
+
+The first eligible gesture rule wins. Put actions that should run together in that one rule. Conditions and cooldown apply to the whole list. The primary action can have up to eight additional actions. Only one action can directly control the light. Check whether a scene or external automation in the same list also writes to that light.
+
+- **In parallel** starts actions independently.
+- **In order** waits for normal light commands to be sent and for each HA service call to return. Native light transitions may still be in progress. Wake-up effects, gradual switch-off and delayed switch-off count as started immediately. A script started via `script.turn_on` can still be running when the next action starts. For chains that need to wait for script completion, use an HA script.
+- **Trigger automation** uses `automation.trigger` and checks the automation's conditions unless you opt into **Skip automation conditions**. Disabled automations are skipped either way. Direct invocation does not provide the original trigger's data.
+- A missing target or service failure is recorded and other actions can continue. Pausing management or unloading LightLayer cancels queued steps. Scripts already started in HA can keep running.
+
+## Publish gestures to Home Assistant
+
+On a linked control, enable **Publish gestures to Home Assistant** and save. Find its `event.*` entity in the LightLayer integration. A physical control linked to multiple lights publishes each gesture once. Publication works without a local rule and even if the local rule's conditions fail. Input learning, testing and the startup ignore interval suppress actions.
+
+**Double tap (auto)** prefers a learned device double press. For compatible single-press inputs, LightLayer can recognize a double press in software. Software recognition waits for the double-tap window to expire before confirming a single press. Keep the recognition method consistent across lights linked to one control. Tasmota and dedicated Matter remote roles use device gestures.
+
+In Home Assistant, choose the [Event received](https://www.home-assistant.io/triggers/event.received/) trigger, select the entity and choose `double_press`. Replace both example entity IDs with your own.
+
+```yaml
+alias: Close office blinds on double press
+triggers:
+  - trigger: event.received
+    target:
+      entity_id: event.lightlayer_office_1_gestures
+    options:
+      event_type:
+        - double_press
+actions:
+  - action: cover.close_cover
+    target:
+      entity_id: cover.office_blinds
+```
+
+Depending on the control, other event types include `single_press`, `triple_press`, `long_press`, `release` and `rotate`. The `method` and `count` attributes provide diagnostic details. The entity state is the time of the last gesture. Two consecutive double presses change the timestamp but leave `event_type` unchanged, so watching that attribute alone will miss repeats.
+
+**Use one route per automation.** If the automation listens for the event, omit its direct call from LightLayer. The same gesture can still control a light and call another script directly. If several lights share one switch, configure each direct call on only one light. Avoid feeding an automation's output back into its own input.
+
+## Use a standalone control
+
+Open **Standalone controls → + Add control**, name it and link at least one input. To publish events only, enable gesture publication and select **Save control**. No rule is required. You can also add a **When** behavior triggered by an input to run an automation or script or change the home mode. LightLayer creates no virtual light for a standalone control. If a button already belongs to a light, configure gestures on that light.
+
+## Other local actions
+
+- **Start behavior** targets an enabled **Wake up** or **While** behavior on this light. While conditions must currently match, and higher priorities take precedence. Manual light commands can interrupt an effect.
+- **Stop behavior** targets a specific active behavior. To cancel a timer, choose **Delayed or gradual switch-off**.
+- **Set home mode** updates the selected controller. A rule triggered by a home-mode change cannot set home mode itself.
+- **Apply scheme once** turns the light on with the selected scheme's current values, leaving its saved assignment intact.
+
+Direct calls and action lists are local to prevent a shared rule from calling the same service for every target light.
+
+---
+
+## Earlier review of overview controls
+
+### User-facing changes
 
 The administration overview is now an operational dashboard as well as a status view. Use ON/OFF buttons, a brightness slider on supported ON lights, and the native more-info dialog for additional controls. A relay-only light has no brightness control. The requested state is not treated as physical confirmation: actual reported state and the existing sequence/error indicators remain visible.
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.0.0b7`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.0.0rc3`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
-## Targeted review findings
+### Targeted review findings
 
 | Finding | Status |
 |---|---|
@@ -22,7 +84,7 @@ The household card remains a separate Lovelace card. Its existing resource can b
 | Registry mapping can become stale after a native HA rename | Common mismatches now rejected; refresh/reload panel after external registry changes |
 | Successful service call is not proof of device state | Existing optional verification remains off by default; live reports and failures are separate |
 
-## Remaining gaps before publication
+### Remaining gaps before publication
 
 - Actual HA lifecycle, restricted user permissions and hardware interoperability are release gates. Local tests use mocked HA and locale fetches, not a running HA system.
 - Visual Lovelace configuration, automatic resource registration and automatic area grouping are not implemented. Manual registration/YAML remain supported.
@@ -32,6 +94,18 @@ The household card remains a separate Lovelace card. Its existing resource can b
 - Indirect feedback loops involving groups/external automations, simultaneous edits from multiple browser sessions, and external entity renames remain important end-to-end cases. A direct feedback-loop guard and configuration rollback already exist.
 - A dedicated independent security/supply-chain audit, final attribution and remote Marketplace validation remain outstanding.
 
-## Verification
+### Verification
 
 235 Python regression tests, including seven new hardware-capability tests. Eleven independent browser workflows (ten focused plus one broad regression); the new workflow covers direct commands, request suppression, feedback, rejected calls, brightness updates, unsupported devices, stale mappings, Czech shared rule routing and simulated HA light/dark themes at desktop and mobile sizes. Theme checks are representative, not a full accessibility audit. No live HA or hardware results are claimed.
+
+## When behaviors overlap
+
+Manual light controls can interrupt the running effect. By default, While alerts have priority 80, wake-ups 50, timed switch-off 40 and motion or presence 20. Higher values win. Set a behavior's priority from 1 to 100. Equal priorities follow saved order. An active timed switch-off has a fixed priority and wins ties. Adaptive scheme updates wait for effects to finish.
+
+Motion therefore leaves a wake-up running by default. A scheduled alarm skipped during an alert is never replayed. While conditions are checked again on changes. Manual dismissal suppresses an alert until its condition clears. Cancelling an effect does not issue an extra turn-on command. A While condition ending normally honors the configured restore option.
+
+### Observe a light from HA
+
+In the light's advanced settings, enable **Expose behavior status in Home Assistant**. The optional sensor reports `idle`, `wake_up`, `while`, `slow_off` or `delayed_off`. It includes active behavior, manual hold, occupancy suspension, scheme and period, scheme overrides, timed switch-off and the next scheduled alarm. Remaining seconds are sampled on minute ticks. Use `sleep_fade_ends_at` for a precise countdown.
+
+Use the separate effects event entity to listen for `completed`, `cancelled`, `skipped` or `failed`. To react only to a successful wake-up, filter for `completed` and the attribute `effect: wake_up`. Completion means the command sequence finished. Check the physical light's state if the automation needs confirmation from the bulb. Pausing management makes status unavailable. Reloading does not publish an outcome for the interrupted run.

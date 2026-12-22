@@ -12,17 +12,67 @@ import re
 from .logic import scaled_profile, clamp
 
 
+DEFAULT_PRIORITY = {'motion': 20, 'wake_up': 50, 'while': 80}
+TIMED_OFF_PRIORITY = 40
+
+
 class BehaviorEngine:
     def __init__(self, zone, rules):
         self.z=zone; self.h=zone.hass; self.rules=[r for r in rules if r['enabled'] and r['type'] in ('wake_up','while')]
+        self.order = {r['id']: index for index, r in enumerate(rules)}
+        self.motion = next((r for r in rules if r['type'] == 'motion' and r['enabled']), None)
         self.timers={}; self.keys={}; self.attempted={}; self.low={}; self.condition_low={}; self.dismissed=set()
         self.unsubs=[]; self.task=None; self.active=None; self.snapshots={}; self.restoring=False; self.contexts=deque(maxlen=256)
         self.initialized=False; self.initializer=None; self.closed=False
         self.detached_restore=None; self.detached_targets=set()
         # A new alarm can already be scheduled while the previous fade finishes.
         self._running_alarm = None
+        self._blocked_while = None
         self._alarm_errors = {}
         self._wake_results = {}
+
+    def _rank(self, rule):
+        return (rule.get('priority', DEFAULT_PRIORITY[rule['type']]), -self.order.get(rule['id'], 0))
+
+    def _blocked(self, rule):
+        if self.active:
+            return self.restoring or self._rank(self.active) >= self._rank(rule)
+        return self.z._sleep_active and self._rank(rule)[0] <= TIMED_OFF_PRIORITY
+
+    def allow_motion(self):
+        motion = self.motion or {'type': 'motion', 'id': ''}
+        if self._blocked(motion):
+            self.z._record('motion_ignored_priority', reason='another_behavior_active')
+            return False
+        if self.active:
+            self.interrupt('higher_priority', dismiss=True)
+        return True
+
+    def activate_behavior(self, behavior_id):
+        """Start an eligible effect now without consuming a scheduled alarm."""
+        rule = next((r for r in self.rules if r['id'] == behavior_id), None)
+        if self.closed or not self.z.management_enabled or not rule or self.active == rule:
+            return False
+        if rule['type'] == 'wake_up':
+            self.wake(rule, datetime.now(timezone.utc) + timedelta(minutes=rule['duration_minutes']))
+            return self.active == rule
+        # While cannot bypass its safety conditions or dismiss other effects.
+        if self._blocked(rule):
+            return False
+        self.dismissed.discard(behavior_id)
+        self.evaluate()
+        return self.active == rule
+
+    def cancel_behavior(self, behavior_id):
+        if self.closed:
+            return False
+        if behavior_id == '__timed_off__':
+            return self.z.cancel_sleep_fade('rule_cancel')
+        if not self.active or self.active['id'] != behavior_id:
+            return False
+        if self.active['type'] == 'while':
+            self.dismissed.add(behavior_id)
+        return self.interrupt('rule_cancel')
 
     def targets(self, r):
         return [r['target']] if r.get('target') else self.z._lights+self.z._relay_outputs
@@ -154,7 +204,14 @@ class BehaviorEngine:
             self.low[rid]=match is True
             if match is False: self.dismissed.discard(rid)
         if self.restoring: return
-        candidate=next((r for r in self.rules if r['type']=='while' and self.low.get(r['id']) and r['id'] not in self.dismissed),None)
+        candidate = max((r for r in self.rules if r['type'] == 'while' and self.low.get(r['id'])
+                         and r['id'] not in self.dismissed), key=self._rank, default=None)
+        if candidate and not (self.active and self.active['type'] == 'while') and self._blocked(candidate):
+            if getattr(self, '_blocked_while', None) != candidate['id']:
+                self.z._record('behavior_skipped', rule=candidate['name'], reason='another_behavior_active')
+            self._blocked_while = candidate['id']
+            return
+        self._blocked_while = None
         if self.active and self.active['type']=='while':
             if self.active==candidate: return
             old=self.active; snapshots=self.snapshots.copy()
@@ -169,7 +226,7 @@ class BehaviorEngine:
 
     def begin(self,r):
         if self.detached_targets.intersection(self.targets(r)): self.cancel_detached_restore()
-        self.interrupt('superseded')
+        self.interrupt('higher_priority')
         self.z.cancel_sleep_fade('behavior_'+r['type'])
         self.z._generation+=1
         for task in (self.z._active_task, self.z._motion_task):
@@ -196,7 +253,7 @@ class BehaviorEngine:
         self.active=None; self.snapshots={}; self.restoring=False
         task=self.task; self.task=None
         if task and not task.done() and task is not asyncio.current_task(): task.cancel()
-        self.z._record('behavior_stopped',rule=r['name'],reason=reason)
+        self.z._record('behavior_stopped',rule=r['name'],reason=reason,behavior_type=r['type'],behavior_id=r['id'])
         self.publish(); return True
 
     def manual(self,reason):
@@ -267,7 +324,7 @@ class BehaviorEngine:
         return rows
 
     def publish(self):
-        if self.z._is_added: self.z.async_write_ha_state()
+        if self.z._is_added: self.z._publish_runtime_status()
 
     def own(self,context):
         return any(getattr(context,k,None) in self.contexts for k in ('id','parent_id'))
@@ -377,7 +434,7 @@ class BehaviorEngine:
         # A previous switch press can pause occupancy without cancelling a scheduled
         # alarm. Keep the existing hold for immediate state/event triggers.
         reason = None
-        if self.active:
+        if self._blocked(r):
             reason = 'another_behavior_active'
         elif self.z._needs_adopt:
             reason = 'startup_state_unknown'
@@ -392,8 +449,9 @@ class BehaviorEngine:
         if reason:
             self._wake_result(r, 'skipped', reason)
             self.z._record('behavior_wakeup_skipped',rule=r['name'],reason=reason); return
+        self.begin(r)
         self._running_alarm = alarm.isoformat()
-        self.begin(r); self.task=self.h.async_create_task(self.run_wake(r,alarm))
+        self.task=self.h.async_create_task(self.run_wake(r,alarm))
 
     async def run_wake(self,r,alarm):
         start = alarm_start(alarm, r['duration_minutes'])
@@ -434,3 +492,5 @@ class BehaviorEngine:
                 self.active = None
                 self.task = None
                 self.publish()
+                if self.initialized and not self.closed and self._blocked_while:
+                    self.evaluate()

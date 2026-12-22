@@ -29,7 +29,7 @@ from .registry_sync import choose_zone_entity_id, rewrite_references, active_reg
 
 _LOGGER = logging.getLogger(__name__)
 ID = re.compile(r'^[a-z0-9_]+\.[a-z0-9_]+$')
-REF = {'entity_id', 'entity', 'entities', 'source_entity', 'scene_entity', 'snapshot_entities'}
+REF = {'entity_id', 'entity', 'entities', 'source_entity', 'scene_entity', 'script_entity', 'automation_entity', 'snapshot_entities'}
 BLOCK = {'variables', 'data_template', 'value_template', 'message', 'title', 'name', 'alias', 'description', 'blueprint', 'use_blueprint'}
 STANDARD = {'automations.yaml':'automation', 'scripts.yaml':'script', 'scenes.yaml':'scene', 'ui-lovelace.yaml':'dashboard'}
 MAX_FILE = 2_000_000

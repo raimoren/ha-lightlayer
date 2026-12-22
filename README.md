@@ -6,7 +6,7 @@
 
 Combine smart bulbs, relays, switches and sensors into a consistent lighting control layer, configured from a single sidebar panel. Use generated `light.*` entities in your dashboards and automations instead of maintaining separate device-control automations for each physical light.
 
-> **Release candidate — 1.0.0rc2.** Experimental custom integration, not an official Home Assistant component. Back up HA and begin with one non-critical light. Minimum declared compatibility target: HA 2026.12.0. Earlier versions and different hardware combinations have not been independently validated.
+> **Release candidate — 1.0.0rc3.** Experimental custom integration, not an official Home Assistant component. Back up HA and begin with one non-critical light. Minimum declared compatibility target: HA 2026.12.0. Earlier versions and different hardware combinations have not been independently validated.
 
 
 LightLayer includes Motion & Presence controls and administrator-only configuration APIs. See the [security review](docs/SECURITY_REVIEW.md) and [security policy](SECURITY.md) for verified scope and remaining release gates.
@@ -14,6 +14,9 @@ LightLayer includes Motion & Presence controls and administrator-only configurat
 ![First light setup — simulated Home Assistant data](docs/screenshots/first-run.webp)
 
 ## What it does
+
+- A single double press can control the light, run an HA script or automation, and publish an event. [Set up a control with or without a light](docs/CONTROLS.md).
+- Preview a wake-up, check its next scheduled start and choose which effect takes priority. Optional status and effect entities let HA automations react when a wake-up finishes.
 
 - Direct control from the LightLayer overview: ON/OFF, supported brightness, native HA more-info and live status, without opening the configuration editor. A separate area-grouped Lights list adds compact controls and selected-light bulk ON/OFF, enable/disable and removal. Communication status and recent summaries are available from the dot next to power controls.
 
@@ -37,21 +40,26 @@ LightLayer does not require a separate cloud account. It does not flash relay fi
 
 ## Installation
 
-### Manual installation (release candidate)
+### Home Assistant Marketplace
 
-1. Make a full Home Assistant backup. Existing users should also export the LightLayer configuration.
-2. Download the approved release installation ZIP (when available) or the repository source (Code → Download ZIP) and extract it. Copy `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. For a previous private-preview installation, follow the [one-time migration](docs/UPGRADE.md) first.
-3. Restart Home Assistant. If the editor looks unchanged, hard-refresh the browser.
-4. Open **Settings → Devices & services → Add integration → LightLayer**. Give the controller a name.
-5. Open **LightLayer** in the sidebar as an administrator. A new controller starts empty and does not intentionally operate your hardware at setup.
+[![Open LightLayer in Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration)
 
-### HACS installation (after publication)
+1. Back up Home Assistant. Before updating, export your LightLayer configuration too.
+2. Open LightLayer with the button above. If prompted, add `raimoren/ha-lightlayer` as a custom **Integration** repository.
+3. Enable **Pre-release** and choose **v1.0.0rc3**. Install, restart Home Assistant and refresh your browser.
+4. For a new installation, add LightLayer under **Settings → Devices & services → Add integration** or use this button after the restart. For updates, keep your current integration entry.
 
-Once the repository is public and the HACS validation has passed, add `raimoren/ha-lightlayer` under **HACS → Custom repositories**, selecting **Integration**. Find LightLayer, select an approved prerelease version, download it and restart Home Assistant. For updates, retain the existing configuration entry. Back up before updating. This custom-repository installation must be tested before the project is submitted for default HACS listing; it is not an official HA integration.
+[![Set up LightLayer in Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer)
 
-### Build an installation ZIP
+Open LightLayer in the sidebar as an administrator. A new controller starts empty. See [gestures, actions and priorities](docs/CONTROLS.md).
 
-Download the approved prerelease from [GitHub Releases](https://github.com/raimoren/ha-lightlayer/releases), download the source from the repository’s Code menu, or build an installation ZIP locally from the current source with `python tools/check_release.py --zip lightlayer_v1.0.0rc2_install.zip`. Do not copy the repository root or upload any private HA exports to GitHub. Manual installation is the candidate packaging path; HACS installation and updates require live acceptance. See the [RC1 acceptance checklist](docs/RC1_ACCEPTANCE.md).
+**Choosing a version.** Use the repository menu in Marketplace to select a published release. RC3 is a prerelease. Once a stable version is available, leave **Pre-release** off to stay on stable releases. The `develop` branch is for ongoing work. Back up before changing versions and retain the previous configuration for rollback.
+
+### Manual installation
+
+Download [lightlayer_v1.0.0rc3_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0rc3/lightlayer_v1.0.0rc3_install.zip) from [GitHub Releases](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0rc3). Extract it and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow step 4 above. Each package has a matching SHA-256 checksum.
+
+Marketplace uses the separate `lightlayer.zip` asset, which contains the component files directly at the archive root. GitHub counts each asset download, including updates and retries. The integration sends no installation telemetry. See the [build instructions](docs/PUBLISHING.md#local-build).
 
 **Existing private-preview installations:** follow the [migration guide](docs/UPGRADE.md) before installation. Do not run two controllers over the same physical outputs. Future updates using the LightLayer domain retain the existing configuration entry.
 

@@ -94,11 +94,12 @@ vm.runInNewContext(fs.readFileSync(base+'/i18n.js','utf8').replace('export class
  const toggleRaw={kind:'z2m_action',topic:'zigbee2mqtt/hall',subtype:'toggle'},doubleRaw={...toggleRaw,subtype:'double_click'};
  const rawRecipe={id:'raw-recipe',gesture:'native',actions:['toggle','double_click'],sources:[toggleRaw,doubleRaw]};
  const partial={...info,sources:[single],mqtt_topic:toggleRaw.topic,channel_count:3,converter_device:{vendor:'SONOFF',model:'ZBMINIR2',action_enum:true,actions:['toggle','double_click','long_press','switch_on','switch_off']},advertised_recipes:[rawRecipe]};
- const original={key:'hall',name:'Hall',sources:[single],relay_outputs:['switch.relay'],rules:[{id:'fade',name:'Fade',enabled:true,trigger:{type:'input',source:q._sourceId(single),gesture:'double_auto'},action:{type:'slow_off',duration_seconds:300}}]};
+ const original={key:'hall',name:'Hall',sources:[{...single,expose_gestures:true,gesture_mode:'software'}],relay_outputs:['switch.relay'],rules:[{id:'fade',name:'Fade',enabled:true,trigger:{type:'input',source:q._sourceId(single),gesture:'double_auto'},action:{type:'slow_off',duration_seconds:300}}]};
  q._entries=[{id:'e',revision:'rev2',managed_lights:[original]}];q._library={installed_switches:{scope:'lightlayer',devices:[partial]}};q._deviceInfo=partial;
  const result=q._inventoryMappings(partial)[0];
  assert.equal(result.candidate?.r.id,'raw-recipe');assert.equal(result.status,'update');
  const migration=q._inventoryPlan(partial,result);assert(migration);
+ assert.ok(migration.zone.sources.every(s=>s.expose_gestures&&s.gesture_mode==='software'));
  assert.deepEqual(Array.from(migration.zone.sources,s=>s.kind),'z2m_action,z2m_action'.split(','));
  assert.equal(migration.zone.rules[0].trigger.source,q._sourceId(toggleRaw));assert.equal(migration.zone.rules[0].trigger.gesture,'double_native');assert.equal(migration.zone.rules[0].action.duration_seconds,300);
  assert.equal(original.sources[0].kind,'mqtt_device');

@@ -32,7 +32,7 @@ def rewrite_references(data, old, new, *, device=False):
     """Return a copy, with exact references and learned signatures updated together."""
     result = deepcopy(data)
     signatures = {}
-    zones = result.get('managed_lights', [result])
+    zones = result.get('managed_lights', [result]) + result.get('standalone_controls', [])
     def field(obj, key):
         if obj.get(key) == old:
             obj[key] = new
@@ -76,8 +76,9 @@ def rewrite_references(data, old, new, *, device=False):
             action['release_source'] = signatures[action['release_source']]
         if not device:
             field(trigger, 'entity_id')
-            field(action, 'scene_entity')
-            field(action, 'relay_entity')
+            for step in (action, *r.get('extra_actions', [])):
+                for name in ('scene_entity', 'relay_entity', 'automation_entity', 'script_entity'):
+                    field(step, name)
             for condition in r.get('when', {}).get('conditions', []):
                 field(condition, 'entity_id')
         # Only explicitly typed event filters, not arbitrary event text.
@@ -232,7 +233,7 @@ class RegistrySync:
                     if error:
                         raise ValueError(error)
                     normalize_shared_rules(updated.get('shared_behaviors', []), updated['managed_lights'])
-                    for zone in updated['managed_lights']:
+                    for zone in updated['managed_lights'] + updated.get('standalone_controls', []):
                         sources = zone.get('sources', [])
                         normalize_rules(zone.get('rules', []), sources, zone.get('relay_outputs', []))
                         if len({source_identity(s) for s in sources}) != len(sources):

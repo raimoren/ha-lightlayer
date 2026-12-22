@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 from inspect import isawaitable
 from collections import deque
-from datetime import timedelta
+from datetime import datetime, timedelta
+from functools import partial
 import logging
 import math
 import time
@@ -35,12 +36,15 @@ from homeassistant.util import dt as dt_util
 from .const import DEFAULTS, DOMAIN, MODE_EVENT
 from .insights import condition_failure, fade_duration
 from .runtime import home_mode, journal
+from .runtime_entities import notify_runtime
 from .input_testing import input_test_active, matches_test_scope
 from .privacy import public_activity, public_verification
 from .discovery import source_identity, gesture_source_key
+from .gesture_events import exposed_gestures, publish_gesture, register_gesture_inputs
 from .tasmota_wizard import TasmotaGesture
 from .z2m_input import action_from_message
-from .rules import input_matches, entity_matches, time_matches
+from .rules import LINKED_ACTIONS, input_matches, entity_matches, time_matches
+from .rule_actions import recursive_action, run_rule_actions
 from .rule_conditions import condition_entity_ids, snapshot_conditions
 from .rule_dispatch import RuleDispatch
 from .shared_model import materialize_channels, normalize_shared_profiles, normalize_shared_rules
@@ -77,11 +81,39 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
     shared_rules = normalize_shared_rules(data.get('shared_behaviors', []), channels)
     shared_profiles = normalize_shared_profiles(data.get('lighting_schemes', []), channels, DEFAULTS)
     effective_channels = materialize_channels(channels, shared_rules, shared_profiles)
-    enabled_rules = [r for channel in effective_channels for r in channel.get('rules', []) if r.get('enabled', True)]
+    from .control_validation import validate_control_routes
+    controls = []
+    if data.get('standalone_controls'):
+        from .panel_api import _normalized_controls
+        controls = _normalized_controls(data['standalone_controls'], channels)
+    validate_control_routes(data, channels + controls, er.async_get(hass))
+    enabled_rules = [r for channel in effective_channels + controls for r in channel.get('rules', []) if r.get('enabled', True)]
     dispatch = (RuleDispatch(hass.states.get, condition_entity_ids(enabled_rules), dt_util.now, callback)
                 if any(r.get('when', {}).get('conditions') for r in enabled_rules) else None)
-    zones = [SmartZone(hass, entry.entry_id, {**DEFAULTS, **channel}, dispatch=dispatch) for channel in effective_channels]
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = zones
+    # A shared rule suppresses its owner's default toggle and copies the input
+    # to its targets. Only the original linked control owns event exposure.
+    zones = [SmartZone(hass, entry.entry_id, {**DEFAULTS, **channel}, dispatch=dispatch,
+                       gesture_settings=original)
+             for original, channel in zip(channels, effective_channels, strict=True)]
+    runtime = hass.data.setdefault(DOMAIN, {})
+    if controls:
+        # Only attach physical input listeners. No LightEntity registration,
+        # state restoration, occupancy timers or output listeners for controls.
+        standalone = [SmartZone(hass, entry.entry_id, c, dispatch=dispatch) for c in controls if c['management_enabled']]
+        def detach():
+            for control in runtime.get('_standalone', {}).pop(entry.entry_id, []):
+                control._stop_runtime()
+        runtime.setdefault('_standalone', {})[entry.entry_id] = standalone
+        entry.async_on_unload(detach)
+        try:
+            for control in standalone:
+                control._needs_adopt = False
+                control._accept_inputs_after = time.monotonic() + control._settings['startup_ignore_seconds']
+                await control._attach_inputs()
+        except BaseException:
+            detach()
+            raise
+    runtime[entry.entry_id] = zones
     async_add_entities(zones)
 
 
@@ -91,7 +123,8 @@ class SmartZone(LightEntity, RestoreEntity):
     _attr_max_color_temp_kelvin = 10000
     _attr_has_entity_name = False
 
-    def __init__(self, hass: HomeAssistant, entry_id: str, settings: dict, *, dispatch=None) -> None:
+    def __init__(self, hass: HomeAssistant, entry_id: str, settings: dict, *,
+                 dispatch=None, gesture_settings=None) -> None:
         settings = motion_runtime_settings({**DEFAULTS, **settings})
         self.hass = hass
         self._entry_id = entry_id
@@ -138,9 +171,11 @@ class SmartZone(LightEntity, RestoreEntity):
         self._step_hold_sessions: dict[str, dict] = {}
         self._rule_daily: dict[str, str] = {}
         self._rule_only_sources: set[str] = set(settings.get('_rule_only_sources', []))
+        self._gesture_endpoints = exposed_gestures(settings if gesture_settings is None else gesture_settings)
         self._accept_inputs_after = 0.0
         self._suppressed = 0
         self._generation = 0
+        self._scheme_color_override: tuple[int, bool] | None = None
         self._suppress_target_until = 0.0
         self._active_task: asyncio.Task | None = None
         self._active_reason = None
@@ -196,11 +231,9 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._behaviors.start()
         self._record('management_enabled' if enabled else 'management_disabled')
 
-    def _run_rule_service(self, domain, operation, entity_id):
-        async def run():
-            if self.management_enabled:
-                await self.hass.services.async_call(domain, operation, {'entity_id': entity_id}, blocking=True)
-        task = self.hass.async_create_task(run())
+    def _run_rule_service(self, rule, actions, reason, pending_output=None):
+        task = self.hass.async_create_task(run_rule_actions(
+            self, rule, actions, reason, pending_output=pending_output, generation=self._generation))
         self._rule_service_tasks.add(task)
         task.add_done_callback(self._rule_service_tasks.discard)
 
@@ -359,6 +392,7 @@ class SmartZone(LightEntity, RestoreEntity):
     def _record(self, event: str, *, publish: bool = True, **detail: Any) -> None:
         item = {'at': dt_util.utcnow().isoformat(), 'event': event, **detail}
         self._events.append(item)
+        notify_runtime(self, event, **detail)
         activity = journal(self.hass, self._entry_id)
         if activity:
             activity.append({**item, 'zone': self._settings.get('key'), 'zone_name': self._attr_name, 'generation': self._generation})
@@ -420,22 +454,12 @@ class SmartZone(LightEntity, RestoreEntity):
             unsub = await result if isawaitable(result) else result
         self._unsubscribe.append(unsub)
 
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        self._is_added = True
-        self._accept_inputs_after = time.monotonic() + float(self._settings.get('startup_ignore_seconds', 2))
-        previous = await self.async_get_last_state()
-        if previous is not None and previous.state in (STATE_ON, STATE_OFF):
-            self._desired_on = previous.state == STATE_ON
-            if previous.attributes.get('brightness') is not None:
-                self._brightness_pct = round(previous.attributes['brightness'] / 255 * 100)
-            if previous.attributes.get('color_temp_kelvin') is not None:
-                self._kelvin = int(previous.attributes['color_temp_kelvin'])
-        if self._needs_adopt and self._sync_from_targets():
-            self._needs_adopt = False
-        self._profile = self._current_profile()
-        p = self._schedule_values()
-        self._scheme_last_values = (p.brightness, p.kelvin if self._settings.get('set_color_temperature') else None)
+    async def _attach_inputs(self) -> None:
+        attached = set()
+        def mark_attached(source):
+            signature = source_identity(source)
+            attached.add(signature)
+            self._record('input_attached', source=signature)
 
         sources=independent_sources(self._settings.get('sources', []))
         tasmota_groups={}
@@ -460,7 +484,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 await self._listen_rule_trigger(('tasmota_topic', base['topic']),
                                                lambda cb: mqtt.async_subscribe(self.hass, base['topic'], cb), on_tasmota)
                 for source in group:
-                    self._record('input_attached',source=source_identity(source))
+                    mark_attached(source)
             except Exception:
                 _LOGGER.exception('Unable to attach Tasmota dimmer input')
                 for source in group:
@@ -471,6 +495,9 @@ class SmartZone(LightEntity, RestoreEntity):
                        'device_id': source['device_id'], 'subtype': source['subtype']}
                 @callback
                 def on_mqtt(_run_variables, item=source) -> None:
+                    trigger = _run_variables.get('trigger') if isinstance(_run_variables, dict) else None
+                    if isinstance(trigger, dict) and trigger.get('retain'):
+                        return
                     self._receive_source(item, item['subtype'])
                 try:
                     await self._listen_rule_trigger(('mqtt_device', source_identity(source)),
@@ -478,7 +505,7 @@ class SmartZone(LightEntity, RestoreEntity):
                             self.hass, cfg, cb,
                             {'name': self._attr_name, 'trigger_data': {'id': 'lightlayer', 'idx': 0}}),
                         on_mqtt)
-                    self._record('input_attached', source=source_identity(source))
+                    mark_attached(source)
                 except Exception as exc:  # noqa: BLE001 - preserve other input subscriptions
                     self._record('input_attach_failed', source=source_identity(source), error=str(exc))
                     _LOGGER.exception('Unable to attach input %s', source)
@@ -491,13 +518,19 @@ class SmartZone(LightEntity, RestoreEntity):
                 try:
                     await self._listen_rule_trigger(('z2m_topic', source['topic']),
                         lambda cb: mqtt.async_subscribe(self.hass, source['topic'], cb), on_z2m_message)
-                    self._record('input_attached', source=source_identity(source))
+                    mark_attached(source)
                 except Exception as exc:  # noqa: BLE001 - report unhealthy source
                     self._record('input_attach_failed', source=source.get('topic'), error=str(exc))
                     _LOGGER.exception('Unable to attach Zigbee2MQTT input %s', source)
             elif source.get('entity_id'):
+                if source['entity_id'].startswith('event.'):
+                    from homeassistant.helpers import entity_registry as er
+                    row = er.async_get(self.hass).async_get(source['entity_id'])
+                    if row and row.platform == DOMAIN:
+                        self._record('input_attach_failed', source=source_identity(source))
+                        continue
                 @callback
-                def on_state(event, item=source) -> None:
+                def on_state(event, item=source, attached_at=dt_util.utcnow()) -> None:
                     old = event.data.get('old_state')
                     new = event.data.get('new_state')
                     if old is None or new is None:
@@ -505,9 +538,19 @@ class SmartZone(LightEntity, RestoreEntity):
                     if item['kind'] == 'entity':
                         if valid_transition(old.state, new.state):
                             self._receive_source(item, new.state)
-                    elif (old.state not in ('unknown', 'unavailable')
+                    elif (old.state != 'unavailable'
                           and new.state not in ('unknown', 'unavailable')
                           and old.state != new.state):
+                        if old.state == 'unknown':
+                            # Before a first press HA has no event timestamp.
+                            # Reject restored history and events from startup.
+                            try:
+                                occurred = datetime.fromisoformat(new.state)
+                                age = (dt_util.utcnow() - occurred).total_seconds()
+                            except (TypeError, ValueError, OverflowError):
+                                return
+                            if occurred < attached_at or not 0 <= age <= min(5, time.monotonic() - self._accept_inputs_after):
+                                return
                         etype = new.attributes.get('event_type')
                         if etype and (not item.get('event_type') or etype == item['event_type']):
                             if item.get('button') and str(new.attributes.get('button', '')) != str(item['button']):
@@ -515,7 +558,28 @@ class SmartZone(LightEntity, RestoreEntity):
                             self._receive_source(item, str(etype))
                 await self._listen_rule_trigger(('state', source['entity_id']),
                     lambda cb: async_track_state_change_event(self.hass, [source['entity_id']], cb), on_state)
-                self._record('input_attached', source=source_identity(source))
+                mark_attached(source)
+        if self._gesture_endpoints:
+            self._unsubscribe.append(register_gesture_inputs(self, attached))
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._is_added = True
+        self._accept_inputs_after = time.monotonic() + float(self._settings.get('startup_ignore_seconds', 2))
+        previous = await self.async_get_last_state()
+        if previous is not None and previous.state in (STATE_ON, STATE_OFF):
+            self._desired_on = previous.state == STATE_ON
+            if previous.attributes.get('brightness') is not None:
+                self._brightness_pct = round(previous.attributes['brightness'] / 255 * 100)
+            if previous.attributes.get('color_temp_kelvin') is not None:
+                self._kelvin = int(previous.attributes['color_temp_kelvin'])
+        if self._needs_adopt and self._sync_from_targets():
+            self._needs_adopt = False
+        self._profile = self._current_profile()
+        p = self._schedule_values()
+        self._scheme_last_values = (p.brightness, p.kelvin if self._settings.get('set_color_temperature') else None)
+
+        await self._attach_inputs()
 
         # Additional declarative trigger routes. Event subscriptions are scoped to
         # this zone, registered once, and removed on unloading the entity.
@@ -587,6 +651,7 @@ class SmartZone(LightEntity, RestoreEntity):
             self.hass, self._periodic, timedelta(minutes=1)))
         if self.management_enabled:
             self._behaviors.start()
+        notify_runtime(self)
         self.async_write_ha_state()
         # Entity registration may finish after the platform setup returns.
         # Reconcile once the virtual replacement is actually registered.
@@ -597,10 +662,11 @@ class SmartZone(LightEntity, RestoreEntity):
             except Exception:
                 _LOGGER.warning('Could not apply managed output visibility', exc_info=True)
 
-    async def async_will_remove_from_hass(self) -> None:
+    def _stop_runtime(self) -> None:
         self._stop_hold_dim('unload', clear=True)
         self._step_hold_sessions.clear()
         self._behaviors.close()
+        notify_runtime(self)
         for task in self._rule_service_tasks:
             task.cancel()
         self.cancel_sleep_fade('unload')
@@ -617,6 +683,9 @@ class SmartZone(LightEntity, RestoreEntity):
         for task in (self._active_task, self._motion_task):
             if task is not None and not task.done():
                 task.cancel()
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._stop_runtime()
         await super().async_will_remove_from_hass()
 
     def _sun_above(self) -> bool | None:
@@ -742,6 +811,7 @@ class SmartZone(LightEntity, RestoreEntity):
         if not self.management_enabled:
             return
         self._behaviors.tick()
+        notify_runtime(self, 'minute')
         profile = self._current_profile()
         changed = profile != self._profile
         if changed:
@@ -1029,6 +1099,7 @@ class SmartZone(LightEntity, RestoreEntity):
             start, release = self._held_control
             if signature == release and action_intent(action) == 'release':
                 self._stop_hold_dim('release', clear=True)
+                publish_gesture(self, source, 'release')
                 return
             if signature == start and action_intent(action) == 'long':
                 if source.get('kind')=='tasmota_action' and self._hold_dim is not None:
@@ -1055,47 +1126,49 @@ class SmartZone(LightEntity, RestoreEntity):
             action if self._settings.get('entity_behavior') == 'follow' else 'toggle')
         rules = self._input_rules(signature)
         explicit = self._explicit_double_rules(signature, source)
-        explicit_soft = source.get('kind')!='tasmota_action' and any(r['trigger']['gesture'] in _SOFTWARE_DOUBLE_GESTURES for r in explicit)
-        # Only explicit local double rules participate in software detection.
-        enabled = explicit_soft and source.get('kind')!='tasmota_action'
-        key = gesture_source_key(source) if explicit or not rules else signature
+        family = gesture_source_key(source)
+        endpoint = self._gesture_endpoints.get(family)
+        modes = {r['trigger']['gesture'] for r in explicit}
+        # Opted-in controls use one resolution path for events and actions.
+        enabled = (endpoint.software if endpoint else
+                   source.get('kind') != 'tasmota_action' and bool(modes & _SOFTWARE_DOUBLE_GESTURES))
+        key = family if endpoint or explicit or not rules else signature
         ordinary = intent in ('toggle', 'on', 'off')
-        interval = int(self._settings.get('double_press_debounce_ms', 50) if (enabled and ordinary) or (explicit and intent == 'double')
+        interval = int(self._settings.get('double_press_debounce_ms', 50) if (enabled and ordinary) or ((explicit or endpoint) and intent == 'double')
                        else self._settings.get('debounce_ms', 250))
         # Debounce per actual event source; complementary ON/OFF reports are
         # distinct events. Also check the physical-input interval below.
-        if not debounce_accept(self._last_event.get(signature, float('-inf')), now, interval):
+        debounce_key = f'{signature}|{intent}' if endpoint and source['kind'] == 'event' else signature
+        if not debounce_accept(self._last_event.get(debounce_key, float('-inf')), now, interval):
             self._suppressed += 1
             self._record('duplicate_suppressed', source=signature, action=action, debounce_ms=interval)
             return
-        self._last_event[signature] = now
+        self._last_event[debounce_key] = now
         self._last_input_at = dt_util.utcnow().isoformat()
         self._record('input_received', source=signature, intent=intent, action=action,
                      software_double=enabled, source_key=key,
                      double_rules=','.join(r.get('name', r.get('id', '?')) for r in explicit))
         was_effect = bool(self._behaviors.active)
-        if intent != 'release' and self._behaviors.active and self._behaviors.manual('physical'):
-            self._cancel_pending_presses('behavior_acknowledged')
-            return
-        if self._sleep_active and ordinary and not any(r['trigger'].get('gesture') not in ('double', 'double_auto', 'double_software', 'double_native') for r in rules):
+        helper_double = any(r.get('action', {}).get('type') in LINKED_ACTIONS for r in explicit)
+        if self._sleep_active and ordinary and not (endpoint or helper_double) and not any(r['trigger'].get('gesture') not in ('double', 'double_auto', 'double_software', 'double_native') for r in rules):
             # Keep the existing immediate re-light behavior for toggle; an
             # explicit OFF/ON keeps its own meaning, without waiting.
             self._dispatch_input(signature, intent)
             return
-        if intent == 'double' and explicit:
+        if intent == 'double' and (explicit or endpoint):
             window = float(self._settings.get('double_press_window_ms', 650)) / 1000
             if now - self._last_synthetic_double.get(key, float('-inf')) <= window:
                 self._record('native_double_suppressed_after_software', source=signature)
                 return
             # Software-only rules deliberately ignore native events. Keep pending single.
-            if all(r['trigger']['gesture'] == 'double_software' for r in explicit):
+            if modes == {'double_software'} or (endpoint and endpoint.mode == 'software' and endpoint.software):
                 self._record('native_double_ignored_software_only', source=signature)
                 return
-        if intent in ('double', 'long'):
+        if intent in ('double', 'long') or (endpoint and intent == 'triple'):
             pending = self._pending_presses.pop(key, None)
             if pending is not None:
                 pending[0]()
-        if enabled and ordinary and not was_effect:
+        if enabled and ordinary and (not was_effect or endpoint or helper_double):
             window = float(self._settings.get('double_press_window_ms', 650)) / 1000
             pending = self._pending_presses.get(key)
             if pending is not None:
@@ -1108,8 +1181,7 @@ class SmartZone(LightEntity, RestoreEntity):
                     self._pending_presses.pop(key)[0]()
                     self._record('double_press_detected', source=signature, first_source=pending[1],
                                  interval_ms=round(elapsed * 1000), action=action)
-                    if explicit_soft:
-                        self._last_synthetic_double[key] = now
+                    self._last_synthetic_double[key] = now
                     self._dispatch_input(signature, 'double', synthetic=True, source=source)
                     return
                 # If the loop was busy, do not turn an expired single into a double.
@@ -1147,6 +1219,7 @@ class SmartZone(LightEntity, RestoreEntity):
             if source and input_test_active(self.hass, source):
                 self._record('input_test_suppressed', source=signature, action=intent)
                 return
+            publish_gesture(self, source, intent, synthetic=synthetic, count=count)
             if self._is_added and self._settings.get('external_policy','adopt')=='adopt':
                 self._reconcile_idle(force=not bool(source and source.get('remote_role') and intent == 'rotate'))
             self._dispatch_input_impl(signature, intent, synthetic=synthetic, source=source, count=count)
@@ -1218,10 +1291,15 @@ class SmartZone(LightEntity, RestoreEntity):
         if not self._settings.get('default_when_enabled', True):
             self._record('default_when_disabled', source=signature)
             return
+        # Explicit actions handle interruption in _fire_rule after the IF
+        # guard. Unmatched event-only gestures must never dismiss an effect.
+        if intent in ('double', 'long', 'release', 'triple'):
+            return
+        if self._behaviors.active and self._behaviors.manual('physical'):
+            self._cancel_pending_presses('behavior_acknowledged')
+            return
         if intent == 'toggle' and self._sleep_active:
             self._set_desired(True, reason='physical')
-            return
-        if intent in ('double', 'long', 'release', 'triple'):
             return
         target = light_command(intent, self._desired_on)
         if target is not None:
@@ -1257,6 +1335,8 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._tasmota_decoders[family].reset()
         for signature in signatures:
             self._last_event.pop(signature, None)
+            for intent in ('toggle', 'on', 'off', 'double', 'triple', 'long', 'release'):
+                self._last_event.pop(f'{signature}|{intent}', None)
         for family in families | signatures:
             self._last_synthetic_double.pop(family, None)
 
@@ -1270,8 +1350,12 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('pending_press_cancelled', source=pending[1], intent=pending[2], reason=reason)
 
     def _fire_rule(self, rule: dict, *, reason: str, count: int = 1, snapshot=None) -> bool:
-        if not self.management_enabled:
+        if not self.management_enabled or not rule.get('enabled', True):
             return False
+        if recursive_action(self, rule):
+            self._record('rule_action_skipped', rule_id=rule['id'], rule=rule['name'],
+                         action=rule['action']['type'], reason='recursive')
+            return True
         when = rule['when']
         now = time.monotonic()
         if when.get('conditions') and snapshot is None:
@@ -1297,13 +1381,49 @@ class SmartZone(LightEntity, RestoreEntity):
                 return False
             if kind == 'color_temp_step' and ColorMode.COLOR_TEMP not in self.supported_color_modes:
                 return False
-        if self._behaviors.active:
-            if reason=='physical': self._behaviors.manual(reason)
-            elif self._behaviors.active['type']=='while': return False
-            else: self._behaviors.interrupt(reason)
+        action = rule['action']
+        kind = action['type']
+        if self._behaviors.active and kind not in LINKED_ACTIONS:
+            if reason == 'physical':
+                if self._behaviors.manual(reason):
+                    return True
+            elif self._behaviors.active['type'] == 'while':
+                return False
+            else:
+                self._behaviors.interrupt(reason)
         self._rule_last_fired[rule['id']] = now
         self._record('rule_triggered', rule=rule['name'], rule_id=rule['id'], reason=reason,
                      action=rule['action']['type'])
+        extras = rule.get('extra_actions', [])
+        if kind == 'scene':
+            self._stop_hold_dim('scene')
+            self.cancel_sleep_fade('rule_scene')
+        direct_relay = (kind in ('relay_on', 'relay_off')
+                        and (bool(self._lights) or self._relay_outputs != [action['relay_entity']]))
+        if direct_relay:
+            self._stop_hold_dim('relay')
+            self.cancel_sleep_fade('rule_relay')
+        if kind in LINKED_ACTIONS or kind == 'scene' or direct_relay:
+            self._run_rule_service(rule, [action, *extras], reason)
+            return True
+
+        # Preserve immediate local response and the original first-match contract.
+        prior = self._active_task
+        accepted = self._start_rule_light(rule, reason, count)
+        if accepted and extras:
+            pending = self._active_task if self._active_task is not prior else None
+            if kind in ('slow_off', 'delayed_off', 'smart_hold'):
+                pending = None
+            if kind in ('slow_off', 'delayed_off') and not self._desired_on:
+                self._record('rule_action_skipped', rule=rule['name'], rule_id=rule['id'],
+                             action=kind, position=1, reason='already_off')
+            else:
+                self._record('rule_action_started', rule=rule['name'], rule_id=rule['id'],
+                             action=kind, position=1)
+            self._run_rule_service(rule, extras, reason, pending)
+        return accepted
+
+    def _start_rule_light(self, rule, reason, count):
         action = rule['action']
         kind = action['type']
         if kind == 'smart_hold':
@@ -1338,20 +1458,10 @@ class SmartZone(LightEntity, RestoreEntity):
             else:
                 self._record('timed_off_skipped_already_off', rule=rule['name'], rule_id=rule['id'])
             return True
-        if kind == 'scene':
-            self._stop_hold_dim('scene')
-            self.cancel_sleep_fade('rule_scene')
-            self._run_rule_service('scene', 'turn_on', action['scene_entity'])
-            return True
         if kind in ('relay_on', 'relay_off'):
             self._stop_hold_dim('relay')
             # Relay-only zones can preserve their virtual ON/OFF semantics.
-            if not self._lights and self._relay_outputs == [action['relay_entity']]:
-                self._set_desired(kind == 'relay_on', reason=reason)
-            else:
-                if action['relay_entity'] in self._relay_outputs:
-                    self.cancel_sleep_fade('rule_relay')
-                self._run_rule_service('switch', 'turn_on' if kind == 'relay_on' else 'turn_off', action['relay_entity'])
+            self._set_desired(kind == 'relay_on', reason=reason)
             return True
         if kind == 'toggle':
             self._set_desired(True if self._sleep_active and reason == 'physical' else not self._desired_on, brightness_pct=action.get('brightness_pct') or None, kelvin=action.get('kelvin') or None, transition=action.get('transition') if action.get('transition',-1)>=0 else None, reason=reason)
@@ -1576,9 +1686,12 @@ class SmartZone(LightEntity, RestoreEntity):
 
     def _set_desired(self, desired_on: bool, *, brightness_pct: int | None = None,
                      kelvin: int | None = None, transition: float | None = None,
+                     apply_color_temperature: bool | None = None,
                      reason: str = 'virtual_light', avoid_startup: bool = False,
                      slow_off: bool = False, hold_off: bool = False, relative_step: bool = False, hold_step: bool = False) -> None:
         if not self.management_enabled and reason != 'virtual_light':
+            return
+        if reason == 'motion' and not self._behaviors.allow_motion():
             return
         if not hold_step:
             self._stop_hold_dim('new_command')
@@ -1611,7 +1724,8 @@ class SmartZone(LightEntity, RestoreEntity):
             if kelvin is None and 'color' in held: profile_k = self._kelvin
         self._scheme_last_values = (profile_b if 'brightness' not in held else None, profile_k if 'color' not in held and self._settings.get('set_color_temperature') else None)
         self._brightness_pct = int(clamp(brightness_pct if brightness_pct is not None else profile_b, 1, 100))
-        self._kelvin = int(clamp(kelvin if kelvin is not None else profile_k, 1800, 10000))
+        if apply_color_temperature is not False:
+            self._kelvin = int(clamp(kelvin if kelvin is not None else profile_k, 1800, 10000))
         self._desired_on = bool(desired_on or slow_off)
         if slow_off:
             self._sleep_sync_brightness()
@@ -1624,6 +1738,8 @@ class SmartZone(LightEntity, RestoreEntity):
             self._state_reconcile_cancel()
             self._state_reconcile_cancel = None
         self._generation += 1
+        self._scheme_color_override = ((self._generation, apply_color_temperature)
+                                       if apply_color_temperature is not None else None)
         self._cancel_pending_verification()
         self._slow_off_generation = self._generation if slow_off else -1
         self._hold_off = hold_off and slow_off
@@ -1650,21 +1766,25 @@ class SmartZone(LightEntity, RestoreEntity):
         self._record('desired_state', value='on' if self._desired_on else 'off', reason=reason, pending_off=slow_off)
         self._active_reason = reason
         self._active_task = self.hass.async_create_task(self._apply_outputs(desired_on, fade, self._generation))
-        self._active_task.add_done_callback(self._publish_sequence_done)
+        self._active_task.add_done_callback(partial(self._publish_sequence_done, hold_step=hold_step))
         self._publish_runtime_status()
 
     @callback
-    def _publish_sequence_done(self, task) -> None:
+    def _publish_sequence_done(self, task, *, hold_step=False) -> None:
         # The task may have been replaced by a newer command or unloaded.
         if self._active_task is task:
             if self._failures and self._hold_dim:
                 self._stop_hold_dim('output_failed')
-            if self._failures or self._observed_state() == (STATE_ON if self._desired_on else STATE_OFF):
+            # A release can arrive between a successful dimming step and this
+            # callback. The bulb may still report ON at its previous brightness.
+            # Wait for the normal settling interval before adopting that report.
+            if self._failures or (not hold_step and self._observed_state() == (STATE_ON if self._desired_on else STATE_OFF)):
                 self._reconcile_idle(force=True)
             self._schedule_state_reconcile()
             self._publish_runtime_status()
 
     def _publish_runtime_status(self) -> None:
+        notify_runtime(self)
         if self._is_added:
             try:
                 self.async_write_ha_state()
@@ -2036,7 +2156,10 @@ class SmartZone(LightEntity, RestoreEntity):
             if desired:
                 target_b, target_k = scaled_profile(self._brightness_pct, self._kelvin, tuning)
                 attrs = {'brightness_pct': target_b} if dimmable else {}
-                if color_temp and self._settings.get('set_color_temperature', True):
+                override = self._scheme_color_override
+                apply_color = (override[1] if override and override[0] == generation
+                               else self._settings.get('set_color_temperature', True))
+                if color_temp and apply_color:
                     minimum = int(state.attributes.get('min_color_temp_kelvin') or 1800)
                     maximum = int(state.attributes.get('max_color_temp_kelvin') or 10000)
                     attrs['color_temp_kelvin'] = int(clamp(target_k, minimum, maximum))

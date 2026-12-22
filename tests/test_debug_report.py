@@ -21,7 +21,7 @@ class DebugReportTests(unittest.IsolatedAsyncioTestCase):
         z._receive_source(source,'on');self.addCleanup(z._cancel_pending_presses)
         conn=Mock();await ws_debug_report(h,conn,{'id':1,'entry_id':'demo'})
         report=conn.send_result.call_args.args[1];raw=json.dumps(report,allow_nan=False)
-        self.assertEqual(report['integration_version'],'1.0.0rc2')
+        self.assertEqual(report['integration_version'],'1.0.0rc3')
         self.assertEqual(report['configuration']['zones'][0]['rules'][0]['trigger']['gesture'],'double_auto')
         self.assertEqual(report['runtime'][0]['gesture']['pending_presses'][0]['source'],signature)
         self.assertEqual(report['runtime'][0]['outputs']['light.room']['attributes']['brightness'],128)

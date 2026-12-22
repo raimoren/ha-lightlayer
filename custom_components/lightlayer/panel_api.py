@@ -105,9 +105,10 @@ def _set_zone_entity_area(hass: HomeAssistant, entry_id: str,
     return assign_zone_area(er.async_get(hass), DOMAIN, entry_id, zone_key, area_id)
 
 
-def _revision(channels: list[dict], rules=None, profiles=None) -> str:
+def _revision(channels: list[dict], rules=None, profiles=None, controls=None) -> str:
     return sha256(json.dumps({'managed_lights': channels, 'shared_behaviors': rules or [],
-                             'lighting_schemes': profiles or []}, sort_keys=True, default=str).encode()).hexdigest()[:20]
+                             'lighting_schemes': profiles or [],
+                             'standalone_controls': controls or []}, sort_keys=True, default=str).encode()).hexdigest()[:20]
 
 
 def _session_key(connection) -> str:
@@ -265,6 +266,7 @@ async def ws_panel_data(hass, connection, msg):
     connection.send_result(msg['id'], {
         'entries': [{'id': entry.entry_id, 'title': entry.title, 'state': str(entry.state),
                      'schema_version': SCHEMA_VERSION, 'light_count': len(_channels(entry)), 'managed_lights': _channels(entry),
+                     'standalone_controls': _data(entry).get('standalone_controls', []),
                      'home_mode': home_mode(entry),
                      'mode_entity_id': entities.async_get_entity_id('select', DOMAIN, f'{DOMAIN}_{entry.entry_id}_home_mode'),
                      'light_entity_ids': {zone.get('key', 'l1'): entities.async_get_entity_id(
@@ -277,7 +279,7 @@ async def ws_panel_data(hass, connection, msg):
                      'visibility_entities': visibility_inventory(entry, entities),
                      'shared_behaviors': _data(entry).get('shared_behaviors', []),
                      'lighting_schemes': _data(entry).get('lighting_schemes', []),
-                     'revision': _revision(_channels(entry), _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', []))}
+                     'revision': _revision(_channels(entry), _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', []), _data(entry).get('standalone_controls', []))}
                     for entry in entries],
         'devices': devices,
         'control_profiles': await control_library(hass).snapshot(),
@@ -464,7 +466,7 @@ async def ws_aqara_t2_apply(hass,connection,msg):
             try:
                 for entry_id,zones in list(hass.data.get(DOMAIN,{}).items()):
                     if not entry_id.startswith('__') and isinstance(zones,list):
-                        for zone in zones:
+                        for zone in [*zones, *hass.data[DOMAIN].get('_standalone', {}).get(entry_id, [])]:
                             zone.cancel_test_input_presses(scope)
                 async with aqara_t2.Connection(hass,info) as client:
                     actual=await client.apply(msg['expected'],msg['channel'],msg['switch_type'])
@@ -504,7 +506,7 @@ async def ws_relay_detach_apply(hass,connection,msg):
             try:
                 for entry_id,zones in list(hass.data.get(DOMAIN,{}).items()):
                     if not entry_id.startswith('__') and isinstance(zones,list):
-                        for zone in zones:
+                        for zone in [*zones, *hass.data[DOMAIN].get('_standalone', {}).get(entry_id, [])]:
                             zone.cancel_test_input_presses(scope)
                 await hass.services.async_call('switch','turn_on',{'entity_id':row['entity_id']},blocking=True)
                 for _ in range(20):
@@ -658,7 +660,7 @@ async def ws_tasmota_apply(hass,connection,msg):
                 try:
                     for entry_id,zones in list(hass.data.get(DOMAIN,{}).items()):
                         if not entry_id.startswith('__') and isinstance(zones,list):
-                            for zone in zones:
+                            for zone in [*zones, *hass.data[DOMAIN].get('_standalone', {}).get(entry_id, [])]:
                                 zone.cancel_test_input_presses(scope)
                     for change in review['plan']['changes']:
                         started.append(change['command'])
@@ -1054,7 +1056,7 @@ async def ws_learn_start(hass, connection, msg):
         # controllers using the same physical device. No test event is replayed.
         for entry_id, zones in list(hass.data.get(DOMAIN, {}).items()):
             if not entry_id.startswith("__") and isinstance(zones, list):
-                for zone in zones:
+                for zone in [*zones, *hass.data[DOMAIN].get('_standalone', {}).get(entry_id, [])]:
                     zone.cancel_test_input_presses(session['test_scope'])
         def capture(item, action=None):
             if sessions.get(key) is not session or len(session['samples']) >= 300: return
@@ -1253,7 +1255,7 @@ def ws_learn_cancel(hass, connection, msg):
     connection.send_result(msg['id'], {'cancelled': True})
 
 
-def _normalized_zone(raw: dict, existing_key: str | None) -> dict:
+def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -> dict:
     if not isinstance(raw, dict):
         raise ValueError('Zone must be an object')
     raw = {**raw, 'behaviors': raw.get('behaviors', [])}
@@ -1261,7 +1263,7 @@ def _normalized_zone(raw: dict, existing_key: str | None) -> dict:
     for key, value in raw.items():
         if key in ALLOWED_SETTINGS:
             values[key] = deepcopy(value)
-    for field in ('hide_managed_lights', 'hide_managed_relays', 'default_when_enabled', 'keep_relay_power', 'verify_outputs', 'management_enabled'):
+    for field in ('hide_managed_lights', 'hide_managed_relays', 'default_when_enabled', 'keep_relay_power', 'verify_outputs', 'management_enabled', 'expose_runtime'):
         if type(values[field]) is not bool:
             raise ValueError(f'{field} must be true or false')
     key = existing_key or f'l_{uuid4().hex[:12]}'
@@ -1281,13 +1283,18 @@ def _normalized_zone(raw: dict, existing_key: str | None) -> dict:
             raise ValueError(f'Invalid {setting} selection')
         if len(set(seq)) != len(seq):
             raise ValueError(f'Duplicate {setting} entry')
-    validate_lighting_type(values)
+    if not standalone:
+        validate_lighting_type(values)
     sources = values.get('sources')
     if not isinstance(sources, list) or len(sources) > 30:
         raise ValueError('Invalid input list')
     for source in sources:
         if not isinstance(source, dict) or source.get('kind') not in ALLOWED_INPUT_KINDS:
             raise ValueError('Invalid physical input')
+        if type(source.get('expose_gestures', False)) is not bool:
+            raise ValueError('Gesture exposure must be true or false')
+        if source.get('gesture_mode', 'auto') not in ('auto', 'native', 'software'):
+            raise ValueError('Invalid gesture recognition mode')
         if source.get('preferred_double', 'single') not in ('single','native','software'):
             raise ValueError('Invalid preferred double-click mode')
         if source.get('press_edge', 'both') not in ('both', 'on', 'off'):
@@ -1332,7 +1339,7 @@ def _normalized_zone(raw: dict, existing_key: str | None) -> dict:
         'entity': {'kind', 'entity_id', 'press_edge', 'device_id'},
         'event': {'kind', 'entity_id', 'device_id', 'event_type', 'button', 'remote_role'},
     }
-    values['sources'] = sources = [{k: v for k, v in src.items() if k in source_fields[src['kind']] or k == 'preferred_double'} for src in sources]
+    values['sources'] = sources = [{k: v for k, v in src.items() if k in source_fields[src['kind']] or k in ('preferred_double', 'expose_gestures', 'gesture_mode')} for src in sources]
     if len({source_identity(s) for s in sources}) != len(sources):
         raise ValueError('Same physical input selected twice')
     values['recipe_links'] = normalize_links(values.get('recipe_links', []), sources)
@@ -1394,6 +1401,60 @@ def _normalized_zone(raw: dict, existing_key: str | None) -> dict:
     return clean_light(values)
 
 
+def _normalized_control(raw, key):
+    """Reuse the input validator, with no route to a default light or relay action."""
+    if not isinstance(raw, dict) or not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,60}', key):
+        raise ValueError('Invalid standalone control')
+    if not raw.get('sources') or any(raw.get(k) for k in ('lights', 'relay_outputs', 'behaviors')):
+        raise ValueError('Standalone controls require inputs and cannot have lighting outputs')
+    fields = ('name', 'sources', 'rules', 'entity_behavior', 'debounce_ms', 'double_press_window_ms',
+              'double_press_debounce_ms', 'startup_ignore_seconds', 'recipe_links', 'management_enabled')
+    values = _normalized_zone({**{k:raw[k] for k in fields if k in raw}, 'lights': [],
+                               'default_when_enabled': False}, key, standalone=True)
+    control = {k: values[k] for k in fields if k in values}
+    control.update(key=key, standalone=True, lights=[], relay_outputs=[], behaviors=[], default_when_enabled=False)
+    from .rules import validate_action_references
+    validate_action_references(control)
+    return control
+
+
+def _normalized_controls(controls, channels):
+    if not isinstance(controls, list) or len(controls) > 40:
+        raise ValueError('Expected up to 40 standalone controls')
+    keys = {z['key'] for z in channels}
+    used = set()
+    result = []
+    for item in controls:
+        control = _normalized_control(item, item.get('key') if isinstance(item, dict) else None)
+        groups = {gesture_source_key(source) for source in control['sources']}
+        if control['key'] in keys or groups & used:
+            raise ValueError('Duplicate standalone control or physical endpoint')
+        keys.add(control['key'])
+        used.update(groups)
+        result.append(control)
+    return result
+
+
+async def _write_control(hass, entry, msg, *, delete=False):
+    if not msg.get('revision'):
+        raise ValueError('Refresh the controller before editing standalone controls')
+    controls = list(_data(entry).get('standalone_controls', []))
+    key = msg.get('light_key')
+    if key or delete:
+        idx = next((i for i, c in enumerate(controls) if c['key'] == key), None)
+        if idx is None:
+            raise ValueError('Standalone control not found')
+        if delete:
+            controls.pop(idx)
+        else:
+            controls[idx] = {**msg['zone'], 'key': key}
+    else:
+        key = 'c_' + uuid4().hex[:12]
+        controls.append({**msg['zone'], 'key': key})
+    await _apply_options(hass, entry, {'standalone_controls': _normalized_controls(controls, _channels(entry))})
+    return key
+
+
 def _validate_direct_trigger_feedback(hass, entry, channels, shared):
     """Reject direct self-triggering output loops; state IFs are read-only."""
     registry = er.async_get(hass)
@@ -1428,10 +1489,14 @@ async def _apply_options(hass, entry, updates):
     Never overwrite a concurrent change made while the reload was in flight.
     No device commands are issued by this helper.
     """
-    if 'managed_lights' in updates or 'shared_behaviors' in updates:
-        current = _data(entry)
-        _validate_direct_trigger_feedback(hass, entry, updates.get('managed_lights', current.get('managed_lights', [])),
-                                          updates.get('shared_behaviors', current.get('shared_behaviors', [])))
+    if {'managed_lights', 'shared_behaviors', 'standalone_controls', 'lighting_schemes'} & updates.keys():
+        current = {**_data(entry), **updates}
+        channels = current.get('managed_lights', [])
+        controls = _normalized_controls(current.get('standalone_controls', []), channels)
+        shared = current.get('shared_behaviors', [])
+        _validate_direct_trigger_feedback(hass, entry, channels, shared)
+        from .control_validation import validate_control_routes
+        validate_control_routes(current, channels + controls, er.async_get(hass))
     operations = hass.data.setdefault(DOMAIN, {}).setdefault('pending_options_reloads', set())
     if entry.entry_id in operations:
         raise ValueError('Another configuration save is still reloading. Refresh and try again.')
@@ -1522,7 +1587,7 @@ async def _recipe_update_plan(hass, entry, preset_id, exclude, *, preset=None, d
         device_cache = {}
     channels = _channels(entry)
     data = _data(entry)
-    revision = _revision(channels, data.get('shared_behaviors', []), data.get('lighting_schemes', []))
+    revision = _revision(channels, data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', []))
     # A mode change requires replacing the old input set, not bulk-adding
     # another gesture to an incompatible linked profile.
     if linked_presets is None:
@@ -2005,7 +2070,7 @@ async def ws_recipe_updates_apply(hass, connection, msg):
         channels, changes, preview = await _recipe_update_plan(hass,entry,msg['preset_id'],msg.get('exclude_light_key',''),
             allow_firmware_mismatch=msg.get('allow_firmware_mismatch',False), automatic=automatic, tasmota_review=msg.get('tasmota_review',False))
         data = _data(entry)
-        revision = _revision(_channels(entry),data.get('shared_behaviors',[]),data.get('lighting_schemes',[]))
+        revision = _revision(_channels(entry),data.get('shared_behaviors',[]),data.get('lighting_schemes',[]), data.get('standalone_controls', []))
         if msg['revision'] != preview['revision'] or revision != preview['revision'] or msg['plan_hash'] != preview['plan_hash']:
             raise ValueError('Configuration or device capabilities changed. Review the matching lights again.')
         keys = msg['light_keys']
@@ -2027,7 +2092,7 @@ async def _mapping_switch_options(hass, entry, device_id, light_key, group):
     channels = _channels(entry)
     data = _data(entry)
     shared = deepcopy(data.get('shared_behaviors', []))
-    revision = _revision(channels, shared, data.get('lighting_schemes', []))
+    revision = _revision(channels, shared, data.get('lighting_schemes', []), data.get('standalone_controls', []))
     zone = next((z for z in channels if z['key'] == light_key), None)
     if not zone:
         raise ValueError('Light no longer exists')
@@ -2108,7 +2173,7 @@ async def _mapping_switch_options(hass, entry, device_id, light_key, group):
         except (ValueError, KeyError, TypeError):
             continue
     options.sort(key=lambda r: (r['origin']!='learned', r['origin']=='manual', r['before'][0]['transport']!=r['after'][0]['transport'], r['preset_id'], r['plan_hash']))
-    if revision != _revision(_channels(entry), _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', [])):
+    if revision != _revision(_channels(entry), _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', []), _data(entry).get('standalone_controls', [])):
         raise ValueError('Configuration changed. Review again.')
     return {'revision':revision, 'device':info['name'], 'light':zone['name'], 'modes':actual_modes,
             'options':options[:40], 'blocked':list(dict.fromkeys(r['message'] for r in blocked))[:15]}, plans
@@ -2195,7 +2260,7 @@ async def ws_validate_input_bindings(hass, connection, msg):
         entry = _get_entry(hass, msg['entry_id'])
         channels = _channels(entry)
         data = _data(entry)
-        if msg['revision'] and msg['revision'] != _revision(channels, data.get('shared_behaviors', []), data.get('lighting_schemes', [])):
+        if msg['revision'] and msg['revision'] != _revision(channels, data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', [])):
             raise ValueError('Another browser changed this configuration. Reload before saving.')
         key = msg['light_key']
         previous = next((idx for idx, z in enumerate(channels) if z.get('key') == key), None) if key else None
@@ -2220,6 +2285,7 @@ async def ws_validate_input_bindings(hass, connection, msg):
 
 @websocket_api.websocket_command({
     vol.Required('type'): f'{DOMAIN}/save_zone',
+    vol.Optional('standalone', default=False): bool,
     vol.Required('entry_id'): str,
     vol.Optional('light_key', default=''): str,
     vol.Required('zone'): dict,
@@ -2236,8 +2302,12 @@ async def ws_save_zone(hass, connection, msg):
     try:
         entry = _get_entry(hass, msg['entry_id'])
         channels = _channels(entry)
-        if msg['revision'] and msg['revision'] != _revision(channels, _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', [])):
+        if msg['revision'] and msg['revision'] != _revision(channels, _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', []), _data(entry).get('standalone_controls', [])):
             raise ValueError('Another browser changed this configuration. Reload before saving.')
+        if msg.get('standalone'):
+            key = await _write_control(hass, entry, msg)
+            connection.send_result(msg['id'], {'saved': True, 'light_key': key})
+            return
         key = msg['light_key']
         previous = next((idx for idx, z in enumerate(channels) if z.get('key') == key), None) if key else None
         if key and previous is None:
@@ -2324,15 +2394,15 @@ async def ws_save_zone(hass, connection, msg):
                                        'rename_warning': rename_warning})
 
 
-def _backup_zones(backup):
+def _backup_zones(backup, *, restore_standalone=False):
     """Check the backup envelope and stable keys before previewing or importing."""
     if len(json.dumps(backup)) > 250_000:
         raise ValueError('Backup is too large (maximum 250 KB)')
     if backup.get('schema_version') != SCHEMA_VERSION:
         raise ValueError('This configuration needs the v4 conversion tool before importing.')
     zones = backup.get('managed_lights')
-    if not isinstance(zones, list) or not zones or len(zones) > 40:
-        raise ValueError('Select a backup containing 1–40 lighting zones')
+    if not isinstance(zones, list) or len(zones) > 40 or (not zones and not backup.get('standalone_controls') and not restore_standalone):
+        raise ValueError('Select a backup containing lights or standalone controls (up to 40 each)')
     keys = set()
     for zone in zones:
         if not isinstance(zone, dict):
@@ -2433,7 +2503,7 @@ async def ws_import_preview(hass, connection, msg):
                 else:
                     shared_warnings.append([])
         connection.send_result(msg['id'], {'lights': lights, 'existing_keys': list(existing),
-            'shared_warnings': shared_warnings, 'revision': _revision(current, data.get('shared_behaviors', []), data.get('lighting_schemes', []))})
+            'shared_warnings': shared_warnings, 'revision': _revision(current, data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', []))})
     except (ValueError, KeyError, TypeError) as exc:
         connection.send_error(msg['id'], 'invalid_backup', str(exc))
 
@@ -2445,6 +2515,7 @@ async def ws_import_preview(hass, connection, msg):
     vol.Optional('import_profiles', default=False): bool,
     vol.Optional('import_rules', default=False): bool,
     vol.Optional('import_visibility', default=False): bool,
+    vol.Optional('restore_standalone', default=False): bool,
     vol.Optional('revision', default=''): str,
 })
 @websocket_api.require_admin
@@ -2461,10 +2532,10 @@ async def ws_import_backup(hass, connection, msg):
         data = _data(entry)
         current = _channels(entry)
         if msg['revision'] and msg['revision'] != _revision(
-                current, data.get('shared_behaviors', []), data.get('lighting_schemes', [])):
+                current, data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', [])):
             raise ValueError('Configuration changed in another session. Reload and retry.')
         backup = msg['backup']
-        raw_zones = _backup_zones(backup)
+        raw_zones = _backup_zones(backup, restore_standalone=msg.get('restore_standalone', False))
         merged = deepcopy(current)
         positions = {z['key']: i for i, z in enumerate(merged)}
         incoming = set()
@@ -2514,6 +2585,12 @@ async def ws_import_backup(hass, connection, msg):
             raise ValueError('Another controller instance already owns these outputs: '
                              + ', '.join(overlap))
         option_updates = {}
+        if msg.get('restore_standalone'):
+            if not msg.get('revision') or 'standalone_controls' not in backup:
+                raise ValueError('Review the backup before restoring standalone controls')
+            option_updates['standalone_controls'] = _normalized_controls(backup['standalone_controls'], merged)
+        elif not raw_zones:
+            raise ValueError('Select lights or enable standalone control restore')
         rules = data.get('shared_behaviors', [])
         if msg.get('import_rules', False):
             if 'shared_behaviors' not in backup:
@@ -2598,6 +2675,7 @@ async def _remove_zones(hass, entry, channels, keys):
 
 @websocket_api.websocket_command({
     vol.Required('type'): f'{DOMAIN}/delete_zone',
+    vol.Optional('standalone', default=False): bool,
     vol.Required('entry_id'): str, vol.Required('light_key'): str,
     vol.Optional('revision', default=''): str,
 })
@@ -2607,8 +2685,12 @@ async def ws_delete_zone(hass, connection, msg):
     try:
         entry = _get_entry(hass, msg['entry_id'])
         channels = _channels(entry)
-        if msg['revision'] and msg['revision'] != _revision(channels, _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', [])):
+        if msg['revision'] and msg['revision'] != _revision(channels, _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', []), _data(entry).get('standalone_controls', [])):
             raise ValueError('Another browser changed this configuration. Reload before deleting.')
+        if msg.get('standalone'):
+            await _write_control(hass, entry, msg, delete=True)
+            connection.send_result(msg['id'], {'deleted': True})
+            return
         if msg['light_key'] not in {z.get('key') for z in channels}:
             raise ValueError('Zone not found')
         await _remove_zones(hass, entry, channels, {msg['light_key']})
@@ -2637,7 +2719,7 @@ async def ws_manage_lights(hass, connection, msg):
         entry = _get_entry(hass, msg['entry_id'])
         channels = _channels(entry)
         data = _data(entry)
-        if msg['revision'] != _revision(channels, data.get('shared_behaviors', []), data.get('lighting_schemes', [])):
+        if msg['revision'] != _revision(channels, data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', [])):
             raise ValueError('Another browser changed this configuration. Reload before saving.')
         keys = msg['light_keys']
         if not isinstance(keys, list) or not 1 <= len(keys) <= 40 or any(not isinstance(k, str) or not k for k in keys) or len(set(keys)) != len(keys):
@@ -2692,7 +2774,7 @@ async def ws_save_shared(hass, connection, msg):
         channels = _channels(entry)
         previous = _data(entry)
         if (msg['revision'] and msg['revision'] !=
-                _revision(channels, previous.get('shared_behaviors', []), previous.get('lighting_schemes', []))):
+                _revision(channels, previous.get('shared_behaviors', []), previous.get('lighting_schemes', []), previous.get('standalone_controls', []))):
             raise ValueError('Settings changed in another browser. Reload to continue.')
         rules = normalize_shared_rules(msg['rules'], channels)
         require_valid_bindings(review_input_bindings({}, channels, rules,
@@ -2966,7 +3048,7 @@ async def ws_save_visibility(hass, connection, msg):
     try:
         entry = _get_entry(hass, msg['entry_id'])
         data = _data(entry)
-        if msg['revision'] != _revision(_channels(entry), data.get('shared_behaviors', []), data.get('lighting_schemes', [])) or normalize_visibility_policy(msg['previous']) != visibility_policy(entry):
+        if msg['revision'] != _revision(_channels(entry), data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', [])) or normalize_visibility_policy(msg['previous']) != visibility_policy(entry):
             raise ValueError('Configuration changed in another session. Refresh before saving.')
         policy = normalize_visibility_policy(msg['policy'])
         registry = er.async_get(hass)
@@ -3030,7 +3112,7 @@ async def ws_replace_output(hass, connection, msg):
         entry = _get_entry(hass,msg['entry_id'])
         data = _data(entry)
         channels = _channels(entry); rules = data.get('shared_behaviors',[]); profiles = data.get('lighting_schemes',[])
-        revision = _revision(channels,rules,profiles)
+        revision = _revision(channels, rules, profiles, data.get('standalone_controls', []))
         if msg['revision'] != revision: raise ValueError('Configuration changed. Refresh and review again.')
         z = next((z for z in channels if z['key']==msg['light_key']),None)
         old,new = msg['old'],msg['new']

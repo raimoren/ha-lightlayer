@@ -76,8 +76,10 @@ def _rule_references(refs, rule, zone):
     # Only explicit entity fields, never strings such as event payloads.
     trigger, action = rule.get('trigger', {}), rule.get('action', {})
     _reference(refs, trigger.get('entity_id'), 'Rule trigger', zone)
-    _reference(refs, action.get('scene_entity'), 'Scene', zone)
-    _reference(refs, action.get('relay_entity'), 'Relay output', zone)
+    for step in (action, *rule.get('extra_actions', [])):
+        for field, role in (('scene_entity', 'Scene'), ('relay_entity', 'Relay output'),
+                            ('automation_entity', 'Automation'), ('script_entity', 'Script')):
+            _reference(refs, step.get(field), role, zone)
     for condition in rule.get('when', {}).get('conditions', []):
         _reference(refs, condition.get('entity_id'), 'Rule condition', zone)
 
@@ -85,7 +87,7 @@ def _rule_references(refs, rule, zone):
 def configured_references(entry):
     """All explicitly configured entity IDs, including non-output references."""
     refs = {}
-    for z in configured_channels(entry):
+    for z in [*configured_channels(entry), *{**entry.data, **entry.options}.get('standalone_controls', [])]:
         key = z.get('key', 'l1')
         for field, role in (('lights', 'Light output'), ('relay_outputs', 'Relay output')):
             for eid in z.get(field, []):

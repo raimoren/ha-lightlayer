@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0rc3 — wake-ups, control gestures and HA actions
+
+- Offer a dedicated Marketplace ZIP with a separate manual installation bundle. Add direct Marketplace and setup links, plus release selection instructions.
+- Publish optional normalized gesture events for linked and standalone controls. Combine a light action with HA scripts and automations in parallel or in order. Add one-shot schemes, home mode, activation and cancellation.
+- Add behavior priorities and opt-in per-light status and lifecycle entities. Reject direct feedback on input bindings and preserve gesture exposure on remapping.
+- Preserve the last requested dimming step on release or pause. Handle fresh first events without replaying stale presses.
+
+- Fix scheduled Wake up fades being skipped after a manual light command. Timestamp, sunrise and sunset triggers now work during the occupancy hold. Manual control still interrupts a running fade.
+- Show the start, target time and last outcome of each wake-up in the panel. Record missed starts and unavailable sources in Activity history. Use **Test behavior** to preview a draft fade on screen without changing lights or alarms.
+
 ## 1.0.0rc2 — Marketplace validation
 
 - Declare the Home Assistant lighting systems integration category and check it in public package validation.

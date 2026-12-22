@@ -1,4 +1,4 @@
-import ast, sys, types, unittest, asyncio, time, copy
+import ast, sys, types, unittest, asyncio, copy
 from pathlib import Path
 from datetime import datetime
 from types import SimpleNamespace
@@ -7,7 +7,7 @@ pkg=types.ModuleType('lightlayer_test');pkg.__path__=[str(base)];sys.modules[pkg
 from lightlayer_test.rules import normalize_rules
 from lightlayer_test.shared_model import normalize_shared_rules, materialize_channels
 from lightlayer_test.discovery import source_identity
-from lightlayer_test.rule_conditions import normalize_conditions, ConditionSnapshot, condition_matches, condition_entity_ids, snapshot_conditions
+from lightlayer_test.rule_conditions import normalize_conditions, ConditionSnapshot, condition_matches, condition_entity_ids
 from lightlayer_test.insights import condition_failure, choose_rule
 from lightlayer_test.rule_dispatch import RuleDispatch
 
@@ -86,13 +86,8 @@ class Validation(unittest.TestCase):
 
 class Dispatch(unittest.IsolatedAsyncioTestCase):
     async def test_real_fire_rule_shared_hallway_first(self):
-        # Invoke the actual SmartZone _fire_rule using a minimal HA state mock.
-        tree=ast.parse((base/'light.py').read_text())
-        cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='SmartZone')
-        fn=next(n for n in cls.body if isinstance(n,ast.FunctionDef) and n.name=='_fire_rule')
-        env={'time':time,'condition_failure':condition_failure,'home_mode':lambda _: 'home',
-             'snapshot_conditions':snapshot_conditions,'condition_entity_ids':condition_entity_ids,'dt_util':SimpleNamespace(now=lambda:NOW)}
-        exec(compile(ast.Module(body=[fn],type_ignores=[]),'light.py','exec'),env)
+        # Use the complete runtime so this exercises the actual action dispatch.
+        from test_runtime import FakeHA, SmartZone
         actual={HALL:'on','light.bedroom':'on'}
         def get_state(eid):
             return SimpleNamespace(state=actual[eid]) if eid in actual else None
@@ -102,11 +97,10 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
             subscriptions.append(cb)
             return lambda:unsubs.append(True)
         records=[]; turned_off=[]
-        class Zone:
-            management_enabled=True; _entry_id='e'; _behaviors=SimpleNamespace(active=None); _rule_dispatch=dispatch
-            hass=SimpleNamespace(states=SimpleNamespace(get=get_state),config_entries=SimpleNamespace(async_get_entry=lambda _:None))
+        class Zone(SmartZone):
             def __init__(self,id):
-                self.id=id; self._desired_on=True;self._rule_last_fired={}
+                super().__init__(FakeHA(), 'demo', {'key': id, 'name': id, 'lights': [id]}, dispatch=dispatch)
+                self.id=id; self._desired_on=True
             def _current_profile(self):return 'night'
             def _record(self,event,**detail):records.append((self.id,event,detail))
             def _set_desired(self,on,**kw):
@@ -115,7 +109,7 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
         cr=normalize_rules([rule([STATE])],[SOURCE],[])[0]
         removers=[]
         for z in zs:
-            removers.append(await dispatch.subscribe(('mqtt_device',source_identity(SOURCE)),connect,lambda _msg,z=z:env['_fire_rule'](z,cr,reason='physical')))
+            removers.append(await dispatch.subscribe(('mqtt_device',source_identity(SOURCE)),connect,lambda _msg,z=z:z._fire_rule(cr,reason='physical')))
         self.assertEqual(len(subscriptions),1)
         subscriptions[0]('message 1')
         self.assertEqual(turned_off,[HALL,'light.bedroom'])

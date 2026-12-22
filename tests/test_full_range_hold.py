@@ -58,6 +58,33 @@ class FullRangeHoldTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(z._desired_on)
         self.assertEqual(z._brightness_pct,1)
 
+    async def test_release_or_pause_before_step_completion_keeps_requested_brightness(self):
+        from unittest.mock import Mock, patch
+        for operation in ('release', 'pause'):
+            with self.subTest(operation=operation):
+                z = self.zone(True)
+                z._brightness_pct = 12
+                callbacks = []
+                async def complete_step(*args):
+                    # Queue the release after the service returns but before
+                    # asyncio invokes the output task's done callback.
+                    loop = asyncio.get_running_loop()
+                    if operation == 'release':
+                        loop.call_soon(z._receive_source, REMOTE, 'long_release')
+                    else:
+                        loop.call_soon(z.set_management_enabled, False)
+                z._apply_outputs = complete_step
+                with patch('lightlayer_runtime_test.light.async_call_later',
+                           side_effect=lambda h, delay, cb: callbacks.append(cb) or Mock()):
+                    z._receive_source(REMOTE, 'long_press')
+                    callbacks[0](None)
+                    self.assertEqual(z._brightness_pct, 1)
+                    await z._active_task
+                    callbacks[1](None)
+                self.assertIsNone(z._hold_dim)
+                self.assertTrue(z._desired_on)
+                self.assertEqual(z._brightness_pct, 1)
+
     async def test_custom_values_remain_available(self):
         z=self.zone(False)
         r=z._rules[0]

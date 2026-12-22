@@ -372,6 +372,12 @@ const HELP_FIELDS = [
   ],
   [
     [
+      "Manual override (min)"
+    ],
+    "After manual control, pause motion and presence actions and immediate state or event wake-ups for this many minutes. Scheduled wake-ups still start."
+  ],
+  [
+    [
       "Hold duration (minutes)"
     ],
     "How long applicable manual control temporarily overrides automation. This is measured in minutes, not the physical duration of a button press."

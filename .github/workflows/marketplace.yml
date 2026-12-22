@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - run: python tools/check_release.py --public
+      - run: python tools/check_release.py --public --marketplace-zip "$RUNNER_TEMP/lightlayer.zip"
   validate:
     if: github.event.repository.private == false
     runs-on: ubuntu-latest

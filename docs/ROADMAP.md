@@ -19,4 +19,6 @@ Avoid automatic relay factory reset/power cycling, broad HA administration, paid
 
 ## Remaining before stable release
 
+- [ ] **P0 · [Restore Marketplace ZIP downloads for 1.0.0](https://github.com/raimoren/ha-lightlayer/issues/16).** Restore `"zip_release": true` and `"filename": "lightlayer.zip"` in `hacs.json`, remove the temporary RC3 validation exception and follow the [stable release checklist](PUBLISHING.md#stable-100-marketplace-checklist).
+
 Real HA lifecycle and independent hardware tests, dedicated Adaptive Lighting coexistence validation (no coordination API implemented), source security review, remote CI and Marketplace validation, final attribution review (Apache-2.0 selected). Further schedule work: per-home-mode scheme selection and more flexible behavior conditions. Household card setup remains manual. Input calibration reports timing rather than running a staged hardware test wizard.

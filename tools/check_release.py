@@ -14,6 +14,16 @@ ROOT = Path(__file__).resolve().parents[1]
 C = ROOT/'custom_components/lightlayer'
 
 
+def check_marketplace_download(marketplace, version):
+    """Allow the RC3 branch archive while preserving ZIP requirements for releases."""
+    # With no stable tag yet, Marketplace may resolve an update to master.
+    # The published RC3 tag still names its ZIP. Remove this exception in #16.
+    if version == '1.0.0rc3' and not {'zip_release', 'filename'}.intersection(marketplace):
+        return
+    if marketplace.get('zip_release') is not True or marketplace.get('filename') != 'lightlayer.zip':
+        raise ValueError('Restore zip_release=true and filename=lightlayer.zip in hacs.json before release')
+
+
 def check(public=False):
     result = subprocess.run([sys.executable, str(ROOT/'tools/switch_catalog.py'), 'validate'],
                             capture_output=True, text=True)
@@ -31,7 +41,7 @@ def check(public=False):
     assert manifest['version'] == constants['VERSION']
     marketplace = json.loads((ROOT/'hacs.json').read_text())
     assert marketplace['name'] == manifest['name']
-    assert marketplace['zip_release'] is True and marketplace['filename'] == 'lightlayer.zip'
+    check_marketplace_download(marketplace, manifest['version'])
     frontend = C/'frontend'
     panel = frontend/'panel.js'
     assert panel.is_file()

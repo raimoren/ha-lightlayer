@@ -34,6 +34,12 @@ Create short-lived branches only when needed. Use squash merges for feature/fix 
 
 Official HACS requirements: [General](https://www.hacs.xyz/docs/publish/start/), [Integration](https://www.hacs.xyz/docs/publish/integration/), [Action](https://www.hacs.xyz/docs/publish/action/), [Default repository inclusion](https://www.hacs.xyz/docs/publish/include/).
 
+## Stable 1.0.0 Marketplace checklist
+
+- [ ] Before tagging stable, restore `"zip_release": true` and `"filename": "lightlayer.zip"` in `hacs.json`. Remove the RC3 exception in `tools/check_release.py`, update the regression tests and revise both installation guides. Track this in [#16](https://github.com/raimoren/ha-lightlayer/issues/16).
+- [ ] Validate both ZIPs. Confirm that `manifest.json` is at the root of `lightlayer.zip`. Publish both ZIPs and checksums with the approved stable release. The current workflow publishes prereleases only.
+- [ ] Test a fresh install and an upgrade from a commit with prereleases disabled. Verify that **Read release announcement** opens the stable release page, that Marketplace downloads the stable tag's asset and that its GitHub download count increases.
+
 ## Local build
 
 Run `python tools/check_release.py --public --marketplace-zip lightlayer.zip --zip lightlayer_v1.0.0rc3_install.zip` to validate publication metadata and produce both installation archives without publishing. `--public` is a local validation flag; it does not change repository visibility. See [upgrade guide](UPGRADE.md) and [licensing](LICENSING.md).
@@ -41,7 +47,7 @@ Run `python tools/check_release.py --public --marketplace-zip lightlayer.zip --z
 
 ## Download counts
 
-Check the [release assets](https://api.github.com/repos/raimoren/ha-lightlayer/releases/tags/v1.0.0rc3) or run the following command to display GitHub download counts per ZIP. The Marketplace asset always has the name `lightlayer.zip` required by `hacs.json`. Keep the old tags and assets intact. Each release has its own counts.
+Check the [release assets](https://api.github.com/repos/raimoren/ha-lightlayer/releases/tags/v1.0.0rc3) or run the following command to display GitHub download counts per ZIP. The published RC3 tag uses `lightlayer.zip`. Until stable, installations from `master` use the repository archive and do not increment the release asset counter. Keep the old tags and assets intact.
 
 ```sh
 gh release view v1.0.0rc3 --repo raimoren/ha-lightlayer --json assets --jq '.assets[] | select(.name | endswith(".zip")) | [.name, .downloadCount] | @tsv'

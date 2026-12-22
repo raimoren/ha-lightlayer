@@ -1,4 +1,6 @@
 {
   "name": "LightLayer",
-  "homeassistant": "2026.12.0"
+  "homeassistant": "2026.12.0",
+  "zip_release": true,
+  "filename": "lightlayer.zip"
 }

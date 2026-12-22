@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0 — first stable release
+
+- Install or update directly from Home Assistant Marketplace on HA 2026.12.0 and newer. The default channel now offers a stable version and the dedicated `lightlayer.zip` asset.
+- Keep the lighting behavior and configuration format from RC3. Existing LightLayer users can update in place. The earlier private preview domain still needs the [migration steps](docs/UPGRADE.md).
+- Remove the temporary archive fallback for branch installs. Validate the package layout and frontend version before publication.
+
 ## 1.0.0rc3 — wake-ups, control gestures and HA actions
 
 - Offer a dedicated Marketplace ZIP with a separate manual installation bundle. Add direct Marketplace and setup links, plus release selection instructions.

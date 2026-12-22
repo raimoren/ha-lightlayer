@@ -56,7 +56,7 @@ If no recipe resolves (e.g. different firmware, integration, observed operating 
 
 ## Household dashboard (optional Lovelace card)
 
-In HA dashboard resources, add URL `/lightlayer_frontend/household-card.js?v=1.0.0b58`, type **JavaScript module**. The resource is served by LightLayer; refresh the browser after registering. Then add a Manual card with YAML like:
+In HA dashboard resources, add `/lightlayer_frontend/household-card.js?v=1.0.0` as a **JavaScript module**. Refresh the browser after registering the resource. Use the following YAML as a starting point for a Manual card.
 
 ```yaml
 type: custom:lightlayer-household-card
@@ -72,9 +72,9 @@ entities:
 
 Replace the illustrative IDs with the generated HA entities, not the physical bulbs. Supports 1–40 managed light entities, groups, ON/OFF, brightness when supported, more-info, timer cancellation and scheme resume. The card uses regular HA service calls and the permission-checked LightLayer entity actions `lightlayer.resume_scheme` and `lightlayer.cancel_timed_off`; no admin editor API is needed. It has no automatic dashboard installation or visual configuration editor yet. A non-LightLayer entity is not controllable through the card. Test permissions on your installation.
 
-## Before publishing
+## Hardware checks
 
-Run the real HA lifecycle and hardware acceptance checklist in TESTING.md. These new features were tested with mocked HA and browser fixtures, not independently on physical hardware. Review admin endpoints, native YAML reference operations, and services before stable release. Confirm attribution and rights for the Apache-2.0 distribution separately.
+Follow the [Home Assistant and hardware checklist](TESTING.md) before relying on these features. Automated tests use simulated devices and browser fixtures. Verify physical controls, permissions and device responses on your own installation.
 
 ## Lights management
 

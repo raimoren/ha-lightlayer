@@ -1,6 +1,6 @@
 # Security and privacy
 
-This is a release-candidate custom integration with administrator-level configuration access. Only use it on a trusted HA instance, and back up first. The admin editor is not intended for ordinary household users. Use normal HA light entities for dashboard controls.
+LightLayer is a custom integration with administrator-level configuration access. Only use it on a trusted HA instance, and back up first. The admin editor is not intended for ordinary household users. Use normal HA light entities for dashboard controls.
 
 Do not post exploit details, raw HA configuration, detailed diagnostics, or rename backup files in a public issue. Contact the repository maintainer (@raimoren) through a privately agreed channel. Do not post exploit details even in shared private issues. Once private vulnerability reporting is enabled, use the repository Security tab → Report a vulnerability. Until then contact the maintainer privately. Do not disclose household information or exploit details publicly.
 

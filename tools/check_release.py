@@ -14,14 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 C = ROOT/'custom_components/lightlayer'
 
 
-def check_marketplace_download(marketplace, version):
-    """Allow the RC3 branch archive while preserving ZIP requirements for releases."""
-    # With no stable tag yet, Marketplace may resolve an update to master.
-    # The published RC3 tag still names its ZIP. Remove this exception in #16.
-    if version == '1.0.0rc3' and not {'zip_release', 'filename'}.intersection(marketplace):
-        return
+def check_marketplace_download(marketplace):
+    """Require the component-only ZIP for every Marketplace release."""
     if marketplace.get('zip_release') is not True or marketplace.get('filename') != 'lightlayer.zip':
-        raise ValueError('Restore zip_release=true and filename=lightlayer.zip in hacs.json before release')
+        raise ValueError('Set zip_release=true and filename=lightlayer.zip in hacs.json')
 
 
 def check(public=False):
@@ -41,7 +37,7 @@ def check(public=False):
     assert manifest['version'] == constants['VERSION']
     marketplace = json.loads((ROOT/'hacs.json').read_text())
     assert marketplace['name'] == manifest['name']
-    check_marketplace_download(marketplace, manifest['version'])
+    check_marketplace_download(marketplace)
     frontend = C/'frontend'
     panel = frontend/'panel.js'
     assert panel.is_file()
@@ -51,6 +47,8 @@ def check(public=False):
     for dependency in ('i18n.js', 'panel-styles.js', 'switch-catalog-view.js', 'light-wizard.js', 'entity-manager-view.js', 'panel-actions.js', 'panel-help.js'):
         assert (frontend/dependency).is_file()
         assert f"./{dependency}?v={manifest['version']}" in source, f'Unversioned or missing panel dependency: {dependency}'
+    assert f"./i18n.js?v={manifest['version']}" in (frontend/'household-card.js').read_text(), 'Household card imports an outdated locale module'
+    assert f"const VERSION = '{manifest['version']}'" in (frontend/'i18n.js').read_text(), 'Locale catalog version mismatch'
     for name,size in [('icon.png',256),('icon@2x.png',512)]:
         data=(C/'brand'/name).read_bytes()
         assert data[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',data[16:24])==(size,size), name

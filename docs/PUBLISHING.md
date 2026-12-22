@@ -1,7 +1,7 @@
 # LightLayer development and publication
 
 - Repository: `raimoren/ha-lightlayer`; public release branch: `master`.
-- Candidate: `1.0.0rc3`; technical domain: `lightlayer`; license: Apache-2.0.
+- Stable release: `1.0.0`; technical domain: `lightlayer`; license: Apache-2.0.
 - The single-commit release-candidate baseline belongs on master; subsequent changes follow the branch workflow below. Public source visibility and release artifacts are separate decisions. Never create release tags or releases automatically.
 
 ## Branch workflow
@@ -19,7 +19,7 @@ The first candidate is a single initial commit on `master`. Start `develop` at t
 
 Create short-lived branches only when needed. Use squash merges for feature/fix PRs, and keep the release commit synchronized between master and develop. Never rewrite shared history after the initial baseline. Protect master and develop against accidental direct updates, force pushes and deletion where the GitHub plan supports branch protections; require a pull request and successful regression/Hassfest/package checks. Public Marketplace validation is required once public. Keep release publication manual.
 
-## Pre-public checklist
+## Publishing checklist
 
 - [x] Repository name, description, topics, issues, manifest, Marketplace metadata, brand icons and maintainer attribution prepared. English and Czech onboarding and upgrade guides included.
 - [x] Apache-2.0 LICENSE and NOTICE, including bundled converter metadata attribution and upstream license, included with the component.
@@ -29,28 +29,28 @@ Create short-lived branches only when needed. Use squash merges for feature/fix 
 - [ ] Enable GitHub private vulnerability reporting (Settings → Security → Code security, or Security → Advisories). Confirm the maintainer accepts the security contact route.
 - [ ] Owner approves merge, public visibility and release explicitly. Verify master is the reviewed candidate commit or merge result. Do not publish automatically when visibility changes.
 - [ ] Allow the latest master-commit regression, Hassfest and Marketplace checks to finish successfully. Test Marketplace installation as a custom repository after visibility approval.
-- [ ] Owner runs the manual **Build approved public prerelease** workflow on master with the confirmation phrase `PUBLISH`. It checks CI on the exact commit, refuses private repositories and existing releases, and builds lightlayer.zip for Marketplace and the manual install ZIP with separate checksums. It publishes only a prerelease (beta or RC). Publishing the source alone does not authorize a stable release. A stable 1.0.0 release requires separate owner approval and review.
-- [ ] After Marketplace custom install/update acceptance, all required checks with no ignores, and a real GitHub release, submit `raimoren/ha-lightlayer` alphabetically in the integration list of [hacs/default](https://github.com/hacs/default), from a new branch in the owner's fork. Do not claim Marketplace inclusion before acceptance.
+- [ ] After owner approval, run **Publish approved LightLayer release** on `master`. Enter `PUBLISH` followed by a space and the exact manifest version, for example `PUBLISH 1.0.0`. The workflow checks the latest CI runs on the selected commit and confirms that master still points to it. Beta and RC versions are prereleases. A plain three-part version becomes the latest stable release.
+- [ ] Verify the tag, both ZIP files and checksums, then update the [Marketplace submission](https://github.com/hacs/default/pull/16744) with the release and the matching validation runs. Do not claim catalogue inclusion before acceptance.
 
 Official HACS requirements: [General](https://www.hacs.xyz/docs/publish/start/), [Integration](https://www.hacs.xyz/docs/publish/integration/), [Action](https://www.hacs.xyz/docs/publish/action/), [Default repository inclusion](https://www.hacs.xyz/docs/publish/include/).
 
 ## Stable 1.0.0 Marketplace checklist
 
-- [ ] Before tagging stable, restore `"zip_release": true` and `"filename": "lightlayer.zip"` in `hacs.json`. Remove the RC3 exception in `tools/check_release.py`, update the regression tests and revise both installation guides. Track this in [#16](https://github.com/raimoren/ha-lightlayer/issues/16).
-- [ ] Validate both ZIPs. Confirm that `manifest.json` is at the root of `lightlayer.zip`. Publish both ZIPs and checksums with the approved stable release. The current workflow publishes prereleases only.
+- [x] Restore `"zip_release": true` and `"filename": "lightlayer.zip"` in `hacs.json`, remove the RC3 exception, update the regression tests and revise both guides. See [#16](https://github.com/raimoren/ha-lightlayer/issues/16).
+- [ ] Confirm the published Marketplace ZIP contains `manifest.json` at its root and matches the component files in the manual ZIP. Check both SHA-256 files.
 - [ ] Test a fresh install and an upgrade from a commit with prereleases disabled. Verify that **Read release announcement** opens the stable release page, that Marketplace downloads the stable tag's asset and that its GitHub download count increases.
 
 ## Local build
 
-Run `python tools/check_release.py --public --marketplace-zip lightlayer.zip --zip lightlayer_v1.0.0rc3_install.zip` to validate publication metadata and produce both installation archives without publishing. `--public` is a local validation flag; it does not change repository visibility. See [upgrade guide](UPGRADE.md) and [licensing](LICENSING.md).
+Run `python tools/check_release.py --public --marketplace-zip lightlayer.zip --zip lightlayer_v1.0.0_install.zip` to validate publication metadata and produce both installation archives without publishing. `--public` is a local validation flag; it does not change repository visibility. See [upgrade guide](UPGRADE.md) and [licensing](LICENSING.md).
 
 
 ## Download counts
 
-Check the [release assets](https://api.github.com/repos/raimoren/ha-lightlayer/releases/tags/v1.0.0rc3) or run the following command to display GitHub download counts per ZIP. The published RC3 tag uses `lightlayer.zip`. Until stable, installations from `master` use the repository archive and do not increment the release asset counter. Keep the old tags and assets intact.
+Check the [release assets](https://api.github.com/repos/raimoren/ha-lightlayer/releases/tags/v1.0.0) or run the following command to display GitHub download counts per ZIP. Marketplace uses `lightlayer.zip`. Installs from a branch archive do not increment the release asset counter. Keep the old tags and assets intact.
 
 ```sh
-gh release view v1.0.0rc3 --repo raimoren/ha-lightlayer --json assets --jq '.assets[] | select(.name | endswith(".zip")) | [.name, .downloadCount] | @tsv'
+gh release view v1.0.0 --repo raimoren/ha-lightlayer --json assets --jq '.assets[] | select(.name | endswith(".zip")) | [.name, .downloadCount] | @tsv'
 ```
 
 Downloads include updates, repeated downloads and automated requests. GitHub cannot tell whether an installation succeeded.

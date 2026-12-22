@@ -1,4 +1,4 @@
-import { LightLayerLocale } from './i18n.js?v=1.0.0rc2';
+import { LightLayerLocale } from './i18n.js?v=1.0.0rc3';
 /* Household control card. All control uses HA permission-checked entity actions. */
 const DOMAIN='lightlayer';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);

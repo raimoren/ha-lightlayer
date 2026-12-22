@@ -18,6 +18,18 @@ The first eligible gesture rule wins. Put actions that should run together in th
 - **Trigger automation** uses `automation.trigger` and checks the automation's conditions unless you opt into **Skip automation conditions**. Disabled automations are skipped either way. Direct invocation does not provide the original trigger's data.
 - A missing target or service failure is recorded and other actions can continue. Pausing management or unloading LightLayer cancels queued steps. Scripts already started in HA can keep running.
 
+## Start a timer after an HA action
+
+In **1.0.1 RC1**, a local **When** rule can run an automation and then start a timer. For example, have a double press start an evening routine and leave the hallway light on for another 30 seconds.
+
+1. Choose **Trigger automation** and select the routine.
+2. Select **+ Add action → Turn off after delay**, enter 30 seconds and choose **In order**. For a fade, select **Gradual switch-off** instead. The allowed duration is 5 to 3,600 seconds.
+3. Save and try the rule with the light on. The timer starts when the HA service call returns. **In parallel** starts the timer alongside the call.
+
+Only one action in the rule may control the light. The timer skips a light that is already off. A new light command while the HA call is pending can invalidate the timer, including a change made by the automation itself. An error in one action does not automatically stop the others.
+
+The next step can run as soon as the timer starts. To wait for the end, enable [behavior status](#observe-a-light-from-ha), select the light’s effects entity in an HA **Event received** trigger and choose `completed`. Check the event entity’s `effect` attribute for `delayed_off` or `slow_off`. Use the bulb’s state as a separate check if physical confirmation matters.
+
 ## Publish gestures to Home Assistant
 
 On a linked control, enable **Publish gestures to Home Assistant** and save. Find its `event.*` entity in the LightLayer integration. A physical control linked to multiple lights publishes each gesture once. Publication works without a local rule and even if the local rule's conditions fail. Input learning, testing and the startup ignore interval suppress actions.

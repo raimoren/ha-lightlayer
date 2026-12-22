@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1rc1 — live wake-up tests and timed switch-off sequences
+
+- Add a separate, administrator-confirmed 10-second test for saved wake-ups. Check each target before starting and yield to manual commands. Keep the on-screen simulation and the next alarm unchanged.
+- Allow a gradual or delayed switch-off after a Home Assistant action in a local rule. Skip a waiting timer if a newer command takes over. Document how to use the completion event in HA.
+- Add English and Czech controls, installation and rollback guidance, and automated coverage for cancellation, loss of confirmation and ordering.
+
 ## 1.0.0 — first stable release
 
 - Install or update directly from Home Assistant Marketplace on HA 2026.12.0 and newer. The default channel now offers a stable version and the dedicated `lightlayer.zip` asset.

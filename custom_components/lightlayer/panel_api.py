@@ -73,7 +73,7 @@ def register_ws(hass: HomeAssistant) -> None:
     for command in (
         ws_panel_data, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
-        ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup,
+        ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
     ):
         websocket_api.async_register_command(hass, command)
@@ -2834,6 +2834,29 @@ async def ws_home_mode(hass, connection, msg):
     except ValueError as exc:
         connection.send_error(msg['id'], 'invalid_mode', str(exc)); return
     connection.send_result(msg['id'], {'mode': home_mode(entry), 'changed': changed})
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/wake_test',
+    vol.Required('entry_id'): str, vol.Required('light_key'): str,
+    vol.Required('behavior_id'): str, vol.Required('action'): str,
+    vol.Optional('plan_id'): str, vol.Optional('confirm'): bool, vol.Optional('test_id'): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_wake_test(hass, connection, msg):
+    """Test only the saved wake-up and outputs of the selected loaded light."""
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        zones = hass.data.get(DOMAIN, {}).get(entry.entry_id, [])
+        zone = next((z for z in zones if z._settings.get('key', 'l1') == msg['light_key']), None)
+        if zone is None:
+            raise ValueError('Zone is not loaded')
+        result = zone._wake_test.request(_session_key(connection), msg)
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_wake_test', str(exc))
+        return
+    connection.send_result(msg['id'], result)
 
 
 @websocket_api.websocket_command({

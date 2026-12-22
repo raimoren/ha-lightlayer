@@ -18,6 +18,18 @@ Pro stejné gesto se vždy použije první vyhovující pravidlo. Pokud se mají
 - **Spustit automatizaci** používá `automation.trigger`. LightLayer nechává podmínky automatizace zapnuté, dokud nezaškrtneš **Přeskočit podmínky automatizace**. Vypnutou automatizaci přeskočí i tehdy. Přímé spuštění nepředává údaje z původního spouštěče.
 - Chyba nebo nedostupná entita se zaznamená a další akce mohou pokračovat. Při vypnutí správy nebo opětovném načtení se čekající akce zruší. Skript, který už v HA běží, může pokračovat.
 
+## Zhasnutí po akci HA
+
+Od **1.0.1 RC1** můžeš třeba dvojklikem spustit večerní automatizaci a nechat na chodbě ještě 30 sekund svítit.
+
+1. V místním pravidle **Když** vyber **Spustit automatizaci** a zvol večerní automatizaci.
+2. Přes **+ Přidat akci** vyber **Vypnout po prodlevě**, nastav 30 sekund a zvol **Postupně**. Pro stmívání použij **Postupné zhasnutí**. Doba může být 5 až 3 600 sekund.
+3. Ulož pravidlo a vyzkoušej ho na rozsvíceném světle. Odpočet začne, jakmile se vrátí volání služby HA. Při volbě **Současně** se služba a odpočet spustí společně.
+
+Přímo ovládat světlo může v pravidle jen jedna akce. Když už je zhasnuto, časovač se přeskočí. Pokud během čekání světlo ovládneš ty nebo samotná automatizace, starší požadavek na zhasnutí může zaniknout. Při chybě jedné akce mohou další pokračovat.
+
+Další krok může začít hned po spuštění časovače. Pokud má navázat až po zhasnutí, [zpřístupni stav chování](#stav-a-výsledek-efektu-v-ha). V HA vyber pro spouštěč **Event received** entitu událostí efektů daného světla a typ `completed`. V podmínce zkontroluj atribut `effect` s hodnotou `delayed_off` pro prodlevu nebo `slow_off` pro stmívání. Pokud potřebuješ potvrzení přímo od žárovky, ověř také její stav.
+
 ## Dvojklik jako událost v HA
 
 U připojeného ovladače zapni **Zpřístupnit gesta v Home Assistantu** a ulož změny. V HA najdi odpovídající entitu `event.*` integrace LightLayer. Jeden fyzický ovladač připojený k více světlům publikuje gesto jednou. Událost vznikne i bez místního pravidla a také v případě, že nevyhoví jeho podmínky. Během učení, testování vstupu a ochranné prodlevy po startu se povely potlačují.

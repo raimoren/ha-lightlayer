@@ -22,6 +22,14 @@ Technická doména je `lightlayer`. Při migraci z testovací instalace je nutn�
 
 V HACS přidejte vlastní repozitář `raimoren/ha-lightlayer` jako **Integration**. Vyberte schválenou předběžnou verzi, stáhněte ji a restartujte HA. Tuto instalační cestu je ještě nutné ověřit na skutečném HA; integrace zatím není v základním katalogu HACS. Při aktualizaci zachovejte konfigurační položku a nejprve vytvořte zálohu.
 
+## Jak ověřit probouzení
+
+Čas budíku určuje konec rozsvěcení. Pokud máte budík na 7:00 a rozsvěcení trvá 30 minut, uložte nastavení před 6:30. Zmeškaný začátek se po restartu nedohání. Na kartě světla a v editoru najdete čas začátku, cílový čas a výsledek posledního pokusu v časovém pásmu Home Assistantu.
+
+Ruční zhasnutí krátce před začátkem už neblokuje probouzení podle budíku, východu ani západu slunce. Ruční zásah během rozsvěcení ho dál přeruší. Pauza po ručním ovládání zůstává v platnosti pro pohyb, přítomnost a okamžité spuštění podle stavu nebo události.
+
+V editoru probouzení otevřete **Vyzkoušet chování**. Desetisekundový náhled ukáže průběh jasu a případně teploty světla před úpravami pro jednotlivé žárovky. Skutečná světla ani čas budíku se nezmění.
+
 ## První světlo
 
 - Začněte jedním nekritickým světlem. Tlačítko **Přidat světlo** otevře šest kroků průvodce: název a místnost, výstupy, volitelný vypínač, světelné schéma, chování a kontrolu před uložením. Úplný editor lze kdykoli otevřít bez ztráty rozepsaného nastavení.

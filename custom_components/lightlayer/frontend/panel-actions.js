@@ -90,7 +90,132 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       this._wizardStep=null;this._wizardResumeStep=null;this._entryId=entry.value;this._resetLightsSelection();this._visibilityDraft=null;this._visibilityDirty=false;this._visibilityZone='';this._mapFocus='';this._mapArea='';this._simResult=null;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._sharedDirty=false;const first=this._zones[0];this._zoneKey=first?.key||'';this._draft=this._makeDraft(first);this._dirty=false;this._recipeUpdateReview=null;this._recipeUpdateRequest=null;this._render();if(['dashboard','switch-library'].includes(this._mode))this._refreshRecipeAvailability();});
   }
 ,
+  // Wake-up times originate in HA, which may be in a different time zone than the browser.
+  _wakeTime(value){
+    const stamp=Date.parse(value||'');
+    if(!Number.isFinite(stamp))return '';
+    const language=this._locale.language,timeZone=this._hass?.config?.time_zone;
+    const key=language+'|'+timeZone;
+    if(this._wakeClock?.key!==key){
+      const format={dateStyle:'short',timeStyle:'short'};
+      let clock;
+      try{clock=new Intl.DateTimeFormat(language,{...format,timeZone});}
+      catch{clock=new Intl.DateTimeFormat(language,format);}
+      this._wakeClock={key,clock};
+    }
+    return this._wakeClock.clock.format(stamp);
+  },
+  _wakeStatus(b,rule){
+    const labels={
+      scheduled:this._t("Scheduled"), running:this._t("Running now"), waiting:this._t("Waiting for trigger"),
+      disabled:this._t("Disabled"), unavailable:this._t("Unavailable"), missed:this._t("Missed"),
+      skipped:this._t("Skipped"), completed:this._t("Completed"), cancelled:this._t("Cancelled"), failed:this._t("Failed"),
+      invalid_alarm:this._t("Invalid alarm time"), source_unavailable:this._t("Trigger source unavailable"),
+      start_missed:this._t("Fade start already passed"), alarm_elapsed:this._t("Alarm time already passed"),
+      alarm_changed:this._t("Alarm changed"), alarm_cancelled:this._t("Alarm cancelled"),
+      another_behavior_active:this._t("Another behavior is active"), startup_state_unknown:this._t("Initial light state unknown"),
+      manual_override:this._t("Manual override"), lights_already_on_or_unavailable:this._t("Light already on or unavailable"),
+      no_dimmable_light:this._t("No dimmable light available"), power_not_ready:this._t("Supply relay not ready"),
+      output_unavailable:this._t("Output unavailable"), output_failed:this._t("Output command failed"),
+      physical:this._t("Physical switch"), virtual_light:this._t("HA control"), external_service:this._t("External control"),
+      superseded:this._t("Replaced by another behavior"), unload:this._t("Integration stopped"), interrupted:this._t("Interrupted")
+    };
+    const title=key=>Object.hasOwn(labels,key)?labels[key]:'';
+    const source=rule?.trigger==='sunrise'?this._t("Sunrise"):rule?.trigger==='sunset'?this._t("Sunset"):
+      rule?.entity_id?this._entityName(rule.entity_id):'';
+    const start=this._wakeTime(b.start),alarm=this._wakeTime(b.alarm);
+    const lines=[[title(b.status),title(b.reason),source].filter(Boolean).join(' · ')];
+    if(start||alarm)lines.push([start&&this._t("Fade start {0}",{0:start}),alarm&&this._t("Target {0}",{0:alarm})].filter(Boolean).join(' · '));
+    if(b.last_outcome){
+      const same=b.last_outcome===b.status||b.status==='missed'&&b.last_outcome==='skipped';
+      const when=this._wakeTime(b.last_at);
+      if(same&&b.last_reason===b.reason){
+        if(when)lines[0]+=' · '+when;
+      }else{
+        const result=[title(b.last_outcome),title(b.last_reason),when].filter(Boolean);
+        if(result.length)lines.push(this._t("Last result: {0}",{0:result.join(' · ')}));
+      }
+    }
+    return lines.join('\n');
+  },
+  _wakeOverview(z,attrs){
+    if(attrs.channel!==z.key||!Array.isArray(attrs.behaviors))return '';
+    return attrs.behaviors.filter(b=>b.type==='wake_up'&&b.status).map(b=>{
+      const rule=(z.behaviors||[]).find(r=>r.id===b.id&&r.type==='wake_up');
+      return `<div class="live-detail wake-status"><b>${esc(b.name)}</b> · ${esc(this._wakeStatus(b,rule))}</div>`;
+    }).join('');
+  },
+  _previewWake(button){
+    const rule=this._draft?.behaviors?.[Number(button.dataset.index)];
+    if(rule?.type!=='wake_up'||this._busy||this.shadowRoot.querySelector('.wake-preview'))return;
+    const inputs=button.closest('.behavior-card').querySelectorAll('input[type=number][data-behavior-path]');
+    for(const input of inputs){
+      if(!input.value||!input.checkValidity()){
+        input.required=true;
+        input.reportValidity();
+        return;
+      }
+    }
+    // Read a draft snapshot only. This preview never calls HA or touches the runtime timer.
+    const duration=rule.duration_minutes*60;
+    const targets=(this._draft.lights||[]).map(id=>this._entityName(id)).join(', ');
+    const dialog=document.createElement('dialog');
+    dialog.className='import-dialog wake-preview';
+    dialog.setAttribute('aria-labelledby','wake-preview-title');
+    dialog.innerHTML=`
+      <div class="import-header"><h2 id="wake-preview-title">${this._html("Wake-up simulation")}</h2>
+        <p class="hint">${esc(rule.name)} · ${esc(targets||this._t("No outputs"))}</p></div>
+      <div class="import-body">
+        <p class="hint">${this._html("The draft fade plays in 10 seconds. Values are shown before per-light adjustments. Lights and alarms stay unchanged.")}</p>
+        <div class="inline"><b class="grow">${this._html("Brightness")}</b><strong data-wake-values></strong></div>
+        <progress max="100" aria-label="${this._html("Brightness")}"></progress>
+        <div class="inline"><label for="wake-preview-time" class="grow">${this._html("Simulated time")}</label><span data-wake-time></span></div>
+        <input id="wake-preview-time" type="range" min="0" max="${esc(duration)}" value="0">
+      </div>
+      <div class="import-footer"><button class="btn" type="button" data-wake-play></button>
+        <button class="btn primary" type="button" data-wake-close>${this._html("Close")}</button></div>`;
+    const slider=dialog.querySelector('input'),play=dialog.querySelector('[data-wake-play]');
+    const clock=sec=>Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0');
+    // Match sunrise_progress and sunrise_values, including Python's ties-to-even rounding.
+    const round=n=>n%1===.5?2*Math.round(n/2):Math.round(n);
+    const paint=seconds=>{
+      const elapsed=seconds>=duration?duration:Math.floor(seconds/rule.step_seconds)*rule.step_seconds;
+      const progress=(elapsed/duration)**(rule.curve==='ease_in'?1.5:1);
+      const mix=(a,b)=>round(a+(b-a)*progress);
+      const brightness=mix(rule.start_brightness,rule.end_brightness);
+      dialog.querySelector('progress').value=brightness;
+      dialog.querySelector('[data-wake-values]').textContent=brightness+'%'+(rule.change_color_temp?' · '+mix(rule.start_kelvin,rule.end_kelvin)+' K':'');
+      dialog.querySelector('[data-wake-time]').textContent=clock(seconds)+' / '+clock(duration);
+      slider.value=seconds;
+      slider.setAttribute('aria-valuetext',clock(seconds));
+    };
+    let timer;
+    const pause=()=>{
+      clearInterval(timer); timer=null;
+      play.textContent=Number(slider.value)>=duration?this._t("Replay"):this._t("Resume");
+    };
+    const start=()=>{
+      const offset=Number(slider.value)>=duration?0:Number(slider.value);
+      const began=performance.now();
+      paint(offset);
+      play.textContent=this._t("Pause");
+      timer=setInterval(()=>{
+        if(!dialog.isConnected||!dialog.open){pause();return;}
+        const seconds=Math.min(duration,offset+(performance.now()-began)*duration/10000);
+        paint(seconds);
+        if(seconds>=duration)pause();
+      },100);
+    };
+    play.onclick=()=>timer?pause():start();
+    slider.oninput=()=>{pause();paint(Number(slider.value));};
+    dialog.querySelector('[data-wake-close]').onclick=()=>dialog.close();
+    dialog.onclose=()=>{pause();dialog.remove();};
+    this.shadowRoot.append(dialog);
+    dialog.showModal();
+    start();
+  },
   async _act(action,button){
+    if(action==='test-wake')return this._previewWake(button);
     if(action==='link-setup-choice'){
       if(this._mode!=='zone'||this._busy||this._learning||this._inputLearningPending)return;
       const choice=this._setupSelection();

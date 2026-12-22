@@ -292,6 +292,11 @@ pre{font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere
 .connection>.node.trigger>small{margin-top:5px;line-height:1.4;overflow-wrap:anywhere}
 .connection>.node.trigger>small+small{margin-top:7px}
 .field input[readonly]{cursor:default}
+.wake-status,.behavior-summary-text .behavior-runtime{white-space:pre-line;overflow-wrap:anywhere;line-height:1.55}
+.wake-status{border-top:1px solid var(--lightlayer-line);padding-top:6px}
+.wake-preview{font-variant-numeric:tabular-nums}
+.wake-preview progress,.wake-preview input{width:100%;margin:8px 0 16px;accent-color:var(--lightlayer-accent)}
+.wake-preview input{min-height:32px;margin-bottom:0}
 .rename-dialog .import-header h2,.rename-dialog .import-header p{overflow-wrap:anywhere}
 .rename-dialog .import-body>.field,.rename-dialog .import-body>.grid{margin:0 0 16px}
 .rename-dialog .import-body .row{padding-inline:0}

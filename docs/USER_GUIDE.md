@@ -106,6 +106,16 @@ The Physical inputs picker labels tested models. Select a device to see the loca
 
 Use Motion & Presence with an exposed HA binary sensor. Configure optional lux threshold, vacancy delay and manual hold. Use profile brightness rather than an explicit override when you want the central scheme to apply. Wake up accepts a supported timestamp/time, sun, state or event trigger. While applies an effect subject to configured conditions; some effects cannot run on relay-only lights. Avoid multiple behaviors that fight over the same output.
 
+### Check a wake-up
+
+For an alarm, sunrise or sunset, the target time is the end of the fade. A 07:00 alarm with a 30-minute fade starts at 06:30. Save before 06:30. If the planned start has passed, LightLayer records the missed start and leaves the light alone. This also applies after a restart.
+
+Turning a light off shortly before the start no longer blocks a scheduled wake-up. The manual hold still applies to motion, presence and immediate state or event triggers. Manual control during a fade stops it. The option to start only when lights are off still applies.
+
+Check the light card or open its saved Wake up behavior for the source, start, target and latest result. The panel uses Home Assistant's time zone. The last result stays visible when the next alarm is scheduled and resets when the behavior engine reloads. See Activity history for earlier events.
+
+Use **Test behavior** in the editor to play a 10-second simulation of the current draft. Pause, scrub or close it at any time. It previews the brightness and optional color temperature before individual bulb adjustments. It does not send commands, check physical availability or change the scheduled alarm.
+
 ## Import a configuration backup
 
 Open **Settings → Configuration backups → Choose JSON file** for the target controller. A review dialog lists each backed-up light by name and labels it **New**, **Update** (matching stable ID with different saved settings), or **No change** (matching normalized saved light configuration). Formatting and omitted defaults do not count as changes. Identical lights are kept intact; they may still be selected for separately opted-in shared sections. Uncheck any lights you want to leave untouched. Use the small warning icon to read which Home Assistant entities are missing or unavailable, or which MQTT devices are missing. These reference warnings do not prevent import. Ordinary configuration validation still rejects malformed backups, overlapping outputs, invalid area assignments, and concurrent edits.

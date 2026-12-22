@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix scheduled Wake up fades being skipped after a manual light command. Timestamp, sunrise and sunset triggers now work during the occupancy hold. Manual control still interrupts a running fade.
+- Show the start, target time and last outcome of each wake-up in the panel. Record missed starts and unavailable sources in Activity history. Use **Test behavior** to preview a draft fade on screen without changing lights or alarms.
+
 ## 1.0.0rc2 — Marketplace validation
 
 - Declare the Home Assistant lighting systems integration category and check it in public package validation.

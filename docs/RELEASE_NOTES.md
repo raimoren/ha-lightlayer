@@ -1,18 +1,18 @@
-# LightLayer 1.0.0rc3
+# LightLayer 1.0.0
 
-For Home Assistant 2026.12.0 and newer. This is a release candidate for testing.
+This is the first stable release of LightLayer for **Home Assistant 2026.12.0 or newer**. It brings smart bulbs, detached relays, switches and sensors into one panel. You can use the resulting light entities in Home Assistant dashboards and automations.
 
-## Try these changes
-
-- **Wake-up after a manual switch-off.** A scheduled wake-up can now start during the occupancy hold. The alarm time is the end of the fade. Save the alarm before the fade starts. See the next start, the latest result and a ten-second on-screen preview. Manual control can still stop the effect.
-- **One double press, several actions.** Control a light and call an HA automation or script together or in sequence. Optionally publish one `double_press` event from native or software recognition. You can also add a standalone button without creating a light.
-- **Automation helpers.** Start or stop a behavior, cancel a timed switch-off, change home mode or apply a lighting scheme once.
-- **Priorities and status.** Choose which behavior wins and optionally expose per-light status and separate completion, cancellation, skip and failure events. New event and status entities are opt-in.
-
-Read the [controls guide](https://github.com/raimoren/ha-lightlayer/blob/v1.0.0rc3/docs/CONTROLS.md) or [český návod](https://github.com/raimoren/ha-lightlayer/blob/v1.0.0rc3/docs/README.cs.md).
+- Assign single, double and long presses. One double press can control a light and also run an automation or publish a gesture event.
+- Set brightness and color temperature for different times of day. Use motion, presence and other conditions to decide when lights turn on.
+- Preview a wake-up fade, see when it will start and check its most recent result. Manual control can interrupt a running fade.
+- Check which switches, sensors and outputs are connected on the map.
 
 ## Install or update
 
-Back up HA and export LightLayer settings first. [Open Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration), enable prereleases and choose v1.0.0rc3. Marketplace downloads `lightlayer.zip`. For manual installation, extract `lightlayer_v1.0.0rc3_install.zip` and copy the included `custom_components/lightlayer/` folder. Restart HA and refresh your browser. Keep the existing LightLayer entry when updating.
+1. Back up Home Assistant. If you already use LightLayer, export your settings and keep your integration entry. The lighting behavior and configuration format are unchanged from RC3.
+2. [Open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). Add it as a custom integration repository if prompted. Leave **Pre-release** off and choose **Install** or **Update**. If you still see a commit ID, use **Refresh information** in the repository menu.
+3. Restart Home Assistant and refresh your browser. For a new installation, [add the LightLayer integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer).
 
-Test one non-critical light first. Share [feedback](https://github.com/raimoren/ha-lightlayer/issues/new/choose) with your HA version, device model and the gesture or behavior you tried. Leave out household identifiers and credentials.
+Marketplace uses `lightlayer.zip`. For manual installation, extract `lightlayer_v1.0.0_install.zip` and copy the included `custom_components/lightlayer/` folder. Each ZIP has its own SHA-256 checksum. If your installation still uses the private preview domain `smart_light_controller`, follow the [migration guide](https://github.com/raimoren/ha-lightlayer/blob/v1.0.0/docs/UPGRADE.md) first.
+
+[Controls guide](https://github.com/raimoren/ha-lightlayer/blob/v1.0.0/docs/CONTROLS.md) · [Český návod](https://github.com/raimoren/ha-lightlayer/blob/v1.0.0/docs/README.cs.md) · [Report a problem](https://github.com/raimoren/ha-lightlayer/issues/new/choose)

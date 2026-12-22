@@ -1,6 +1,6 @@
-# Roadmap — after the first beta
+# Roadmap — after 1.0.0
 
-RC1 is feature-frozen: prioritize regression fixes, safe configuration migration and live acceptance. Defer feature expansion until stable 1.0.0. See [RC1 acceptance](RC1_ACCEPTANCE.md).
+Prioritize regression fixes, safe configuration migration and live acceptance. See the [original acceptance checklist](RC1_ACCEPTANCE.md).
 
 Most features below are implemented, with scope documented in [FEATURES.md](FEATURES.md); all live-HA and physical acceptance criteria remain unverified. No competitor code is incorporated. LightLayer should remain a managed-light abstraction rather than a collection of unrelated HA tools.
 
@@ -17,8 +17,9 @@ Most features below are implemented, with scope documented in [FEATURES.md](FEAT
 
 Avoid automatic relay factory reset/power cycling, broad HA administration, paid feature gating, and adding multiple incompatible control engines. Investigate coexistence with Adaptive Lighting; two active controllers must not silently overwrite each other. First milestone: independent testers and reliable switching, not feature parity.
 
-## Remaining before stable release
+## Stable 1.0.0 follow-up
 
-- [ ] **P0 · [Restore Marketplace ZIP downloads for 1.0.0](https://github.com/raimoren/ha-lightlayer/issues/16).** Restore `"zip_release": true` and `"filename": "lightlayer.zip"` in `hacs.json`, remove the temporary RC3 validation exception and follow the [stable release checklist](PUBLISHING.md#stable-100-marketplace-checklist).
+- [x] Restore dedicated Marketplace ZIP downloads and remove the temporary RC3 validation exception.
+- [ ] Verify a fresh Marketplace install and an upgrade from a commit on live HA. See [#16](https://github.com/raimoren/ha-lightlayer/issues/16) and the [stable release checklist](PUBLISHING.md#stable-100-marketplace-checklist).
 
 Real HA lifecycle and independent hardware tests, dedicated Adaptive Lighting coexistence validation (no coordination API implemented), source security review, remote CI and Marketplace validation, final attribution review (Apache-2.0 selected). Further schedule work: per-home-mode scheme selection and more flexible behavior conditions. Household card setup remains manual. Input calibration reports timing rather than running a staged hardware test wizard.

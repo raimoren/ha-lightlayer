@@ -17,7 +17,7 @@ def virtual(key,state,observed,modes,**attrs):
 states={'light.virtual_bed':virtual('bed','on','on',['brightness'],brightness=128),'light.virtual_relay':virtual('relay','off','off',['onoff']),'light.virtual_missing':virtual('missing','unavailable','unknown',['brightness']),'light.virtual_stale':virtual('another_key','on','on',['brightness'],brightness=100),'light.virtual_binary':virtual('binary','off','off',['brightness']),'light.virtual_supply':virtual('supply','off','off',['brightness']),
  'light.bulb':{'state':'on','attributes':{'brightness':128,'supported_color_modes':['brightness']}},'light.onoff':{'state':'off','attributes':{'supported_color_modes':['onoff']}},'light.unpowered':{'state':'unavailable','attributes':{}},'switch.supply':{'state':'off','attributes':{}},'switch.relay':{'state':'off','attributes':{}},'binary_sensor.presence':{'state':'off','attributes':{}},'scene.evening':{'state':'scening','attributes':{}}}
 meta={eid:{'platform':'lightlayer' if eid.startswith('light.virtual_') else 'mqtt','name':eid} for eid in states}
-data={'entries':[entry],'areas':[],'devices':[],'entity_meta':meta,'defaults':PUBLIC_DEFAULTS,'version':'1.0.0b53'}
+data={'entries':[entry],'areas':[],'devices':[],'entity_meta':meta,'defaults':PUBLIC_DEFAULTS,'version':json.loads((component/'manifest.json').read_text())['version']}
 cs=json.loads((component/'frontend/locales/cs.json').read_text())
 
 def launch(pw):
@@ -129,10 +129,17 @@ with sync_playwright() as pw:
     page.close()
     # Documentation images use the same clean sample fixture, rendered in the
     # actual UI language with localized example room names (not translated IDs).
-    names={'en':['Bedroom','Kitchen','Hallway','Invalid mapping','Entryway','Power supply'],
-           'cs':['Ložnice','Kuchyně','Chodba','Neplatná mapa','Předsíň','Napájení']}
+    names={'en':['Bedroom','Kitchen','Hallway','Living room','Entryway','Office'],
+           'cs':['Ložnice','Kuchyně','Chodba','Obývací pokoj','Předsíň','Pracovna']}
+    # Keep the error cases in the tests above, but show working lights in the guide.
+    demo_states = dict(states)
+    for key, bulb, brightness in [('missing', 'light.missing_bulb', 64), ('stale', 'light.other', 200)]:
+        demo_states['light.virtual_'+key] = virtual(key, 'on', 'on', ['brightness'], brightness=brightness)
+        demo_states[bulb] = {'state':'on','attributes':{'brightness':brightness,'supported_color_modes':['brightness']}}
     for locale,heading,first in [('en','Lighting overview','Bedroom'),('cs','Přehled osvětlení','Ložnice')]:
         sample=json.loads(json.dumps(data))
+        for bulb in ('light.missing_bulb', 'light.other'):
+            sample['entity_meta'][bulb] = {'platform':'mqtt','name':bulb}
         for zone,name in zip(sample['entries'][0]['managed_lights'],names[locale]):
             zone['name']=name
         shot=browser.new_page(viewport={'width':1400,'height':1100})
@@ -140,7 +147,7 @@ with sync_playwright() as pw:
         shot.set_content('<html><body style="margin:0"><lightlayer-panel style="height:100vh"></lightlayer-panel></body></html>')
         shot.evaluate('cs=>{window.fetch=async()=>({ok:true,json:async()=>cs})}',cs)
         shot.add_script_tag(content=frontend_script())
-        shot.evaluate("""([sample,states,locale])=>{const el=document.querySelector('lightlayer-panel');el.hass={locale:{language:locale},states,callWS:async()=>sample,callService:async()=>{}}}""",[sample,states,locale])
+        shot.evaluate("""([sample,states,locale])=>{const el=document.querySelector('lightlayer-panel');el.hass={locale:{language:locale},states,callWS:async()=>sample,callService:async()=>{}}}""",[sample,demo_states,locale])
         shot.get_by_role('heading',name=heading,exact=True).wait_for()
         open_lights(shot, cards=True)
         shot.locator('.zone-card').first.wait_for()

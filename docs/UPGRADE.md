@@ -1,5 +1,15 @@
 # Installation migration and upgrades
 
+## Upgrade to LightLayer 1.0.0
+
+If you already use `custom_components/lightlayer/`, including a public RC or an installation from `master`, **keep your existing LightLayer entry**. Your controller and managed lights stay in place.
+
+1. Make a full Home Assistant backup and export your LightLayer settings.
+2. In [Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration), turn off **Pre-release**. If the latest version still shows a commit ID, choose **Refresh information** in the repository menu. Select **Update** once the stable version appears. For manual installations, follow the [manual installation steps](../README.md#manual-installation) and replace only `custom_components/lightlayer/`.
+3. Restart Home Assistant. If you use the household card, change its resource URL to `/lightlayer_frontend/household-card.js?v=1.0.0`. Refresh the browser and [test your lights](TESTING.md).
+
+**Aktualizace na 1.0.0.** Pokud už používáte `custom_components/lightlayer/`, ponechte stávající položku integrace i při přechodu z RC nebo větve `master`. Zálohujte HA, exportujte nastavení LightLayer a postupujte podle [českého návodu](README.cs.md). Pokud používáte kartu domácnosti, změňte adresu jejího zdroje na `/lightlayer_frontend/household-card.js?v=1.0.0` a obnovte stránku.
+
 ## Existing private-preview installations: one-time migration to LightLayer
 
 LightLayer uses the Home Assistant domain `lightlayer`. If your HA installation still uses the preview domain `smart_light_controller`, **do not simply replace its folder**. HA treats different domains as separate integrations. Never run both controllers over the same physical lights. LightLayer refuses to set up while a preview config entry remains.
@@ -34,7 +44,7 @@ The supported path is export → remove → install → import. It preserves sch
 | Admin panel path | `/smart-light-controller` | `/lightlayer` |
 | Frontend resource root | `/slc_frontend/` | `/lightlayer_frontend/` |
 | Lovelace card type | `custom:slc-household-card` | `custom:lightlayer-household-card` |
-| Lovelace JS module | `/slc_frontend/household-card.js` | `/lightlayer_frontend/household-card.js?v=1.0.0b58` |
+| Lovelace JS module | `/slc_frontend/household-card.js` | `/lightlayer_frontend/household-card.js?v=1.0.0` |
 | Services | `smart_light_controller.resume_scheme`, `smart_light_controller.cancel_timed_off` | `lightlayer.resume_scheme`, `lightlayer.cancel_timed_off` |
 | Mode event | `smart_light_controller_mode_changed` | `lightlayer_mode_changed` |
 | Admin WebSocket prefix | `smart_light_controller/` | `lightlayer/` |
@@ -45,14 +55,6 @@ Native HA `light.turn_on` and `light.turn_off` calls do not change; their entity
 
 If migration or light behavior is not correct, keep affected automations paused. Restore the **complete pre-migration Home Assistant backup** including the old integration files; remove the new integration/folder if it remains after the restore. Restart and verify the original controller and physical controls before restoring normal automation. A JSON export alone does not restore HA registries or dashboards. Do not downgrade by copying preview files over LightLayer or by running both integrations.
 
-## Reset of private candidate numbering
-
-The first official candidate is named 1.0.0rc1 and includes the latest private preview code. If upgrading from a private rc2–rc6 build, use the manual installer because the new version number sorts lower than those previews. Back up HA and LightLayer first, retain the configuration entry, restart HA and hard-refresh your browser. The new rc1 also replaces the earlier private build with the same version string. Verify the installer source and checksum before installing.
-
-## Future LightLayer updates
-
-For releases using the same `lightlayer` domain, make a full HA backup and export LightLayer settings, replace only `custom_components/lightlayer/`, restart and refresh the browser. Keep the existing config entry unless the release notes explicitly require migration. Update the dashboard resource version as needed. Check [TESTING.md](TESTING.md).
-
-## Bezpečná migrace (česky)
+## Migrace ze staré integrace `smart_light_controller` (česky)
 
 Nejdříve vytvořte úplnou zálohu HA a stáhněte JSON konfiguraci verze 4. Poznamenejte si ID vytvořených entit, režim domácnosti a automatizace. Vypněte související automatizace po dobu údržby. Odeberte původní položku integrace ještě před smazáním jejích souborů. Nainstalujte `custom_components/lightlayer/`, restartujte HA a přidejte LightLayer. V prázdné instanci importujte JSON včetně světelných schémat, sdílených chování a viditelnosti zařízení. Nastavte původní režim domácnosti, zkontrolujte ID entit a opravte odkazy v automatizacích, kartách a skriptech podle tabulky výše. Ověřte funkci světel a pohybových čidel, poté postupně znovu zapněte automatizace. V případě potíží obnovte úplnou zálohu HA. Obě integrace nikdy nespouštějte nad stejnými světly současně.

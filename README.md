@@ -6,10 +6,10 @@
 
 Combine smart bulbs, relays, switches and sensors into a consistent lighting control layer, configured from a single sidebar panel. Use generated `light.*` entities in your dashboards and automations instead of maintaining separate device-control automations for each physical light.
 
-> **Release candidate — 1.0.0rc3.** [Read the RC3 release notes](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0rc3). Experimental custom integration, not an official Home Assistant component. Back up HA and begin with one non-critical light. Minimum declared compatibility target: HA 2026.12.0. Earlier versions and different hardware combinations have not been independently validated.
+> **[LightLayer 1.0.0](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0) is the first stable release.** This community integration requires Home Assistant 2026.12.0 or later. Back up HA and start with one non-critical light. Hardware combinations vary, so test your own setup before adding more lights.
 
 
-LightLayer includes Motion & Presence controls and administrator-only configuration APIs. See the [security review](docs/SECURITY_REVIEW.md) and [security policy](SECURITY.md) for verified scope and remaining release gates.
+LightLayer includes Motion & Presence controls and administrator-only configuration APIs. See the [security review](docs/SECURITY_REVIEW.md) and [security policy](SECURITY.md) for the scope of testing and known limitations.
 
 ![First light setup — simulated Home Assistant data](docs/screenshots/first-run.webp)
 
@@ -46,22 +46,22 @@ LightLayer does not require a separate cloud account. It does not flash relay fi
 
 1. Back up Home Assistant. Before updating, export your LightLayer configuration too.
 2. Open LightLayer with the button above. If prompted, add `raimoren/ha-lightlayer` as a custom **Integration** repository.
-3. Select **Install** or **Update**, restart Home Assistant and refresh your browser. Until the first stable release, the default install uses the RC3 code from `master` and may show a short commit ID. If an earlier update failed with a 404 for `master/lightlayer.zip`, open the repository menu and choose **Refresh information** before retrying.
+3. Leave **Pre-release** off for stable releases. Select **Install** or **Update**, restart Home Assistant and refresh your browser.
 4. For a new installation, add LightLayer under **Settings → Devices & services → Add integration** or use this button after the restart. For updates, keep your current integration entry.
 
 [![Set up LightLayer in Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer)
 
 Open LightLayer in the sidebar as an administrator. A new controller starts empty. See [gestures, actions and priorities](docs/CONTROLS.md).
 
-If **Read release announcement** opens a 404 for a short commit ID, use the [RC3 release notes](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0rc3). The update dialog can mistake the commit ID for a release tag.
+**Upgrading from an RC or a branch install?** If the latest version still shows a short commit ID or you see a 404, choose **Refresh information** in the Marketplace repository menu. Check that the offered version is `v1.0.0` or a newer stable release before updating. See the [upgrade guide](docs/UPGRADE.md).
 
-**Choosing a version.** Use the repository menu in Marketplace to select a published release. RC3 is a prerelease. Once a stable version is available, leave **Pre-release** off to stay on stable releases. The `develop` branch is for ongoing work. Back up before changing versions and retain the previous configuration for rollback.
+**Choosing a version.** The repository menu lets you select a published release. Enable **Pre-release** only if you want to test upcoming versions. The `develop` branch is for ongoing work.
 
 ### Manual installation
 
-Download [lightlayer_v1.0.0rc3_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0rc3/lightlayer_v1.0.0rc3_install.zip) from [GitHub Releases](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0rc3). Extract it and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow step 4 above. Each package has a matching SHA-256 checksum.
+Download [lightlayer_v1.0.0_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow step 4 above.
 
-The tagged RC3 release uses the separate `lightlayer.zip` asset. GitHub counts asset downloads, including updates and retries. Installations from the `master` archive are excluded. The integration sends no installation telemetry. See the [build instructions](docs/PUBLISHING.md#local-build).
+Marketplace downloads the separate `lightlayer.zip` package automatically. GitHub counts downloads of each release asset, including updates and retries. The integration sends no installation telemetry. See the [build instructions](docs/PUBLISHING.md#local-build).
 
 **Existing private-preview installations:** follow the [migration guide](docs/UPGRADE.md) before installation. Do not run two controllers over the same physical outputs. Future updates using the LightLayer domain retain the existing configuration entry.
 

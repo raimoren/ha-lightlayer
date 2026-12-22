@@ -1,10 +1,10 @@
-import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.0.0rc3';
-import { panelActions } from './panel-actions.js?v=1.0.0rc3';
-import { LightLayerLocale } from './i18n.js?v=1.0.0rc3';
-import { STYLES } from './panel-styles.js?v=1.0.0rc3';
-import { catalogView } from './switch-catalog-view.js?v=1.0.0rc3';
-import { wizardView, wizardIssue } from './light-wizard.js?v=1.0.0rc3';
-import { entityManagerView } from './entity-manager-view.js?v=1.0.0rc3';
+import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.0.0';
+import { panelActions } from './panel-actions.js?v=1.0.0';
+import { LightLayerLocale } from './i18n.js?v=1.0.0';
+import { STYLES } from './panel-styles.js?v=1.0.0';
+import { catalogView } from './switch-catalog-view.js?v=1.0.0';
+import { wizardView, wizardIssue } from './light-wizard.js?v=1.0.0';
+import { entityManagerView } from './entity-manager-view.js?v=1.0.0';
 /* LightLayer — full-page Home Assistant editor.
  * Uses HA's authenticated WebSocket connection and normal generated-light services.
  */

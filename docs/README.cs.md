@@ -10,6 +10,8 @@ LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovlád
 
 ## Instalace a aktualizace přes Marketplace
 
+> **Hlásí Marketplace, že je starší verze z větve `master` aktuální?** Pokud u nainstalované verze vidíte číslo jako `8231541`, zálohujte Home Assistant a [otevřete LightLayer v Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). Na stránce repozitáře zvolte **⋮ → Install another version**. Nechte **Pre-release** vypnuté a ověřte, že už je vybraná verze `v1.0.0` nebo novější stabilní vydání. Klikněte na **Update** a restartujte Home Assistant. Stávající položku integrace ponechte.
+
 [![Otevřít LightLayer v Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration)
 
 1. Zálohujte Home Assistant. Před aktualizací si také exportujte nastavení LightLayer.
@@ -19,7 +21,7 @@ LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovlád
 
 [![Přidat LightLayer do Home Assistantu](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer)
 
-**Přecházíte z RC nebo z větve `master`?** Pokud se u nejnovější verze stále zobrazuje krátký identifikátor commitu nebo narazíte na chybu 404, v nabídce repozitáře v Marketplace zvolte **Refresh information**. Před aktualizací zkontrolujte, že Marketplace nabízí `v1.0.0` nebo novější stabilní verzi. Podrobnosti najdete v [návodu k aktualizaci](UPGRADE.md).
+Pokud se u nejnovější verze stále zobrazuje krátký identifikátor commitu nebo narazíte na chybu 404, v nabídce repozitáře v Marketplace zvolte **Refresh information**. Podrobnosti najdete v [návodu k aktualizaci](UPGRADE.md).
 
 Jinou vydanou verzi můžete vybrat v nabídce repozitáře. **Pre-release** zapněte jen tehdy, když chcete zkoušet připravované verze. Větev `develop` slouží k průběžnému vývoji.
 

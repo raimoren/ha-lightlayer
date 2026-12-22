@@ -29,7 +29,9 @@ def check(public=False):
     constants = {n.targets[0].id: ast.literal_eval(n.value) for n in ast.parse((C/'const.py').read_text()).body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id in ('DOMAIN','VERSION')}
     assert manifest['domain'] == constants['DOMAIN'] == C.name
     assert manifest['version'] == constants['VERSION']
-    assert json.loads((ROOT/'hacs.json').read_text())['name'] == manifest['name']
+    marketplace = json.loads((ROOT/'hacs.json').read_text())
+    assert marketplace['name'] == manifest['name']
+    assert marketplace['zip_release'] is True and marketplace['filename'] == 'lightlayer.zip'
     frontend = C/'frontend'
     panel = frontend/'panel.js'
     assert panel.is_file()
@@ -56,15 +58,22 @@ def check(public=False):
     return manifest
 
 
-def archive(path):
+def archive(path, *, component_only=False):
     files = [p for p in C.rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix!='.pyc']
-    files += [ROOT/name for name in ('README.md','CHANGELOG.md','SECURITY.md','CONTRIBUTING.md')]
-    files += [p for p in (ROOT/'docs').rglob('*') if p.is_file()]
-    files += [ROOT/name for name in ('LICENSE', 'NOTICE')]
+    root = C if component_only else ROOT
+    if not component_only:
+        files += [ROOT/name for name in ('README.md','CHANGELOG.md','SECURITY.md','CONTRIBUTING.md')]
+        files += [p for p in (ROOT/'docs').rglob('*') if p.is_file()]
+        files += [ROOT/name for name in ('LICENSE', 'NOTICE')]
     with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for p in sorted(files): z.write(p,p.relative_to(ROOT).as_posix())
+        for p in sorted(files): z.write(p,p.relative_to(root).as_posix())
     with zipfile.ZipFile(path) as z:
         assert z.testzip() is None
+        prefix = '' if component_only else 'custom_components/lightlayer/'
+        for name in ('__init__.py', 'manifest.json', 'frontend/panel.js', 'LICENSE', 'NOTICE'):
+            assert z.read(prefix + name) == (C/name).read_bytes()
+        if component_only:
+            assert not any(name.startswith(('custom_components/', 'docs/')) for name in z.namelist())
     print(f'Created {path}')
 
 
@@ -72,6 +81,7 @@ if __name__ == '__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--public',action='store_true',help='Require finalized repository identity and license')
     p.add_argument('--zip',type=Path)
+    p.add_argument('--marketplace-zip', type=Path, help='Build the ZIP extracted into custom_components/lightlayer')
     a=p.parse_args()
     try:
         m=check(a.public)
@@ -79,3 +89,4 @@ if __name__ == '__main__':
         p.exit(1,f'Release check failed: {e}\n')
     print(f"Validated {m['name']} {m['version']} ({'publication metadata' if a.public else 'local candidate structure'}).")
     if a.zip: archive(a.zip)
+    if a.marketplace_zip: archive(a.marketplace_zip, component_only=True)

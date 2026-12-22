@@ -60,6 +60,7 @@ jobs:
             echo "Release already exists; refusing to replace it." >&2
             exit 1
           fi
-          python tools/check_release.py --zip "$asset"
+          python tools/check_release.py --public --zip "$asset" --marketplace-zip lightlayer.zip
+          sha256sum lightlayer.zip > lightlayer.zip.sha256
           sha256sum "$asset" > "$asset.sha256"
-          gh release create "$tag" "$asset" "$asset.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LightLayer $version (prerelease)" --notes-file docs/RELEASE_NOTES.md
+          gh release create "$tag" lightlayer.zip lightlayer.zip.sha256 "$asset" "$asset.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LightLayer $version (prerelease)" --notes-file docs/RELEASE_NOTES.md

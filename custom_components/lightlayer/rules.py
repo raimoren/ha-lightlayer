@@ -14,8 +14,9 @@ from .rule_conditions import normalize_conditions
 
 TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode'})
 LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme'})
-ACTIONS = LINKED_ACTIONS | {'toggle', 'on', 'off', 'profile', 'scene', 'relay_on', 'relay_off', 'slow_off', 'delayed_off', 'brightness_step', 'color_temp_step', 'smart_hold'}
-_EXTRA_ACTIONS = LINKED_ACTIONS | {'scene'}
+TIMED_ACTIONS = frozenset({'slow_off', 'delayed_off'})
+_EXTRA_ACTIONS = LINKED_ACTIONS | TIMED_ACTIONS | {'scene'}
+ACTIONS = _EXTRA_ACTIONS | {'toggle', 'on', 'off', 'profile', 'relay_on', 'relay_off', 'brightness_step', 'color_temp_step', 'smart_hold'}
 _ZONE_ACTIONS = ACTIONS - {'automation', 'script', 'scene', 'cancel_behavior', 'set_home_mode'}
 GESTURES = frozenset({'any', 'toggle', 'on', 'off', 'double', 'double_auto', 'double_software', 'double_native', 'long', 'release', 'triple', 'rotate'})
 PERIODS = frozenset({'any', 'day', 'evening', 'night'})
@@ -45,6 +46,8 @@ def normalize_linked_action(action: object) -> dict:
             if type(skip) is not bool:
                 raise ValueError('Skip conditions must be true or false')
             result['skip_condition'] = skip
+    elif kind in TIMED_ACTIONS:
+        result['duration_seconds'] = _decimal(action.get('duration_seconds', 300), 5, 3600, 'OFF duration')
     elif kind == 'set_home_mode':
         if action.get('home_mode') not in HOME_MODES:
             raise ValueError('Select a home mode')
@@ -72,7 +75,7 @@ def _check_action_list(actions, trigger, input_entities):
             key = ('mode',)
         elif kind in ('activate_behavior', 'cancel_behavior'):
             key = ('behavior', action['behavior_id'])
-        elif kind in ('slow_off', 'delayed_off'):
+        elif kind in TIMED_ACTIONS:
             key = ('behavior', '__timed_off__')
         elif kind in ('automation', 'script', 'scene'):
             entity_id = action[f'{kind}_entity']
@@ -209,7 +212,7 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
                     raise ValueError('Invalid event field value')
                 t.update(field=key, equals=val)
         at = action.get('type', 'toggle')
-        if not isinstance(at, str) or at not in ACTIONS or (not local and at in LINKED_ACTIONS | {'slow_off', 'delayed_off', 'smart_hold'}):
+        if not isinstance(at, str) or at not in ACTIONS or (not local and at in LINKED_ACTIONS | TIMED_ACTIONS | {'smart_hold'}):
             raise ValueError('Unsupported rule action')
         extras = item.get('extra_actions', [])
         execution = item.get('execution_mode', 'parallel')
@@ -255,8 +258,6 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
             if not step:
                 raise ValueError('Temperature step cannot be zero')
             a['step_kelvin'] = step
-        if at in ('slow_off', 'delayed_off'):
-            a['duration_seconds'] = _decimal(action.get('duration_seconds', 300), 5, 3600, 'OFF duration')
         if at in ('on', 'profile', 'toggle', 'off'):
             pct = action.get('brightness_pct', 0)
             kelvin = action.get('kelvin', 0)

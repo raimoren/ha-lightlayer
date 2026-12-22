@@ -169,6 +169,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   _newLocalAction(type){
     const fixed={
       automation:{automation_entity:'',skip_condition:false}, script:{script_entity:''}, scene:{scene_entity:''},
+      slow_off:{duration_seconds:300}, delayed_off:{duration_seconds:300},
       set_home_mode:{home_mode:'home'}, activate_behavior:{behavior_id:''}, cancel_behavior:{behavior_id:''}, apply_scheme:{scheme_id:''}
     };
     return {type,...(fixed[type]||{brightness_pct:0,kelvin:0,transition:-1,profile:'night',scene_entity:'',relay_entity:'',step_pct:5,step_kelvin:200})};
@@ -178,6 +179,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       automation:this._t("Trigger automation"), script:this._t("Run script"), set_home_mode:this._t("Set home mode"),
       activate_behavior:this._t("Start behavior"), cancel_behavior:this._t("Stop behavior"), apply_scheme:this._t("Apply scheme once")
     };
+  },
+  _timedOffAction(rule){
+    return [rule.action,...rule.extra_actions||[]].find(a=>['slow_off','delayed_off'].includes(a?.type));
   },
   _localActionChoices(rule,current,base){
     const standalone=this._draft.standalone;
@@ -189,6 +193,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(standalone&&!['automation','script','set_home_mode'].includes(k))return false;
       if(k===current.type)return true;
       if(lightTaken&&lighting(k))return false;
+      if(k==='slow_off'&&!this._hasBulbs())return false;
+      if(['slow_off','delayed_off'].includes(k)&&others.some(a=>a.behavior_id==='__timed_off__'))return false;
       if(k==='set_home_mode'&&(rule.trigger?.type==='home_mode'||others.some(a=>a.type===k)))return false;
       return true;
     });
@@ -197,6 +203,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const kind=action.type;
     const others=[rule.action,...rule.extra_actions||[]].filter(a=>a&&a!==action);
     const field=(k,title,choices)=>f(path+'.'+k,title,action[k]||'',[['',this._t("Choose…")],...choices]);
+    if(['slow_off','delayed_off'].includes(kind)){
+      const label=kind==='slow_off'?this._t("Fade-out duration (seconds)"):this._t("Delay before OFF (seconds)");
+      return f(path+'.duration_seconds',label,action.duration_seconds??300,null,'number',{min:5,max:3600,step:5});
+    }
     if(['automation','script','scene'].includes(kind)){
       const key=kind+'_entity';
       const omit=new Set([rule.trigger?.entity_id,...others.map(a=>a[key])].filter(Boolean));
@@ -213,7 +223,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     if(['activate_behavior','cancel_behavior'].includes(kind)){
       const choices=(this._draft.behaviors||[]).filter(b=>b.id&&b.enabled!==false&&['wake_up','while'].includes(b.type)).map(b=>[b.id,b.name]);
-      if(kind==='cancel_behavior')choices.push(['__timed_off__',this._t("Delayed or gradual switch-off")]);
+      if(kind==='cancel_behavior'&&!this._timedOffAction(rule))choices.push(['__timed_off__',this._t("Delayed or gradual switch-off")]);
       const available=choices.filter(([id])=>!others.some(a=>a.behavior_id===id));
       if(action.behavior_id&&!available.some(([id])=>action.behavior_id===id))available.push([action.behavior_id,this._t("Disabled or missing behavior"),true]);
       return field('behavior_id',this._t("Behavior"),available)+(available.length?'':`<p class="hint">${this._html("Save an enabled Wake up or While behavior first.")}</p>`);
@@ -224,7 +234,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const extra=rule.extra_actions||[];
     const rows=extra.map((action,j)=>{
       const path='extra_actions.'+j;
-      const choices=this._localActionChoices(rule,action,[['scene',this._t("Run scene")]]);
+      const choices=this._localActionChoices(rule,action,[
+        ['scene',this._t("Run scene")],['delayed_off',this._t("Turn off after delay")],['slow_off',this._t("Gradual switch-off")]
+      ]);
       return `<div class="grid">
         ${f(path+'.type',this._t("Action {0}",{0:j+2}),action.type,choices)}
         ${this._linkedActionFields(rule,action,path,f)}
@@ -237,7 +249,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     return `${rows}<div class="inline">
       <button class="btn" data-action="add-extra" data-index="${i}" ${extra.length>=8?'disabled':''}>${this._html("+ Add action")}</button>
       ${extra.length?f('execution_mode',this._t("Run actions"),rule.execution_mode||'parallel',[['parallel',this._t("In parallel")],['sequential',this._t("In order")]]):''}</div>
-      ${extra.length?`<p class="hint">${this._html("In order starts the primary action first. Scripts may keep running after the next action starts.")}</p>`:''}`;
+      ${extra.length?`<p class="hint">${this._html("In order starts the primary action first. Scripts may keep running after the next action starts.")}</p>`:''}
+      ${extra.length&&this._timedOffAction(rule)?`<p class="hint">${this._html("In an ordered sequence, the next action can run as soon as the timer or fade starts. To wait for switch-off, enable behavior status and use the completed event in Home Assistant.")}</p>`:''}`;
   },
   _editExtraAction(kind,{index,extra,direction}){
     const rule=this._draft.rules[Number(index)];
@@ -410,6 +423,141 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       return `<div class="live-detail wake-status"><b>${esc(b.name)}</b> · ${esc(this._wakeStatus(b,rule))}</div>`;
     }).join('');
   },
+  _wakeTestReason(reason){
+    const labels={
+      not_saved:this._t("Enable the wake-up and save the light before testing it."),
+      busy:this._t("Check that management is active and no effect or alarm is due to run."),
+      power_off:this._t("The supply relay must already be on."),
+      unavailable:this._t("Output unavailable"),
+      not_dimmable:this._t("This output cannot be dimmed."),
+      already_on:this._t("Turn the light off before testing it."),
+      unsupported:this._t("This output does not support a live test.")
+    };
+    return Object.hasOwn(labels,reason)?labels[reason]:this._t("Could not verify the test settings. Close this dialog and try again.");
+  },
+  async _liveWakeTest(button){
+    const rule=this._draft?.behaviors?.[Number(button.dataset.index)];
+    if(rule?.type!=='wake_up'||this._busy||this._learning||this._dismissWakeTest||!this._hass?.user?.is_admin)return;
+    const identity={entry_id:this._entryId,light_key:this._zoneKey,behavior_id:rule.id};
+    const call=(action,args)=>this._ws('wake_test',{...identity,action,...args});
+    const dialog=document.createElement('dialog');
+    dialog.className='import-dialog wake-test';
+    dialog.setAttribute('aria-labelledby','wake-test-title');
+    dialog.innerHTML=`
+      <header class="import-header"><h2 id="wake-test-title">${this._html("Test on real lights")}</h2>
+        <p class="hint">${esc(this._draft.name)} · ${esc(rule.name)}</p></header>
+      <div class="import-body">
+        <div data-wake-plan></div>
+        <p data-wake-result role="status">${this._html("Checking lights…")}</p>
+      </div>
+      <footer class="import-footer">
+        <button type="button" class="btn" data-wake-close autofocus>${this._html("Close")}</button>
+        <button type="button" class="btn primary" data-wake-start hidden>${this._html("Start live test")}</button>
+        <button type="button" class="btn danger" data-wake-stop hidden>${this._html("Stop test")}</button>
+      </footer>`;
+    const result=dialog.querySelector('[data-wake-result]'),start=dialog.querySelector('[data-wake-start]');
+    const stop=dialog.querySelector('[data-wake-stop]'),close=dialog.querySelector('[data-wake-close]');
+    let testId, poll, sequence=0, stopping=false, disposed=false;
+    const checkLights=this._t("Check the lights. They may still be on.");
+    const current=()=>!disposed&&dialog.isConnected&&dialog.open;
+    const update=async action=>{
+      clearTimeout(poll);
+      const request=++sequence;
+      try{
+        const reply=await call(action,{test_id:testId});
+        // A status read may finish after Stop has already been sent.
+        if(!current()||request!==sequence)return;
+        if(reply.test_id!==testId)throw new Error();
+        if(reply.state==='running'||reply.state==='stopping'){
+          const label=reply.state==='running'?this._t("Running now"):this._t("Stopping test…");
+          if(result.textContent!==label)result.textContent=label;
+          poll=setTimeout(()=>update('status'),800);
+          return;
+        }
+        const outcomes={completed:this._t("Completed"),cancelled:this._t("Cancelled"),interrupted:this._t("Interrupted")};
+        const state=Object.hasOwn(outcomes,reply.state)?outcomes[reply.state]:this._t("Failed");
+        result.textContent=state+' · '+(reply.restored?this._t("Test lights switched off."):checkLights);
+        testId=null;
+        stop.hidden=true;
+        close.focus();
+      }catch{
+        if(!current()||request!==sequence)return;
+        result.textContent=this._t("Could not confirm the test status.")+' '+checkLights;
+        stopping=false;
+        stop.disabled=false;
+      }
+    };
+    const requestStop=()=>{
+      stopping=true;
+      stop.disabled=true;
+      result.textContent=this._t("Stopping test…");
+      if(testId)void update('stop');
+    };
+    const dismiss=()=>{
+      if(disposed)return;
+      disposed=true;
+      clearTimeout(poll);
+      window.removeEventListener('pagehide',dismiss);
+      if(testId&&!stopping)requestStop();
+      dialog.remove();
+      this._dismissWakeTest=null;
+    };
+    this._dismissWakeTest=dismiss;
+    window.addEventListener('pagehide',dismiss);
+    stop.onclick=requestStop;
+    close.onclick=()=>dialog.close();
+    dialog.onclose=dismiss;
+    this.shadowRoot.append(dialog);
+    dialog.showModal();
+    if(this._dirty||!identity.light_key||!rule.id||rule.enabled===false){
+      result.textContent=this._wakeTestReason('not_saved');
+      return;
+    }
+    let plan;
+    try{plan=await call('preview');}
+    catch{result.textContent=this._wakeTestReason();return;}
+    if(!current())return;
+    const targets=Array.isArray(plan?.targets)?plan.targets:[];
+    // Never enable a live test if the server could not describe every output.
+    const complete=t=>t?.entity_id&&(t.reason||
+      Number.isFinite(t.start_brightness)&&Number.isFinite(t.end_brightness)&&
+      (t.start_kelvin===null&&t.end_kelvin===null||Number.isFinite(t.start_kelvin)&&Number.isFinite(t.end_kelvin)));
+    if(!targets.every(complete)){result.textContent=this._wakeTestReason();return;}
+    const showTarget=t=>{
+      const name=this._entityName(t.entity_id);
+      const colors=t.start_kelvin!=null&&t.end_kelvin!=null
+        ?`${esc(t.start_kelvin)} → ${esc(t.end_kelvin)} K`:this._html("Keep current color");
+      return `<div class="wake-test-target"><b>${esc(name)}</b> <span class="small">${esc(t.entity_id)}</span>
+        ${t.reason?`<div>${esc(this._wakeTestReason(t.reason))}</div>`:`
+          <div>${this._html("Brightness")} · ${esc(t.start_brightness)}% → ${esc(t.end_brightness)}%</div>
+          <div>${this._html("Color temperature")} · ${colors}</div>`}</div>`;
+    };
+    dialog.querySelector('[data-wake-plan]').innerHTML=targets.map(showTarget).join('');
+    if(plan?.ready!==true||plan.reason||!plan.plan_id||!targets.length||targets.some(t=>t.reason)||!Number.isFinite(plan.duration)||plan.duration<=0){
+      result.textContent=targets.some(t=>t.reason&&(!plan.reason||t.reason===plan.reason))
+        ?this._t("All lights must be powered, dimmable and switched off."):this._wakeTestReason(plan?.reason);
+      return;
+    }
+    result.textContent=this._t("The lights above will fade up over {0} seconds. Manual control takes priority. The test only switches off lights it still controls and leaves your alarm unchanged. Automations that monitor these lights may run.",{0:plan.duration});
+    start.hidden=false;
+    start.onclick=async()=>{
+      if(!current()||start.hidden||this._dirty||!this._hass?.user?.is_admin)return;
+      start.hidden=true;
+      stop.hidden=false;
+      stop.focus();
+      result.textContent=this._t("Starting test…");
+      try{
+        const reply=await call('start',{plan_id:plan.plan_id,confirm:true});
+        if(!reply?.test_id)throw new Error();
+        testId=reply.test_id;
+        if(!current()||stopping)requestStop();
+        else void update('status');
+      }catch{
+        result.textContent=this._wakeTestReason()+' '+checkLights;
+        stop.hidden=true;
+      }
+    };
+  },
   _previewWake(button){
     const rule=this._draft?.behaviors?.[Number(button.dataset.index)];
     if(rule?.type!=='wake_up'||this._busy||this.shadowRoot.querySelector('.wake-preview'))return;
@@ -483,6 +631,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(['add-extra','remove-extra','move-extra'].includes(action))return this._editExtraAction(action,button.dataset);
     if(action==='edit-standalone'){this._chooseZone(button.dataset.key||'',true);return;}
     if(action==='test-wake')return this._previewWake(button);
+    if(action==='live-wake')return this._liveWakeTest(button);
     if(action==='link-setup-choice'){
       if(this._mode!=='zone'||this._busy||this._learning||this._inputLearningPending)return;
       const choice=this._setupSelection();

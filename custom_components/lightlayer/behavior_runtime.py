@@ -154,6 +154,7 @@ class BehaviorEngine:
         key = alarm.isoformat() if alarm else None
         if rid in self.keys and self.keys[rid] == key and self._alarm_errors.get(rid) == error:
             return
+        self.z._wake_test.stop()
         self.cancel_timer(rid)
         if self.active==r and r['trigger']=='timestamp' and source_changed: self.interrupt('alarm_changed')
         self.keys[rid]=key
@@ -220,11 +221,17 @@ class BehaviorEngine:
                 # Restore first, then evaluate the next eligible rule. Manual control cancels restoration too.
                 self.active=old; self.restoring=True; self.task=self.h.async_create_task(self.restore_then_evaluate(old,snapshots)); return
         if candidate:
+            # A live test only borrowed previously OFF bulbs. A preempting
+            # alert must never restore the temporary test brightness.
+            tested = {eid for eid in self.z._lights if self.z._wake_test.owns(eid, self.h.states.get(eid))}
             self.begin(candidate)
             self.snapshots={eid:(s.state,dict(s.attributes)) for eid in self.targets(candidate) if (s:=self.h.states.get(eid)) and s.state in ('on','off')}
+            for eid in tested.intersection(self.snapshots):
+                self.snapshots[eid] = ('off', {})
             self.task=self.h.async_create_task(self.run_while(candidate))
 
     def begin(self,r):
+        self.z._wake_test.interrupt()
         if self.detached_targets.intersection(self.targets(r)): self.cancel_detached_restore()
         self.interrupt('higher_priority')
         self.z.cancel_sleep_fade('behavior_'+r['type'])
@@ -441,7 +448,8 @@ class BehaviorEngine:
         elif r['trigger'] in ('state', 'event') and time.monotonic() < self.z._manual_until:
             reason = 'manual_override'
         elif r['only_if_off'] and not supply_off and any(
-            not (s := self.h.states.get(eid)) or s.state != 'off' for eid in self.z._lights
+            not (s := self.h.states.get(eid)) or (s.state != 'off' and not self.z._wake_test.owns(eid, s))
+            for eid in self.z._lights
         ):
             reason = 'lights_already_on_or_unavailable'
         elif not supply_off and not any(self.z._capabilities(eid)[0] for eid in self.z._lights):

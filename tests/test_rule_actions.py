@@ -18,6 +18,9 @@ SCRIPT = {'type': 'script', 'script_entity': 'script.chime'}
 MODE = {'type': 'set_home_mode', 'home_mode': 'sleep'}
 WAKE = {'type': 'activate_behavior', 'behavior_id': 'morning'}
 SCHEME = {'type': 'apply_scheme', 'scheme_id': 'reading'}
+FADE = {'type': 'slow_off', 'duration_seconds': 35}
+DELAY = {'type': 'delayed_off', 'duration_seconds': 120}
+CANCEL_TIMER = {'type': 'cancel_behavior', 'behavior_id': '__timed_off__'}
 
 
 def raw(action, *extra, **fields):
@@ -32,6 +35,30 @@ class ActionValidationTests(unittest.TestCase):
     def test_existing_rules_round_trip_without_new_fields(self):
         old = double_rule(SOURCE)
         self.assertEqual(normalize_rules([old], [SOURCE], []), [old])
+
+    def test_timed_actions_share_duration_limits_and_target_guards(self):
+        for action in (FADE, DELAY):
+            for seconds in (5, 3600, 100.5):
+                timed = {**action, 'duration_seconds': seconds}
+                r = normalized(AUTOMATION, {**timed, 'ignored': 1}, execution_mode='sequential')
+                self.assertEqual(r['extra_actions'], [timed])
+                self.assertEqual(normalized(timed)['action'], timed)
+                self.assertEqual(normalize_rules([r], [SOURCE], []), [r])
+            self.assertEqual(normalized(SCRIPT, {'type': action['type']})['extra_actions'][0]['duration_seconds'], 300)
+            for seconds in (4, 3601, '10', None, True, float('nan')):
+                bad = {**action, 'duration_seconds': seconds}
+                for args in [(bad,), (SCRIPT, bad)]:
+                    with self.subTest(args=args), self.assertRaises(ValueError):
+                        normalized(*args)
+            for conflict in (FADE, DELAY, SCHEME, WAKE, CANCEL_TIMER, {'type': 'toggle'}):
+                with self.subTest(conflict=conflict), self.assertRaises(ValueError):
+                    normalized(conflict, action)
+            with self.assertRaises(ValueError):
+                normalized(SCRIPT, action, CANCEL_TIMER)
+            with self.assertRaises(ValueError):
+                validate_action_references({'standalone': True, 'rules': [normalized(SCRIPT, action)]})
+            with self.assertRaises(ValueError):
+                normalize_rules([raw({'type': 'scene', 'scene_entity': 'scene.home'}, action)], [SOURCE], [], local=False)
 
     def test_fixed_entities_and_only_typed_arguments_are_stored(self):
         r = normalized({'type': 'toggle'}, {**AUTOMATION, 'service': 'other', 'data': {'x': 2}}, SCRIPT)
@@ -189,6 +216,170 @@ class LinkedActionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.zone._active_task.done())
         self.assertEqual(self.hass.services.async_call.await_count, 2)
         release.set()
+        await self.zone._active_task
+
+    async def test_queued_timers_start_in_order_or_parallel_without_waiting_for_completion(self):
+        for action, mode in [(FADE, 'sequential'), (DELAY, 'parallel')]:
+            with self.subTest(action=action, mode=mode):
+                entered, release, finish_fade = asyncio.Event(), asyncio.Event(), asyncio.Event()
+                async def service(domain, *args, **kwargs):
+                    if domain == 'automation':
+                        entered.set()
+                        await release.wait()
+                self.zone._desired_on = True
+                async def output(*args):
+                    await finish_fade.wait()
+                self.zone._apply_outputs = AsyncMock(side_effect=output)
+                self.hass.services.async_call = AsyncMock(side_effect=service)
+                rule = normalized(AUTOMATION, action, SCRIPT, execution_mode=mode)
+                self.assertTrue(self.zone._fire_rule(rule, reason='physical'))
+                await asyncio.wait_for(entered.wait(), 1)
+                self.assertEqual(self.zone._sleep_active, mode == 'parallel')
+                release.set()
+                await asyncio.wait_for(self.finish(), 1)
+                self.assertTrue(self.zone._sleep_active)
+                self.assertEqual(self.zone._hold_off, action == DELAY)
+                self.zone._apply_outputs.assert_awaited_once_with(False, action['duration_seconds'], self.zone._generation)
+                self.assertEqual(self.hass.services.async_call.await_count, 2)
+                self.assertFalse(self.zone._active_task.done())
+                self.assertTrue(any(e['event'] == 'rule_action_started' and e['position'] == 2
+                                    and e['action'] == action['type'] for e in self.zone._events))
+                finish_fade.set()
+                await self.zone._active_task
+                self.zone.cancel_sleep_fade()
+
+    async def test_newer_commands_and_cancel_invalidate_timer_waiting_on_ha(self):
+        for decision in ('new_control', 'cancel', 'external', 'brightness', 'pause', 'unload'):
+            with self.subTest(decision=decision):
+                self.zone._apply_outputs.reset_mock()
+                self.zone._events.clear()
+                self.zone._desired_on = True
+                entered, release = asyncio.Event(), asyncio.Event()
+                async def wait(*args, **kwargs):
+                    entered.set()
+                    await release.wait()
+                self.hass.services.async_call = AsyncMock(side_effect=wait)
+                self.zone._fire_rule(normalized(AUTOMATION, DELAY, execution_mode='sequential'), reason='physical')
+                await asyncio.wait_for(entered.wait(), 1)
+                tasks = list(self.zone._rule_service_tasks)
+                if decision == 'new_control':
+                    self.zone._set_desired(True, reason='physical', brightness_pct=75)
+                    await self.zone._active_task
+                elif decision == 'cancel':
+                    self.assertTrue(self.zone.cancel_sleep_fade('user_cancel'))
+                elif decision == 'external':
+                    self.zone._sleep_service_called(SimpleNamespace(data={
+                        'domain': 'light', 'service': 'turn_on', 'service_data': {'entity_id': 'light.desk'}}))
+                elif decision == 'brightness':
+                    self.hass.states['light.desk'] = SimpleNamespace(state='on', attributes={'brightness': 200})
+                    self.zone._target_changed(SimpleNamespace(data={'entity_id': 'light.desk',
+                        'old_state': SimpleNamespace(state='on', attributes={'brightness': 130}),
+                        'new_state': self.hass.states['light.desk']}))
+                elif decision == 'pause':
+                    self.zone.set_management_enabled(False)
+                else:
+                    self.zone._stop_runtime()
+                release.set()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                self.assertFalse(self.zone._sleep_active)
+                self.assertEqual(self.zone._apply_outputs.await_count, int(decision == 'new_control'))
+                if decision not in ('unload', 'pause'):
+                    self.assertTrue(any(e.get('reason') == 'superseded' for e in self.zone._events))
+                if decision == 'pause':
+                    self.zone.set_management_enabled(True)
+
+    async def test_external_change_during_wake_invalidates_pending_timer(self):
+        self.zone._desired_on = True
+        engine = self.zone._behaviors
+        engine.active = {'id': 'wake', 'name': 'Wake', 'type': 'wake_up'}
+        engine.contexts.append('wake-command')
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def service(*args, **kwargs):
+            entered.set()
+            await release.wait()
+
+        self.hass.services.async_call = service
+        self.zone._fire_rule(normalized(AUTOMATION, DELAY, execution_mode='sequential'), reason='physical')
+        await asyncio.wait_for(entered.wait(), 1)
+        try:
+            for ctx in (SimpleNamespace(id='wake-command'), None):
+                self.zone._target_changed(SimpleNamespace(data={
+                    'entity_id': 'light.desk',
+                    'old_state': SimpleNamespace(state='on', attributes={'brightness': 30}),
+                    'new_state': SimpleNamespace(state='on', attributes={'brightness': 60}, context=ctx),
+                }))
+                if ctx:
+                    self.assertIsNotNone(self.zone._pending_timed_off)
+        finally:
+            release.set()
+            await self.finish()
+        self.assertIsNotNone(engine.active)
+        self.zone._apply_outputs.assert_not_called()
+        self.assertTrue(any(e.get('reason') == 'superseded' for e in self.zone._events))
+
+    async def test_background_timers_do_not_extend_a_live_wake_test(self):
+        # HA reports the temporary test brightness as ON even though the
+        # bulb was off before the test and will return to OFF afterwards.
+        self.zone._desired_on = True
+        self.zone._wake_test = Mock(running=True)
+        for rule in (normalized(FADE, SCRIPT), normalized(SCRIPT, DELAY, execution_mode='sequential')):
+            self.zone._events.clear()
+            self.zone._fire_rule(rule, reason='time')
+            await self.finish()
+            self.assertTrue(any(e.get('event') == 'rule_action_skipped' and
+                                e.get('reason') == 'already_off' for e in self.zone._events))
+            self.zone._apply_outputs.assert_not_called()
+            self.zone._wake_test.interrupt.assert_not_called()
+        self.zone._fire_rule(normalized(SCRIPT, DELAY), reason='physical')
+        await self.finish()
+        await self.zone._active_task
+        self.zone._wake_test.interrupt.assert_called_once()
+        self.zone._apply_outputs.assert_awaited_once()
+
+    async def test_only_latest_waiting_timer_can_start(self):
+        first, second = asyncio.Event(), asyncio.Event()
+        async def service(domain, *args, **kwargs):
+            await (first if domain == 'automation' else second).wait()
+        self.hass.services.async_call = service
+        self.zone._desired_on = True
+        self.zone._fire_rule(normalized(AUTOMATION, FADE, execution_mode='sequential'), reason='physical')
+        older = list(self.zone._rule_service_tasks)
+        self.zone._fire_rule(normalized(SCRIPT, DELAY, execution_mode='sequential'), reason='physical')
+        first.set()
+        await asyncio.gather(*older)
+        self.zone._apply_outputs.assert_not_called()
+        second.set()
+        await self.finish()
+        await self.zone._active_task
+        self.assertTrue(self.zone._hold_off)
+        self.zone._apply_outputs.assert_awaited_once_with(False, 120, self.zone._generation)
+        self.assertIsNone(self.zone._pending_timed_off)
+
+    async def test_timed_extra_respects_alert_and_dismiss_only(self):
+        self.zone._desired_on = True
+        self.zone._behaviors.active = {'id': 'alert', 'type': 'while', 'name': 'Alert'}
+        self.zone._behaviors.manual = Mock(return_value=True)
+        for reason, expected in [('time', 'active_while'), ('physical', 'dismiss_only')]:
+            self.zone._fire_rule(normalized(SCRIPT, FADE, execution_mode='sequential'), reason=reason)
+            await self.finish()
+            self.assertTrue(any(e.get('reason') == expected for e in self.zone._events))
+            self.assertFalse(self.zone._sleep_active)
+            self.zone._apply_outputs.assert_not_called()
+
+    async def test_timer_skips_already_off_and_follows_failed_service_when_on(self):
+        self.hass.services.async_call.side_effect = RuntimeError('private')
+        rule = normalized(SCRIPT, FADE, execution_mode='sequential')
+        self.zone._fire_rule(rule, reason='physical')
+        await self.finish()
+        self.zone._apply_outputs.assert_not_called()
+        self.assertTrue(any(e.get('reason') == 'already_off' for e in self.zone._events))
+        self.zone._desired_on = True
+        self.zone._fire_rule(rule, reason='physical')
+        await self.finish()
+        self.assertTrue(self.zone._sleep_active)
+        self.assertTrue(any(e['event'] == 'rule_action_failed' and e['position'] == 1 for e in self.zone._events))
+        self.assertNotIn('private', str(self.zone._events))
         await self.zone._active_task
 
     async def test_unload_cancels_waiting_chain_and_later_commands(self):

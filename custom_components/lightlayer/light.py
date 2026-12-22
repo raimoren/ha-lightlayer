@@ -43,13 +43,14 @@ from .discovery import source_identity, gesture_source_key
 from .gesture_events import exposed_gestures, publish_gesture, register_gesture_inputs
 from .tasmota_wizard import TasmotaGesture
 from .z2m_input import action_from_message
-from .rules import LINKED_ACTIONS, input_matches, entity_matches, time_matches
+from .rules import LINKED_ACTIONS, TIMED_ACTIONS, input_matches, entity_matches, time_matches
 from .rule_actions import recursive_action, run_rule_actions
 from .rule_conditions import condition_entity_ids, snapshot_conditions
 from .rule_dispatch import RuleDispatch
 from .shared_model import materialize_channels, normalize_shared_profiles, normalize_shared_rules
 from .behaviors import normalize_behaviors, motion_runtime_settings
 from .behavior_runtime import BehaviorEngine
+from .wake_test import WakeTest
 from .logic import (
     action_intent, clamp, debounce_accept,
     independent_sources, light_command, scaled_profile, valid_transition,
@@ -63,6 +64,8 @@ _LOGGER = logging.getLogger(__name__)
 _DOUBLE_GESTURES = frozenset(('double', 'double_auto', 'double_software', 'double_native'))
 _SOFTWARE_DOUBLE_GESTURES = frozenset(('double', 'double_auto', 'double_software'))
 _NATIVE_DOUBLE_GESTURES = frozenset(('double', 'double_auto', 'double_native'))
+_SLEEP_ATTRIBUTES = ('brightness', 'color_temp_kelvin', 'color_temp', 'hs_color', 'rgb_color',
+                     'rgbw_color', 'rgbww_color', 'xy_color', 'effect', 'color_mode')
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
@@ -180,6 +183,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._active_task: asyncio.Task | None = None
         self._active_reason = None
         self._rule_service_tasks: set[asyncio.Task] = set()
+        self._pending_timed_off: object | None = None
         self._motion_task: asyncio.Task | None = None
         self._occupancy_suspended_until = 0.0
         self._motion_vacant_since = None
@@ -193,6 +197,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._last_input_at: str | None = None
         self._is_added = False
         self._behaviors = BehaviorEngine(self, settings.get('behaviors', []))
+        self._wake_test = WakeTest(self)
         self._hold_dim = None
         self._held_control = None
 
@@ -207,6 +212,7 @@ class SmartZone(LightEntity, RestoreEntity):
             return
         self._settings['management_enabled'] = enabled
         if not enabled:
+            self._wake_test.interrupt()
             self._stop_hold_dim('management_disabled', clear=True)
             self._step_hold_sessions.clear()
             self._cancel_pending_presses('management_disabled')
@@ -232,8 +238,13 @@ class SmartZone(LightEntity, RestoreEntity):
         self._record('management_enabled' if enabled else 'management_disabled')
 
     def _run_rule_service(self, rule, actions, reason, pending_output=None):
+        # A newer request must win even if an earlier HA call returns first.
+        timer_request = None
+        if any(action['type'] in TIMED_ACTIONS for action in actions):
+            timer_request = self._pending_timed_off = object()
         task = self.hass.async_create_task(run_rule_actions(
-            self, rule, actions, reason, pending_output=pending_output, generation=self._generation))
+            self, rule, actions, reason, pending_output=pending_output, generation=self._generation,
+            timer_request=timer_request))
         self._rule_service_tasks.add(task)
         task.add_done_callback(self._rule_service_tasks.discard)
 
@@ -663,6 +674,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 _LOGGER.warning('Could not apply managed output visibility', exc_info=True)
 
     def _stop_runtime(self) -> None:
+        self._wake_test.interrupt()
         self._stop_hold_dim('unload', clear=True)
         self._step_hold_sessions.clear()
         self._behaviors.close()
@@ -740,7 +752,7 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('scheme_override_resumed', reason=reason)
 
     def _refresh_scheme(self, *, force=False):
-        if not self.management_enabled:
+        if not self.management_enabled or self._wake_test.running:
             return False
         # Never turn on a dark output, restore a cut supply, or interrupt an effect.
         if (not self._lights or not self._desired_on or self._observed_state() != STATE_ON
@@ -880,8 +892,10 @@ class SmartZone(LightEntity, RestoreEntity):
     @callback
     def cancel_sleep_fade(self, reason: str = 'user_cancel', *, target: str | None = None) -> bool:
         """Invalidate the generation before cancelling; never issue a new output command."""
+        pending = self._pending_timed_off is not None
+        self._pending_timed_off = None
         if not self._sleep_active:
-            return False
+            return pending
         self._generation += 1
         self._cancel_pending_verification()
         self._clear_sleep('cancelled', reason)
@@ -944,6 +958,8 @@ class SmartZone(LightEntity, RestoreEntity):
             affected = self._sleep_service_targets(data,domain)
             if domain=='scene' and service=='apply': affected.update(set(data.get('entities',{})) & set(self._lights+self._relay_outputs))
             if affected and not (self._behaviors.own(context) or self._sleep_own_context(context)):
+                self._wake_test.interrupt()
+                self._pending_timed_off = None
                 if not self._sleep_active and not self._behaviors.active and self._active_task and not self._active_task.done():
                     self._generation += 1
                     self._active_task.cancel()
@@ -986,9 +1002,7 @@ class SmartZone(LightEntity, RestoreEntity):
         if before is None:
             self.cancel_sleep_fade('target_reappeared', target=entity_id)
             return
-        attrs = ('brightness', 'color_temp_kelvin', 'color_temp', 'hs_color', 'rgb_color',
-                 'rgbw_color', 'rgbww_color', 'xy_color', 'effect', 'color_mode')
-        changed = [key for key in attrs if before.attributes.get(key) != after.attributes.get(key)]
+        changed = [key for key in _SLEEP_ATTRIBUTES if before.attributes.get(key) != after.attributes.get(key)]
         if before.state == after.state and not changed:
             return
         expected = self._sleep_expected.get(entity_id, {})
@@ -1016,23 +1030,29 @@ class SmartZone(LightEntity, RestoreEntity):
     def _target_changed(self, event) -> None:
         # Always publish raw target changes, even during a fade or an effect.
         # Keep command intent separate so acknowledgements cannot cancel a sequence.
+        before, after = event.data.get('old_state'), event.data.get('new_state')
+        changed = before is None or after is None or before.state != after.state
+        eid = event.data.get('entity_id') or getattr(after or before,'entity_id','')
+        context = getattr(after,'context',None)
+        own = getattr(context,'id',None) in self._own_output_contexts or getattr(context,'parent_id',None) in self._own_output_contexts
+        if self._wake_test.running and not self._wake_test.owns(eid, after):
+            self._wake_test.interrupt()
+        # A physical adjustment can arrive without a service call, including
+        # while an effect is running and a second rule is waiting on HA.
+        if (self._pending_timed_off is not None and not own and not self._behaviors.own(context)
+                and not self._sleep_own_context(context)
+                and (changed or any(before.attributes.get(k) != after.attributes.get(k) for k in _SLEEP_ATTRIBUTES))):
+            self._pending_timed_off = None
         if self._behaviors.active:
             self._publish_runtime_status()
             return
         if self._sleep_active:
-            before, after = event.data.get('old_state'), event.data.get('new_state')
-            eid = event.data.get('entity_id') or getattr(after or before, 'entity_id', '')
             self._sleep_state_changed(before, after, eid)
             self._publish_runtime_status()
             return
         if self._needs_adopt and self._sync_from_targets():
             self._needs_adopt = False
             self._record('adopted_after_startup')
-        before, after = event.data.get('old_state'), event.data.get('new_state')
-        changed = before is None or after is None or before.state != after.state
-        eid = event.data.get('entity_id') or getattr(after or before,'entity_id','')
-        context = getattr(after,'context',None)
-        own = getattr(context,'id',None) in self._own_output_contexts or getattr(context,'parent_id',None) in self._own_output_contexts
         pending = self._active_task and not self._active_task.done()
         if pending and not own and eid in self._lights and after is not None and after.state == STATE_OFF and before is not None and before.state == STATE_ON and self._desired_on:
             # A real ON -> OFF during an ON command means a newer external decision.
@@ -1414,7 +1434,7 @@ class SmartZone(LightEntity, RestoreEntity):
             pending = self._active_task if self._active_task is not prior else None
             if kind in ('slow_off', 'delayed_off', 'smart_hold'):
                 pending = None
-            if kind in ('slow_off', 'delayed_off') and not self._desired_on:
+            if kind in TIMED_ACTIONS and not self._can_start_timed_off(reason):
                 self._record('rule_action_skipped', rule=rule['name'], rule_id=rule['id'],
                              action=kind, position=1, reason='already_off')
             else:
@@ -1450,12 +1470,8 @@ class SmartZone(LightEntity, RestoreEntity):
             self._set_desired(True, kelvin=round(clamp(self._kelvin + action['step_kelvin'] * count, low, high)),
                               transition=0, reason=reason, relative_step=True)
             return True
-        if kind in ('slow_off', 'delayed_off'):
-            if self._desired_on:
-                self._set_desired(False, reason=reason, slow_off=True,
-                                  transition=float(action.get('duration_seconds', 300)),
-                                  hold_off=(kind == 'delayed_off'))
-            else:
+        if kind in TIMED_ACTIONS:
+            if self._start_timed_off(action, reason) == 'already_off':
                 self._record('timed_off_skipped_already_off', rule=rule['name'], rule_id=rule['id'])
             return True
         if kind in ('relay_on', 'relay_off'):
@@ -1481,6 +1497,20 @@ class SmartZone(LightEntity, RestoreEntity):
                               transition=transition if transition >= 0 else None,
                               reason=reason)
         return True
+
+    def _can_start_timed_off(self, reason):
+        # A live test only borrows OFF bulbs. Do not extend its temporary ON
+        # state with a background timer. Physical controls can still take over.
+        return self._desired_on and (reason == 'physical' or not self._wake_test.running)
+
+    def _start_timed_off(self, action, reason):
+        """Start the shared switch-off engine without waiting for the timer."""
+        if not self._can_start_timed_off(reason):
+            return 'already_off'
+        self._set_desired(False, reason=reason, slow_off=True,
+                          transition=float(action.get('duration_seconds', 300)),
+                          hold_off=action['type'] == 'delayed_off')
+        return None
 
     @callback
     def _occupancy_status(self):
@@ -1693,6 +1723,7 @@ class SmartZone(LightEntity, RestoreEntity):
             return
         if reason == 'motion' and not self._behaviors.allow_motion():
             return
+        self._wake_test.interrupt()
         if not hold_step:
             self._stop_hold_dim('new_command')
         # A background profile refresh must not swallow a physical press that

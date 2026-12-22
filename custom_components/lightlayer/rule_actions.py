@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULTS
-from .rules import normalize_linked_action
+from .rules import TIMED_ACTIONS, normalize_linked_action
 from .runtime import set_home_mode
 from .schedule import ha_solar, resolve_schedule
 
@@ -24,6 +24,17 @@ def recursive_action(zone, rule):
     return _identity(zone, rule) in _ACTION_PATH.get()
 
 
+def _lighting_action_guard(zone, reason):
+    """Recheck active effects at dispatch, after any previous HA call."""
+    if zone._behaviors.active:
+        if reason == 'physical':
+            if zone._behaviors.manual(reason):
+                return 'dismiss_only'
+        elif zone._behaviors.active['type'] == 'while':
+            return 'active_while'
+    return None
+
+
 def _apply_scheme(zone, entry, scheme_id, reason):
     schemes = entry.options.get('lighting_schemes', entry.data.get('lighting_schemes', []))
     scheme = next((p for p in schemes if p['id'] == scheme_id), None)
@@ -34,12 +45,8 @@ def _apply_scheme(zone, entry, scheme_id, reason):
     settings = {**DEFAULTS, **scheme['settings']}
     period = resolve_schedule(settings, dt_util.now(), sun_above=zone._sun_above(),
                               solar=lambda anchor, date: ha_solar(zone.hass, anchor, date))
-    if zone._behaviors.active:
-        if reason == 'physical':
-            if zone._behaviors.manual(reason):
-                return 'dismiss_only'
-        elif zone._behaviors.active['type'] == 'while':
-            return 'active_while'
+    if skipped := _lighting_action_guard(zone, reason):
+        return skipped
     apply_color = scheme['settings'].get('set_color_temperature', zone._settings['set_color_temperature'])
     zone._set_desired(True, reason=reason, brightness_pct=period.brightness,
                       kelvin=period.kelvin if apply_color else None, apply_color_temperature=apply_color,
@@ -47,7 +54,7 @@ def _apply_scheme(zone, entry, scheme_id, reason):
     return None
 
 
-async def _execute(zone, raw, reason, generation, ordered):
+async def _execute(zone, raw, reason, generation, ordered, timer_request):
     """Return a short skip reason, or None once the operation has been started."""
     if raw.get('type') in ('relay_on', 'relay_off'):
         if raw.get('relay_entity') not in zone._relay_outputs:
@@ -71,6 +78,13 @@ async def _execute(zone, raw, reason, generation, ordered):
         await zone.hass.services.async_call(kind, operation, data, blocking=True)
         return None
 
+    if kind in TIMED_ACTIONS:
+        if generation != zone._generation or timer_request is None or timer_request is not zone._pending_timed_off:
+            return 'superseded'
+        zone._pending_timed_off = None
+        if skipped := _lighting_action_guard(zone, reason):
+            return skipped
+        return zone._start_timed_off(action, reason)
     if kind in ('activate_behavior', 'cancel_behavior', 'apply_scheme') and generation != zone._generation:
         return 'superseded'
     if kind == 'activate_behavior':
@@ -90,7 +104,7 @@ async def _execute(zone, raw, reason, generation, ordered):
     raise ValueError('Unsupported linked action')
 
 
-async def run_rule_actions(zone, rule, actions, reason, *, pending_output, generation):
+async def run_rule_actions(zone, rule, actions, reason, *, pending_output, generation, timer_request=None):
     """Dispatch independently, or in order. Never wait for a long-running effect.
 
     A failure is isolated to the individual action. A cancelled sequence never
@@ -105,7 +119,7 @@ async def run_rule_actions(zone, rule, actions, reason, *, pending_output, gener
             return
         detail = dict(rule_id=rule['id'], rule=rule['name'], action=action['type'], position=position)
         try:
-            skipped = await _execute(zone, action, reason, generation, ordered)
+            skipped = await _execute(zone, action, reason, generation, ordered, timer_request)
         except Exception as exc:
             # HA exceptions can contain private payloads. Keep just the class.
             zone._record('rule_action_failed', **detail, reason=type(exc).__name__)
@@ -116,7 +130,7 @@ async def run_rule_actions(zone, rule, actions, reason, *, pending_output, gener
                 # The command itself may have advanced the generation, e.g.
                 # cancelling a timer before starting a wake-up. A newer manual
                 # command during an HA service call must still take precedence.
-                if action['type'] in ('cancel_behavior', 'activate_behavior', 'apply_scheme'):
+                if action['type'] in TIMED_ACTIONS or action['type'] in ('cancel_behavior', 'activate_behavior', 'apply_scheme'):
                     generation = zone._generation
                 zone._record('rule_action_started', **detail)
 
@@ -132,4 +146,6 @@ async def run_rule_actions(zone, rule, actions, reason, *, pending_output, gener
         else:
             await asyncio.gather(*(dispatch(action, i) for i, action in enumerate(actions, start)))
     finally:
+        if timer_request is not None and zone._pending_timed_off is timer_request:
+            zone._pending_timed_off = None
         _ACTION_PATH.reset(token)

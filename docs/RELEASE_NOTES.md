@@ -1,20 +1,25 @@
-# LightLayer 1.0.0
+# LightLayer 1.0.1 RC1
 
-This is the first stable release of LightLayer for **Home Assistant 2026.12.0 or newer**. It brings smart bulbs, detached relays, switches and sensors into one panel. You can use the resulting light entities in Home Assistant dashboards and automations.
+This prerelease is for Home Assistant **2026.12.0 or newer**. Leave **Pre-release** off in Marketplace to stay on the stable channel.
 
-> **Upgrading from `master`?** Marketplace may show a numeric commit like `8231541` as up to date. Back up Home Assistant and [open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). On the repository page, choose **⋮ → Install another version**. Leave **Pre-release** off and check that `v1.0.0` is already selected. Choose **Update**, restart Home Assistant and keep your existing integration entry.
+## Try a wake-up on a real light
 
-- Assign single, double and long presses. One double press can control a light and also run an automation or publish a gesture event.
-- Set brightness and color temperature for different times of day. Use motion, presence and other conditions to decide when lights turn on.
-- Preview a wake-up fade, see when it will start and check its most recent result. Manual control can interrupt a running fade.
-- Check which switches, sensors and outputs are connected on the map.
+**Test behavior** still previews a draft on screen. For an enabled, saved wake-up, choose **Test on real lights…** as an administrator. Review the bulbs, brightness and color temperature before choosing **Start live test**. The test takes 10 seconds. Use **Stop test** to end it early.
 
-## Install or update
+Use an available, dimmable light that is off, with its power supply already on. The test leaves your alarm unchanged. Manual commands take priority. If LightLayer cannot confirm that it still controls a bulb, check the bulb yourself. Other HA automations that react to the bulb may run.
 
-1. Back up Home Assistant. If you already use LightLayer, export your settings and keep your integration entry. The lighting behavior and configuration format are unchanged from RC3.
-2. [Open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). Add it as a custom integration repository if prompted. Leave **Pre-release** off and choose **Install** or **Update**. If the **latest** version still shows a commit ID, use **Refresh information** in the repository menu.
-3. Restart Home Assistant and refresh your browser. For a new installation, [add the LightLayer integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer).
+## Start a switch-off timer after an automation
 
-Marketplace uses `lightlayer.zip`. For manual installation, extract `lightlayer_v1.0.0_install.zip` and copy the included `custom_components/lightlayer/` folder. Each ZIP has its own SHA-256 checksum. If your installation still uses the private preview domain `smart_light_controller`, follow the [migration guide](https://github.com/raimoren/ha-lightlayer/blob/v1.0.0/docs/UPGRADE.md) first.
+In a local **When** rule, choose **Trigger automation**, then **+ Add action → Turn off after delay** or **Gradual switch-off**. Choose **In order** to start the timer after the HA call returns. Later steps can run as soon as the timer starts. To wait for the end, use the separate effects entity and its `completed` event.
 
-[Controls guide](https://github.com/raimoren/ha-lightlayer/blob/v1.0.0/docs/CONTROLS.md) · [Český návod](https://github.com/raimoren/ha-lightlayer/blob/v1.0.0/docs/README.cs.md) · [Report a problem](https://github.com/raimoren/ha-lightlayer/issues/new/choose)
+## Install and test
+
+1. Back up HA and export LightLayer settings. Keep the existing integration entry.
+2. [Open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration), enable **Pre-release** and choose `v1.0.1rc1`. If needed, use **⋮ → Refresh information** and **Install another version**.
+3. Restart HA and refresh your browser. For a new installation, [add the integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer).
+
+Marketplace uses `lightlayer.zip`. For manual installation, use `lightlayer_v1.0.1rc1_install.zip`. Each archive has its own SHA-256 checksum. Before returning to v1.0.0, remove timers added as secondary actions or restore your pre-RC backup.
+
+Local tests use simulated devices. Feedback from real installations is welcome on [wake-up testing #6](https://github.com/raimoren/ha-lightlayer/issues/6) and [timed actions #7](https://github.com/raimoren/ha-lightlayer/issues/7).
+
+[Controls guide](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1rc1/docs/CONTROLS.md) · [Český návod](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1rc1/docs/README.cs.md)

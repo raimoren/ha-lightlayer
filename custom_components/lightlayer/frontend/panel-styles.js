@@ -297,6 +297,13 @@ pre{font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere
 .wake-preview{font-variant-numeric:tabular-nums}
 .wake-preview progress,.wake-preview input{width:100%;margin:8px 0 16px;accent-color:var(--lightlayer-accent)}
 .wake-preview input{min-height:32px;margin-bottom:0}
+.wake-test{width:min(540px,calc(100vw - 28px))}
+.wake-test [hidden]{display:none}
+.wake-test-target{padding:10px 0;border-bottom:1px solid var(--lightlayer-line);overflow-wrap:anywhere;line-height:1.55;font-variant-numeric:tabular-nums}
+.wake-test-target:first-child{padding-top:0}
+.wake-test-target .small{display:block;margin-bottom:4px}
+.wake-test [role=status]{line-height:1.5;margin:12px 0 0}
+.wake-test [data-wake-plan]:empty+[role=status]{margin:0}
 .rename-dialog .import-header h2,.rename-dialog .import-header p{overflow-wrap:anywhere}
 .rename-dialog .import-body>.field,.rename-dialog .import-body>.grid{margin:0 0 16px}
 .rename-dialog .import-body .row{padding-inline:0}

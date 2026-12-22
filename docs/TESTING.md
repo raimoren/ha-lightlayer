@@ -28,6 +28,17 @@ python tools/run_browser_tests.py
 
 If using an installed Chromium binary, set `LIGHTLAYER_CHROMIUM_PATH` to its path. Browser tests write simulated screenshots to the repository root; these are ignored by Git. Each workflow runs in a separate process with a timeout. The retired external-scene browser test is removed because external scene management is no longer a product feature.
 
+## LightLayer 1.0.1 RC1 on a test light
+
+Use a non-critical light and check which HA automations listen to it first. Save a backup before editing rules.
+
+- Save an enabled wake-up, record the next alarm and last outcome, and leave the dimmable bulb off with power connected. Confirm the on-screen preview sends nothing. Review the live plan and play the 10-second fade. Check that the bulb goes off and that the alarm and outcome are unchanged.
+- Repeat and use **Stop test** halfway. Try a manual brightness command during a separate test. The test must yield and leave the manual setting alone. Confirm that an unavailable or already lit target blocks a new test.
+- With the light on, run a local rule with a harmless automation followed by **Turn off after delay**. Try **In order** and **In parallel**. Repeat with **Gradual switch-off**. Check that cancellation and a newer command during the HA call prevent an old timer from taking over.
+- With the optional effects entity enabled, verify that a successful finish reports `completed` with `effect` set to `delayed_off` or `slow_off`. Cancel a running timer and check that it does not report completion.
+
+Record the HA version, bulb model and observed result on [#6](https://github.com/raimoren/ha-lightlayer/issues/6) or [#7](https://github.com/raimoren/ha-lightlayer/issues/7). Omit private logs and household identifiers.
+
 ## Manual smoke test on real HA (release gate)
 
 - Fresh install: admin sidebar, add integration, empty controller, ordinary non-admin HA light control; non-admin LightLayer configuration access denied.

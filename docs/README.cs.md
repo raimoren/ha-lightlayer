@@ -23,7 +23,7 @@ LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovlád
 
 Pokud se u nejnovější verze stále zobrazuje krátký identifikátor commitu nebo narazíte na chybu 404, v nabídce repozitáře v Marketplace zvolte **Refresh information**. Podrobnosti najdete v [návodu k aktualizaci](UPGRADE.md).
 
-Jinou vydanou verzi můžete vybrat v nabídce repozitáře. **Pre-release** zapněte jen tehdy, když chcete zkoušet připravované verze. Větev `develop` slouží k průběžnému vývoji.
+**Jak vyzkoušet 1.0.1 RC1.** Po záloze zapněte v Marketplace **Pre-release** a vyberte `v1.0.1rc1`. Nově můžete vyzkoušet probouzení přímo na světle a [zařadit zhasnutí za akci HA](CONTROLS.cs.md#zhasnutí-po-akci-ha). Před návratem na 1.0.0 odstraňte časované zhasnutí z dalších akcí pravidla nebo obnovte zálohu z doby před aktualizací. Stabilní verze tento zápis neumí přečíst.
 
 ### Ruční instalace
 
@@ -40,6 +40,14 @@ Panel LightLayer otevřete jako správce v postranní nabídce. V [návodu k ovl
 Ruční zhasnutí krátce před začátkem už neblokuje probouzení podle budíku, východu ani západu slunce. Ruční zásah během rozsvěcení ho dál přeruší. Pauza po ručním ovládání zůstává v platnosti pro pohyb, přítomnost a okamžité spuštění podle stavu nebo události.
 
 V editoru probouzení otevřete **Vyzkoušet chování**. Desetisekundový náhled ukáže průběh jasu a případně teploty světla před úpravami pro jednotlivé žárovky. Skutečná světla ani čas budíku se nezmění.
+
+### Test na skutečných světlech od 1.0.1 RC1
+
+1. Jako správce uložte zapnuté chování **Probouzení**. Začněte jedním světlem. Všechny jeho žárovky musí být zhasnuté, dostupné a stmívatelné. Napájecí relé musí zůstat zapnuté.
+2. Zvolte **Vyzkoušet na světlech…** a zkontrolujte seznam žárovek, rozsah jasu a případně teploty. Až po volbě **Spustit test na světlech** se žárovky během deseti sekund postupně rozsvítí.
+3. Test lze přerušit přes **Zastavit test**. Ruční zásah má přednost. LightLayer znovu zhasne jen světla, u nichž pozná, že je stále ovládá test. Pokud se stav nepodaří potvrdit, světla zkontrolujte.
+
+Test nemění příští budík ani výsledek posledního probouzení. Nevytváří událost stisku vypínače. Automatizace HA, které reagují přímo na stav žárovky, se ale mohou spustit.
 
 ## První světlo
 

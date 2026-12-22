@@ -16,6 +16,7 @@ for z in zones:
  for eid in [*z['lights'],*z['relay_outputs'],z['motion_entity'],z['wakeup_alarm_entity']]:
   if eid:states[eid]={'state':'off','attributes':{'friendly_name':eid.split('.')[1].replace('_',' ').title(),'supported_features':32,'supported_color_modes':['color_temp']}};meta[eid]={'area_id':z['key']}
 states['select.lightlayer_mode']={'state':'home','attributes':{}}
+states['automation.chime']={'state':'on','attributes':{'friendly_name':'Chime'}}
 states['light.free']={'state':'off','attributes':{'friendly_name':'Free bulb'}};meta['light.free']={'area_id':'hall'}
 meta['light.hall_1']['hidden_by']='integration'
 meta['binary_sensor.presence']['hidden_by']='integration'
@@ -138,6 +139,33 @@ with sync_playwright() as pw:
  assert page.locator('#lightlayer-local-0 [data-behavior-path="action.duration_seconds"]').input_value()=='300'
  assert 'Gradual switch-off' in page.locator('[data-draft-graph]').inner_text()
  page.locator('#lightlayer-local-0').scroll_into_view_if_needed();page.screenshot(path=str(root/'timed_when.png'))
+ # Select an automation before a timed action and verify the actual editor draft.
+ card = page.locator('#lightlayer-local-0')
+ def action_field(path):
+  return card.locator(f'[data-behavior-path="{path}"]')
+ choose_value(action_field('action.type'), 'automation')
+ choose_value(action_field('action.automation_entity'), 'automation.chime')
+ card.locator('[data-action="add-extra"]').click()
+ choose_value(action_field('execution_mode'), 'sequential')
+ choose_value(action_field('extra_actions.0.type'), 'delayed_off')
+ assert 'completed' in card.inner_text()
+ assert not action_field('action.type').locator('option[value="slow_off"]').count()
+ duration = action_field('extra_actions.0.duration_seconds')
+ duration.fill('90')
+ duration.press('Tab')
+ assert '90 s' in page.locator('[data-draft-graph]').inner_text()
+ assert 'Trigger automation → Delayed OFF' in card.locator(':scope > summary').inner_text()
+ assert page.evaluate("""() => {
+  const rule = document.querySelector('lightlayer-panel')._draft.rules[0];
+  return rule.action.automation_entity === 'automation.chime' && rule.execution_mode === 'sequential'
+      && rule.extra_actions[0].duration_seconds === 90;
+ }""")
+ choose_value(action_field('extra_actions.0.type'), 'slow_off')
+ assert duration.input_value() == '300'
+ assert 'Fade-out duration (seconds)' in card.inner_text()
+ card.locator('[data-action="remove-extra"]').click()
+ assert action_field('execution_mode').count() == 0
+ choose_value(action_field('action.type'), 'slow_off')
  page.locator('#behavior-add-toggle').click();page.locator('[data-kind="when"]').click()
  choose_value(page.locator('#lightlayer-local-1 [data-behavior-path="trigger.gesture"]'), 'toggle')
  choose_value(page.locator('#lightlayer-local-1 [data-behavior-path="action.type"]'), 'toggle')

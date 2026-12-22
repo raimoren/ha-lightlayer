@@ -1,4 +1,4 @@
-"""Saved wake-up status and isolated draft simulation with a mocked HA session."""
+"""Wake-up status, draft simulation and deliberate device tests with a mocked HA session."""
 import json
 import os
 from pathlib import Path
@@ -39,6 +39,121 @@ states = {
 cs = json.loads((component / 'frontend/locales/cs.json').read_text())
 
 
+def live_test(page, row, translate):
+    """Only an explicit Start may run the saved plan. A late start still needs a stop."""
+    page.evaluate('''() => {
+        const ws = panel._hass.callWS;
+        window.live = {
+            calls: [], state: "running",
+            plan: {ready:true, duration:10, plan_id:"plan-1", targets:[
+                {entity_id:"light.bulb", start_brightness:3, end_brightness:77,
+                 start_kelvin:2110, end_kelvin:3800, reason:null}
+            ]}
+        };
+        panel._hass.callWS = async msg => {
+            if (msg.type !== "lightlayer/wake_test") return ws(msg);
+            live.calls.push(msg);
+            if (msg.action === "preview") return live.plan;
+            if (msg.action === "start") {
+                if (live.rejectStart) throw new Error("plan expired");
+                if (live.delay) await new Promise(resolve=>{live.resolve=resolve});
+                return {state:"running",test_id:"test-1"};
+            }
+            if (msg.action === "stop") {
+                live.state="cancelled";
+                return {state:"stopping",test_id:"test-1",restored:false};
+            }
+            return {state:live.state,test_id:"test-1",restored:live.state==="cancelled"};
+        };
+    }''')
+    review = row.locator('[data-action=live-wake]')
+    dialog = page.locator('dialog.wake-test')
+    start = dialog.locator('[data-wake-start]')
+    stop = dialog.locator('[data-wake-stop]')
+    close = dialog.locator('[data-wake-close]')
+    review.click()
+    start.wait_for()
+    assert translate('Start live test') == start.inner_text()
+    assert all(text in dialog.inner_text() for text in ['Room', 'Morning', 'Bulb', 'light.bulb',
+                                                        '3% → 77%', '2110 → 3800 K', '10'])
+    assert dialog.evaluate('d=>d.scrollWidth<=d.clientWidth+1')
+    assert page.evaluate('live.calls') == [dict(type='lightlayer/wake_test', entry_id='demo',
+                                               light_key='room', behavior_id='alarm', action='preview')]
+    page.keyboard.press('Escape')
+    dialog.wait_for(state='detached')
+    assert page.evaluate('live.calls.length') == 1
+    review.click()
+    start.click()
+    stop.wait_for()
+    assert not start.is_visible()
+    assert page.evaluate("live.calls.some(m=>m.action==='start' && m.confirm && m.plan_id==='plan-1')")
+    stop.click()
+    dialog.get_by_text(translate('Test lights switched off.'), exact=False).wait_for()
+    assert page.evaluate("live.calls.some(m=>m.action==='stop' && m.test_id==='test-1')")
+    close.click()
+    dialog.wait_for(state='detached')
+
+    page.evaluate('live.state="interrupted"')
+    review.click()
+    start.click()
+    dialog.get_by_text(translate('Interrupted'), exact=False).wait_for()
+    assert translate('Check the lights. They may still be on.') in dialog.inner_text()
+    assert not stop.is_visible()
+    close.click()
+    dialog.wait_for(state='detached')
+    assert page.evaluate("live.calls.at(-1).action") == 'status'
+
+    page.evaluate('live.state="running"')
+    review.click()
+    start.click()
+    dialog.get_by_text(translate('Running now')).wait_for()
+    close.click()
+    dialog.wait_for(state='detached')
+    assert page.evaluate("live.calls.at(-1).action") == 'stop'
+
+    page.evaluate('live.state="running"')
+    review.click()
+    start.click()
+    dialog.get_by_text(translate('Running now')).wait_for()
+    page.evaluate('panel._render()')
+    dialog.wait_for(state='detached')
+    assert page.evaluate("live.calls.at(-1).action") == 'stop'
+
+    page.evaluate('live.delay=true')
+    review.click()
+    start.click()
+    page.wait_for_function('!!live.resolve')
+    page.keyboard.press('Escape')
+    dialog.wait_for(state='detached')
+    page.evaluate('live.resolve()')
+    page.wait_for_function("live.calls.at(-1).action==='stop'")
+    assert page.evaluate("live.calls.at(-1).test_id") == "test-1"
+
+    page.evaluate('live.rejectStart=true')
+    review.click()
+    start.click()
+    dialog.get_by_text(translate('Could not verify the test settings. Close this dialog and try again.'),
+                       exact=False).wait_for()
+    assert not start.is_visible() and not stop.is_visible()
+    close.click()
+    dialog.wait_for(state='detached')
+    page.evaluate('delete live.plan.targets[0].end_brightness')
+    review.click()
+    dialog.get_by_text(translate('Could not verify the test settings. Close this dialog and try again.')).wait_for()
+    assert not start.is_visible()
+    close.click()
+    dialog.wait_for(state='detached')
+    for reason, message in [('not_dimmable', 'This output cannot be dimmed.'),
+                            ('unavailable', 'Output unavailable')]:
+        page.evaluate('reason=>{live.plan.ready=false;live.plan.targets[0].reason=reason}', reason)
+        review.click()
+        dialog.get_by_text(translate(message)).wait_for()
+        assert not start.is_visible() and not stop.is_visible()
+        close.click()
+        dialog.wait_for(state='detached')
+        assert page.evaluate("live.calls.at(-1).action") == 'preview'
+
+
 def exercise(browser, lang, width):
     page = browser.new_page(viewport={'width': width, 'height': 820}, timezone_id='UTC')
     page.set_default_timeout(5000)
@@ -50,7 +165,7 @@ def exercise(browser, lang, width):
     page.evaluate('''([lang, data, states])=>{
         window.panel=document.querySelector('lightlayer-panel');
         window.calls=[];
-        panel.hass={locale:{language:lang},config:{time_zone:'Europe/Prague'},states,
+        panel.hass={user:{is_admin:true},locale:{language:lang},config:{time_zone:'Europe/Prague'},states,
             callWS:async msg=>{calls.push(msg.type); return data},
             callService:async()=>calls.push("service")};
     }''', [lang, data, states])
@@ -70,10 +185,18 @@ def exercise(browser, lang, width):
     status = row.locator('[data-behavior-runtime]')
     assert translate('Scheduled') in status.inner_text()
     assert translate('Fade start already passed') not in status.inner_text()
+    live_test(page, row, translate)
     row.locator('[data-behavior-path=end_brightness]').fill('81')
     row.locator('[data-behavior-path=end_brightness]').blur()
     before = page.evaluate('JSON.stringify(panel._draft)')
     assert page.evaluate('panel._dirty')
+    page.evaluate('live.calls.length=0')
+    row.locator('[data-action=live-wake]').click()
+    live = page.locator('dialog.wake-test')
+    assert translate('Enable the wake-up and save the light before testing it.') in live.inner_text()
+    assert not live.locator('[data-wake-start]').is_visible()
+    live.locator('[data-wake-close]').click()
+    live.wait_for(state='detached')
     page.evaluate('''()=>{
         const b=panel._hass.states['light.room'].attributes.behaviors[1];
         Object.assign(b,{status:'cancelled',reason:'physical',next_alarm:b.alarm});
@@ -102,6 +225,9 @@ def exercise(browser, lang, width):
     dialog.wait_for(state='detached')
     assert before == page.evaluate('JSON.stringify(panel._draft)')
     assert page.evaluate('panel._dirty && calls.every(c=>c==="lightlayer/area_assignments")')
+    assert not page.evaluate('live.calls.length')
+    page.evaluate('panel._hass.user.is_admin=false;panel._render()')
+    assert not row.locator('[data-action=live-wake]').count()
     assert not errors, errors
     page.close()
 
@@ -113,4 +239,4 @@ with sync_playwright() as pw:
     exercise(browser, 'en', 1320)
     exercise(browser, 'cs', 390)
     browser.close()
-print('Wake-up status, HA local time and draft-only simulation passed in English and Czech.')
+print('Wake-up status, isolated draft simulation and explicit live test flow passed in English and Czech.')

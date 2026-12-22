@@ -116,6 +116,16 @@ Check the light card or open its saved Wake up behavior for the source, start, t
 
 Use **Test behavior** in the editor to play a 10-second simulation of the current draft. Pause, scrub or close it at any time. It previews the brightness and optional color temperature before individual bulb adjustments. It does not send commands, check physical availability or change the scheduled alarm.
 
+### Test a saved wake-up on real lights
+
+Available from **1.0.1 RC1**. Start with one non-critical light. Home Assistant automations that react to the bulb changing state may run during a live test.
+
+1. As an administrator, save an enabled **Wake up** behavior. Switch off the bulbs and leave their supply on. Every target must be available and dimmable. Wait for any other effect to finish.
+2. Select **Test on real lights…**. Check each output, its brightness range and the color temperature, where supported. Opening this dialog sends no light commands.
+3. Choose **Start live test** to run a five-step fade over 10 seconds. Choose **Stop test** to end it early. Closing the dialog requests a stop. The server limits the test even if the browser disconnects.
+
+The test leaves the scheduled alarm and its last result intact. It does not simulate a button press or switch the supply relay. A manual command or a real effect takes priority. LightLayer only switches a bulb off again if it can still attribute the reported state to the test. If the panel cannot confirm the result, check the lights yourself.
+
 ## Import a configuration backup
 
 Open **Settings → Configuration backups → Choose JSON file** for the target controller. A review dialog lists each backed-up light by name and labels it **New**, **Update** (matching stable ID with different saved settings), or **No change** (matching normalized saved light configuration). Formatting and omitted defaults do not count as changes. Identical lights are kept intact; they may still be selected for separately opted-in shared sections. Uncheck any lights you want to leave untouched. Use the small warning icon to read which Home Assistant entities are missing or unavailable, or which MQTT devices are missing. These reference warnings do not prevent import. Ordinary configuration validation still rejects malformed backups, overlapping outputs, invalid area assignments, and concurrent edits.

@@ -62,11 +62,14 @@ def replacement_plan(channels, shared, light_key, group, resolved, preset_id, re
         raise ValueError('Use the dedicated device setup for this input')
     mode = preset['gesture']
     old_by_id = {source_identity(s): s for s in old}
+    exposed = next((s for s in old if s.get('expose_gestures')), None)
     new = []
     for source in resolved:
         # Keep harmless existing fields on unchanged identities, but let the
         # reviewed preset own its gesture mode and press edge.
         source = {**old_by_id.get(source_identity(source), {}), **deepcopy(source), 'preferred_double': mode}
+        if exposed:
+            source.update(expose_gestures=True, gesture_mode=exposed.get('gesture_mode', 'auto'))
         new.append(source)
     new_by_id = {source_identity(s): s for s in new}
     if len(new_by_id) != len(new):

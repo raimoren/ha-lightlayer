@@ -1,0 +1,71 @@
+# Ovladače, gesta a akce
+
+[English](CONTROLS.md)
+
+Dvojklikem na vypínač můžeš třeba ztlumit světlo v pracovně a zároveň spustit skript, který zatáhne žaluzie. Pokud má o žaluziích rozhodnout Home Assistant, může místo přímého volání skriptu reagovat na událost dvojkliku.
+
+## Světlo a další akce na jeden dvojklik
+
+1. V LightLayer otevři světlo a připoj vypínač. Přidej místní chování **Když**, vyber vstup a **Dvojklik (automaticky)**.
+2. Jako první akci nastav rozsvícení a požadovaný jas.
+3. Klikni na **+ Přidat akci**, vyber **Spustit skript** a zvol skript pro žaluzie. Případně vyber **Spustit automatizaci**.
+4. V poli **Spouštění akcí** vyber **Současně** nebo **Postupně**. Ulož změny a vyzkoušej dvojklik.
+
+Pro stejné gesto se vždy použije první vyhovující pravidlo. Pokud se mají provést dvě akce, dej obě do jednoho pravidla. Podmínky a prodleva mezi spuštěními platí pro celou skupinu. K hlavní akci můžeš přidat až osm dalších. Přímo světlo ovládá nejvýš jedna akce. K ní můžeš přidat i scénu. Zkontroluj, zda scéna nepřepíše právě nastavený jas.
+
+- **Současně** spustí jednotlivé akce bez čekání na ostatní.
+- **Postupně** počká na odeslání běžných povelů světlu a na návrat každého volání služby v HA. Fyzické dokončení přechodu může trvat déle. U probouzení, dlouhého stmívání a odloženého zhasnutí stačí zahájení efektu. Skript spuštěný přes `script.turn_on` může běžet i během další akce. Pokud potřebuješ čekat na dokončení skriptu, sestav posloupnost v HA.
+- **Spustit automatizaci** používá `automation.trigger`. LightLayer nechává podmínky automatizace zapnuté, dokud nezaškrtneš **Přeskočit podmínky automatizace**. Vypnutou automatizaci přeskočí i tehdy. Přímé spuštění nepředává údaje z původního spouštěče.
+- Chyba nebo nedostupná entita se zaznamená a další akce mohou pokračovat. Při vypnutí správy nebo opětovném načtení se čekající akce zruší. Skript, který už v HA běží, může pokračovat.
+
+## Dvojklik jako událost v HA
+
+U připojeného ovladače zapni **Zpřístupnit gesta v Home Assistantu** a ulož změny. V HA najdi odpovídající entitu `event.*` integrace LightLayer. Jeden fyzický ovladač připojený k více světlům publikuje gesto jednou. Událost vznikne i bez místního pravidla a také v případě, že nevyhoví jeho podmínky. Během učení, testování vstupu a ochranné prodlevy po startu se povely potlačují.
+
+**Dvojklik (automaticky)** upřednostní naučený dvojklik ze zařízení. U kompatibilního vstupu může LightLayer poznat dvojklik i ze dvou samostatných stisků. Při softwarovém rozpoznání se s potvrzením jednoho stisku čeká do konce časového okna. Pokud stejný vypínač používáš u více světel, nastav u nich stejný způsob rozpoznání. Tasmota a speciální ovladače Matter s vyhrazenými funkcemi používají gesta zařízení.
+
+V HA přidej do automatizace spouštěč [Event received](https://www.home-assistant.io/triggers/event.received/), zvol entitu a typ `double_press`. V ukázce nahraď oba identifikátory vlastními.
+
+```yaml
+alias: Zatáhnout žaluzie dvojklikem
+triggers:
+  - trigger: event.received
+    target:
+      entity_id: event.lightlayer_pracovna_1_gestures
+    options:
+      event_type:
+        - double_press
+actions:
+  - action: cover.close_cover
+    target:
+      entity_id: cover.zaluzie_pracovna
+```
+
+Podle ovladače jsou k dispozici i `single_press`, `triple_press`, `long_press`, `release` a `rotate`. Atributy `method` a `count` slouží k diagnostice. Stav entity je čas poslední události. Při dvou dvojklikách za sebou se změní čas, ale hodnota `event_type` zůstane stejná. Samotná změna tohoto atributu proto nestačí.
+
+**Předej stejnou práci do HA jen jednou.** Když automatizace poslouchá událost, vynech pro ni přímé volání v LightLayer. Gesto může dál ovládat světlo a přímo spustit jiný skript. U více připojených světel nastav přímé volání jen u jednoho. Nepoužívej výstup automatizace jako vstup téhož pravidla.
+
+## Samostatný ovladač bez světla
+
+Otevři **Samostatné ovladače → + Přidat ovladač**, zadej název a připoj alespoň jeden vstup. Pro pouhé předávání gest zapni jejich zpřístupnění a klikni na **Uložit ovladač**. Pravidlo není potřeba. Můžeš také přidat chování **Když** pro stisk a spustit automatizaci, skript nebo změnit režim domácnosti. Nevytváří se virtuální světlo. Pokud už je ovladač připojený ke světlu, nastav gesta přímo tam.
+
+## Další akce místních pravidel
+
+- **Spustit chování** vybere uložené a povolené **Probouzení** nebo **Dokud** u stejného světla. Pro **Dokud** musí právě platit podmínky. Vyšší priorita má přednost. Běžné ruční ovládání může efekt přerušit.
+- **Ukončit chování** cílí na vybrané aktivní chování. Pro zrušení časovače zvol **Odložené nebo postupné zhasnutí**.
+- **Nastavit režim domácnosti** změní režim příslušného řadiče. Pravidlo spuštěné změnou režimu jej nemůže samo změnit.
+- **Jednorázově použít schéma** rozsvítí světlo podle aktuálních hodnot zvoleného schématu. Trvalé přiřazení schématu zůstane stejné.
+
+Přímá volání a kombinace akcí jsou k dispozici v místních pravidlech. Ve sdíleném pravidle s více cíli by se stejné volání mohlo provést pro každé světlo zvlášť.
+
+## Když se sejde několik požadavků
+
+Ruční povel může přerušit probíhající efekt. U automatických chování rozhoduje vyšší číslo. Výchozí priority jsou 80 pro **Dokud**, 50 pro **Probouzení**, 40 pro časované zhasnutí a 20 pro pohyb nebo přítomnost. V editoru lze u chování zvolit 1 až 100. Při shodě rozhoduje pořadí uložených chování. Časované zhasnutí má pevnou prioritu a při shodě pokračuje. Průběžná úprava světla podle schématu počká, dokud efekt neskončí.
+
+Čidlo pohybu tak ve výchozím nastavení nepřeruší buzení. Naplánované buzení přeskočené kvůli výstraze se samo později nespustí. Podmínka **Dokud** se po změně stavu vyhodnotí znovu. Ruční přerušení ji potlačí, dokud podmínka nepřestane platit. Při ručním ukončení efektu se neposílá dodatečný povel k rozsvícení. Po běžném skončení podmínky se použije nastavená obnova stavu.
+
+## Stav a výsledek efektu v HA
+
+V pokročilém nastavení světla lze volitelně zpřístupnit stav chování. Vznikne senzor se stavem `idle`, `wake_up`, `while`, `slow_off` nebo `delayed_off` a samostatná entita událostí. V atributech senzoru najdeš aktivní chování, ruční zásah, pozastavení reakce na pohyb, schéma, období, zbývající čas do zhasnutí a příští naplánovaný budík. Odpočet je orientační. Pro přesnější zobrazení použij čas `sleep_fade_ends_at`.
+
+Pro automatizaci po dokončení buzení vyber událost `completed` u entity efektů a ověř atribut `effect` s hodnotou `wake_up`. Přerušení, přeskočení a selhání mají vlastní výsledky `cancelled`, `skipped` a `failed`. Dokončení znamená, že LightLayer dokončil odesílání povelů. Skutečný stav žárovky ověř z její entity. Pozastavené řízení znepřístupní údaje o efektu. Restart nepřehrává staré události.

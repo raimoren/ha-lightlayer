@@ -1,6 +1,271 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _importWarning(warnings){
+    if(!warnings?.length)return '';
+    const description=warnings.map(w=>w.kind==='missing_entity'?this._t("Missing HA entity: {0}",{0:w.id}):w.kind==='missing_device'?this._t("Missing HA device: {0}",{0:w.id}):this._t("HA entity has no usable state: {0}",{0:w.id})).join('\n');
+    return `<span class="import-warning" role="img" tabindex="0" title="${esc(description)}" aria-label="${esc(description)}">⚠</span>`;
+  },
+  _importDialogMarkup(){
+    const p=this._importPreview;if(!p)return '';
+    const b=p.backup,previous=new Map(p.preview.lights.map(z=>[z.key,z]));
+    const items=(key)=>Array.isArray(b[key])?b[key].map((x,i)=>`<div class="import-item" data-import-item="${key}" data-index="${i}">${esc(x?.name||x?.id||this._t("Unnamed item"))}${key==='shared_behaviors'?this._importWarning(p.preview.shared_warnings?.[i]):''}</div>`).join(''):'';
+    const section=(key,title,description)=>Array.isArray(b[key])?`<div class="import-option"><label><input type="checkbox" data-import-option="${key}"><span>${title} <span data-import-section-count="${key}"></span></span></label><span class="small">${description}</span>${items(key)}</div>`:'';
+    return `<dialog class="import-dialog" id="import-dialog" aria-labelledby="import-title" aria-describedby="import-description">
+      <header class="import-header"><h2 id="import-title">${this._html("Review configuration import")}</h2><p id="import-description" class="hint">${esc(p.filename)} · ${esc(p.controller)}</p></header>
+      <div class="import-body"><p class="hint">${this._html("Matching light IDs are compared with saved light settings. No change refers to the light itself; shared sections are imported separately. Unselected lights are kept. Missing entities are warnings, not import errors.")}</p>
+      <label class="import-select-all"><input type="checkbox" data-import-all> ${this._html("Select all lights")}</label>
+      <div class="import-list">${b.managed_lights.map(z=>{const row=previous.get(z.key),merge=row.existing_name!==null,status=row.status==='unchanged'?'unchanged':row.status==='new'?'create':'merge';return `<div class="import-row"><label><input type="checkbox" data-import-light="${esc(z.key)}"><span class="grow"><strong>${esc(z.name||z.key)}</strong>${merge&&row.existing_name!==z.name?`<span class="small">${this._html("Existing light: {0}",{0:esc(row.existing_name)})}</span>`:''}</span></label>${this._importWarning(row.warnings)}<span class="import-mode ${status}">${status==='unchanged'?this._html("No change"):status==='create'?this._html("New"):this._html("Update")}</span></div>`;}).join('')}</div>
+      ${Array.isArray(b.standalone_controls)||Array.isArray(b.lighting_schemes)||Array.isArray(b.shared_behaviors)||b.visibility_policy?`<div class="import-options"><h3>${this._html("Also import")}</h3>
+      ${section('lighting_schemes',this._html("Lighting schemes"),this._html("Restore scheme assignments for the selected lights; existing assignments may be replaced."))}
+      ${section('standalone_controls',this._html("Standalone controls"),this._html("Replace all standalone controls, including their actions. This applies independently of the lights you select."))}
+      ${section('shared_behaviors',this._html("Shared behaviors"),this._html("Restore shared behavior assignments for the selected lights; existing assignments may be replaced."))}
+      ${b.visibility_policy?`<div class="import-option"><label><input type="checkbox" data-import-option="visibility_policy"><span>${this._html("Device visibility policy")}</span></label><span class="small" data-import-visibility-note></span></div>`:''}</div>`:''}
+      <p class="hint" style="margin:14px 0 0">${this._html("Back up your current configuration first. Import reloads LightLayer but does not intentionally switch lights or relays.")}</p>
+      <div class="alert error" data-import-error role="alert" hidden></div></div>
+      <footer class="import-footer"><span class="small" data-import-summary aria-live="polite"></span><div class="inline"><button class="btn" data-import-cancel>${this._html("Cancel")}</button><button class="btn primary" data-import-submit>${this._html("Import selected")}</button></div></footer>
+      </dialog>`;
+  },
+  _importScope(key){
+    const p=this._importPreview,items=p.backup[key];if(!Array.isArray(items))return [];
+    const all=p.selected.size===p.backup.managed_lights.length;
+    return items.flatMap((item,index)=>{
+      if(all||!Array.isArray(item?.targets))return [{index,item}];
+      const targets=item.targets.filter(k=>p.selected.has(k));
+      return targets.length?[{index,item:{...item,targets}}]:[];
+    });
+  },
+  _importVisibilityAllowed(){const p=this._importPreview;return p.selected.size===p.backup.managed_lights.length&&p.preview.existing_keys.every(k=>p.selected.has(k));},
+  _updateImportPreview(){
+    const p=this._importPreview,d=this.shadowRoot.getElementById('import-dialog');if(!p||!d)return;
+    const all=d.querySelector('[data-import-all]');all.checked=p.selected.size===p.backup.managed_lights.length;all.indeterminate=p.selected.size>0&&!all.checked;all.disabled=p.applying;
+    for(const input of d.querySelectorAll('[data-import-light]')){input.checked=p.selected.has(input.dataset.importLight);input.disabled=p.applying;}
+    for(const input of d.querySelectorAll('[data-import-option]')){
+      const key=input.dataset.importOption,visibility=key==='visibility_policy';
+      const allowed=key==='standalone_controls'||p.selected.size>0&&(!visibility||this._importVisibilityAllowed());
+      if(!allowed)p.options[key]=false;
+      input.checked=!!p.options[key];input.disabled=!allowed||p.applying;
+      if(visibility){d.querySelector('[data-import-visibility-note]').textContent=allowed?this._t("Restore the controller-wide visibility policy."):this._t("Select all backup lights, including every existing controller light, to restore visibility.");continue;}
+      const scope=this._importScope(key),indexes=new Set(scope.map(x=>x.index));
+      d.querySelector(`[data-import-section-count="${key}"]`).textContent=`(${scope.length})`;
+      for(const row of d.querySelectorAll(`[data-import-item="${key}"]`))row.hidden=!indexes.has(Number(row.dataset.index));
+    }
+    const selected=p.preview.lights.filter(z=>p.selected.has(z.key)),created=selected.filter(z=>z.status==='new').length,unchanged=selected.filter(z=>z.status==='unchanged').length;
+    d.querySelector('[data-import-summary]').textContent=this._t("{0} selected · {1} new · {2} update · {3} no change",{0:selected.length,1:created,2:selected.length-created-unchanged,3:unchanged});
+    d.querySelector('[data-import-cancel]').disabled=p.applying;
+    const submit=d.querySelector('[data-import-submit]');submit.disabled=(!selected.length&&!p.options.standalone_controls)||p.applying;submit.textContent=p.applying?this._t("Importing…"):this._t("Import selected");
+    const error=d.querySelector('[data-import-error]');error.hidden=!p.error;error.textContent=p.error||'';
+  },
+  _bindImportPreview(){
+    const p=this._importPreview,d=this.shadowRoot.getElementById('import-dialog');if(!p||!d)return;
+    const cancel=()=>{if(p.applying)return;d.close();this._importPreview=null;this._render();this.shadowRoot.querySelector(`[data-action="choose-backup"][data-entry-id="${CSS.escape(p.entryId)}"]`)?.focus();};
+    d.addEventListener('cancel',e=>{e.preventDefault();cancel();});d.querySelector('[data-import-cancel]').addEventListener('click',cancel);
+    d.querySelector('[data-import-all]').addEventListener('change',e=>{p.selected=new Set(e.target.checked?p.backup.managed_lights.map(z=>z.key):[]);this._updateImportPreview();});
+    for(const input of d.querySelectorAll('[data-import-light]'))input.addEventListener('change',()=>{if(input.checked)p.selected.add(input.dataset.importLight);else p.selected.delete(input.dataset.importLight);this._updateImportPreview();});
+    for(const input of d.querySelectorAll('[data-import-option]'))input.addEventListener('change',()=>{p.options[input.dataset.importOption]=input.checked;this._updateImportPreview();});
+    d.querySelector('[data-import-submit]').addEventListener('click',()=>this._applyImportPreview());
+    this._updateImportPreview();d.showModal();
+  },
+  async _importBackup(fileInput){
+    const file=fileInput.files?.[0],entryId=fileInput.dataset.importController;if(!file||this._busy||this._importPreview)return;
+    fileInput.value='';
+    if(this._dirty||this._sharedDirty||this._visibilityDirty){this._error=this._t("Save or discard unsaved changes before importing.");this._render();return;}
+    this._busy=true;this._error='';this._message='';this._render();
+    try{
+      if(file.size>250000)throw new Error(this._t("Backup exceeds 250 KB"));
+      const backup=JSON.parse(await file.text());
+      if(backup?.schema_version!==4||!Array.isArray(backup.managed_lights)||!backup.managed_lights.length&&!backup.standalone_controls?.length)throw new Error(this._t("Use a v4 backup containing lights or standalone controls."));
+      const preview=await this._ws('import_preview',{entry_id:entryId,backup});
+      this._importPreview={backup,preview,entryId,filename:file.name,controller:this._entries.find(e=>e.id===entryId)?.title||entryId,selected:new Set(backup.managed_lights.map(z=>z.key)),options:{},applying:false,error:''};
+    }catch(e){this._error=this._t("Import failed: {0}",{0:String(e.message||e)});}
+    finally{this._busy=false;this._render();}
+  },
+  async _applyImportPreview(){
+    const p=this._importPreview;if(!p||p.applying||(!p.selected.size&&!p.options.standalone_controls))return;
+    const backup={schema_version:p.backup.schema_version,name:p.backup.name,managed_lights:p.backup.managed_lights.filter(z=>p.selected.has(z.key))};
+    const import_profiles=!!p.options.lighting_schemes,import_rules=!!p.options.shared_behaviors,import_visibility=!!p.options.visibility_policy&&this._importVisibilityAllowed();
+    const restore_standalone=!!p.options.standalone_controls&&Array.isArray(p.backup.standalone_controls);
+    if(restore_standalone)backup.standalone_controls=p.backup.standalone_controls;
+    if(import_profiles)backup.lighting_schemes=this._importScope('lighting_schemes').map(x=>x.item);
+    if(import_rules)backup.shared_behaviors=this._importScope('shared_behaviors').map(x=>x.item);
+    if(import_visibility)backup.visibility_policy=p.backup.visibility_policy;
+    p.applying=true;p.error='';this._busy=true;this._updateImportPreview();
+    try{
+      const result=await this._ws('import_backup',{entry_id:p.entryId,backup,import_profiles,import_rules,import_visibility,restore_standalone,revision:p.preview.revision});
+      this.shadowRoot.getElementById('import-dialog')?.close();this._importPreview=null;this._busy=false;await this._load();this._mode='controllers';
+      this._message=this._t("Imported {0} new · Updated {1} · Unchanged {8}. {2} lights total.{3}{4}{5}{6}{7}",{0:(result.created),1:(result.updated),2:(result.total),8:(result.unchanged??0),3:(result.profiles_imported?this._t(" Lighting schemes imported."):''),4:(result.rules_imported?this._t(" Shared behaviors imported."):''),5:(result.visibility_imported?this._t(" Visibility policy imported."):''),6:(result.visibility_warnings?.length?' '+result.visibility_warnings.join('; '):''),7:(result.rename_warnings?.length?' '+this._t(" HA ID rename failed for: ")+result.rename_warnings.join(', '):'')});if(restore_standalone)this._message+=' '+this._t("Standalone controls restored.");if(result.area_warnings?.length)this._message+=' '+this._t("Area assignment could not be applied for: {0}",{0:result.area_warnings.join(', ')});this._render();
+    }catch(e){p.error=this._t("Import failed: {0}",{0:String(e.message||e)});p.applying=false;this._busy=false;this._updateImportPreview();this.shadowRoot.querySelector('[data-import-error]')?.scrollIntoView({block:'nearest'});}
+    finally{this._busy=false;}
+  },
+  _standalonePage(){
+    const controls=this._entry?.standalone_controls||[];
+    return `<div class="page-title"><div><h1>${this._html("Standalone controls")}</h1>
+      <p>${this._html("Use a switch or remote in Home Assistant without creating a light.")}</p></div>
+      <button class="btn primary" data-action="edit-standalone" ${!this._entryId?'disabled':''}>${this._html("+ Add control")}</button></div>
+      ${controls.map(c=>`<div class="card row"><div class="grow"><h2>${esc(c.name)}</h2>
+        <div class="meta">${c.management_enabled===false?this._html("Disabled"):this._html("Enabled")} · ${this._html("Linked controls ({0})",{0:this._inputGroups(c.sources).length})}</div>
+        ${(c.rules||[]).filter(r=>r.enabled!==false).map(r=>`<div class="small">${esc(r.name)} → ${esc(this._assignedAction(r))}</div>`).join('')}</div>
+        <button class="btn" data-action="edit-standalone" data-key="${esc(c.key)}">${this._html("Edit")}</button></div>`).join('')}`;
+  },
+  _standaloneEditor(){
+    const d=this._draft;
+    return `<button class="quick-link" data-global="standalone">‹ ${this._html("Standalone controls")}</button>
+      <div class="page-title"><h1>${esc(d.name||this._t("New control"))}</h1>
+      ${this._zoneKey?`<button class="btn danger" data-action="delete-zone">${this._html("Delete control")}</button>`:''}</div>
+      <div class="card"><div class="grid">${this._field('name',this._t("Name"))}${this._field('management_enabled',this._t("Enabled"),'check')}</div>
+      <p class="hint">${this._html("Link your button, then publish its gestures to Home Assistant or add a When behavior.")}</p></div>
+      <section class="stage" id="lightlayer-inputs">${this._inputs()}
+      ${this._inputLearningCurrent()?'':this._capabilityProgressMarkup()+this._doubleTestMarkup()+this._calibrationMarkup()}</section>
+      ${this._behaviorEditor()}
+      <details class="stage"><summary>${this._html("Gesture detection")}</summary><div class="grid">
+      ${this._field('debounce_ms',this._t("Input debounce (ms)"),'number',{min:0,max:5000,step:50})}
+      ${this._field('startup_ignore_seconds',this._t("Ignore inputs after HA restart (s)"),'number',{min:0,max:30})}
+      ${this._gestureTiming()}</div></details>
+      <div class="bar"><span class="small grow">${this._dirty?this._t("● Unsaved changes"):this._t("All settings saved")}</span>
+      <button class="btn" data-global="standalone">${this._html("Cancel")}</button>
+      <button class="btn primary" data-action="save-zone" ${!this._dirty||this._busy||this._learning?'disabled':''}>${this._html("Save control")}</button></div>`;
+  },
+  _gestureTiming(){
+    return this._field('double_press_window_ms',this._t("Double tap window (ms)"),'number',{min:300,max:1500,step:50})
+      +this._field('double_press_debounce_ms',this._t("Double tap minimum gap (ms)"),'number',{min:0,max:200,step:10});
+  },
+  async _saveStandalone(){
+    const d=this._draft;
+    if(!d.name.trim()||!d.sources.length){this._error=this._t("Enter a name and link at least one control.");this._render();return;}
+    this._busy=true;this._error='';this._message='';this._render();
+    try{
+      const result=await this._ws('save_zone',{entry_id:this._entryId,light_key:this._zoneKey,standalone:true,zone:d,revision:this._entry?.revision||''});
+      this._zoneKey=result.light_key;this._dirty=false;this._busy=false;await this._load();
+      if(!this._error)this._message=this._t("Control saved.");
+    }catch(e){this._error=this._t("Save failed: {0}",{0:e.message||e});}
+    finally{this._busy=false;this._render();}
+  },
+  _inheritGestureSettings(source,existing){
+    const previous=existing.find(x=>x.expose_gestures)||existing.find(x=>x.gesture_mode);
+    if(previous){
+      source.expose_gestures=!!previous.expose_gestures;
+      source.gesture_mode=previous.gesture_mode||'auto';
+    }
+    return source;
+  },
+  _gestureExposure(group){
+    const source=group.items.find(x=>x.source.expose_gestures)?.source||group.items[0].source;
+    const native=source.kind==='tasmota_action'||!!source.remote_role;
+    const mode=native?'native':source.gesture_mode||'auto';
+    const options=[['auto',this._t("Double tap (auto)")],['native',this._t("Double tap (device)")],['software',this._t("Double tap (software)")]];
+    return `<div class="field"><label class="check"><input type="checkbox" data-expose-gestures="${esc(group.key)}" ${source.expose_gestures?'checked':''}>${this._html("Publish gestures to Home Assistant")}</label>
+      ${source.expose_gestures?`<select data-gesture-mode="${esc(group.key)}" aria-label="${this._html("Gesture detection")}" ${native?'disabled':''}>
+        ${options.map(([value,name])=>`<option value="${value}" ${mode===value?'selected':''}>${esc(name)}</option>`).join('')}</select>
+        <p class="hint">${this._html("In HA, choose the gesture entity and the Event received trigger. Select an event type such as double_press. Local actions still run.")}</p>`:''}</div>`;
+  },
+  _setGestureExposure(key,enabled,mode){
+    const group=this._inputGroups(this._draft.sources).find(g=>g.key===key);
+    if(!group)return;
+    for(const {source} of group.items){
+      source.expose_gestures=enabled;
+      source.gesture_mode=source.kind==='tasmota_action'||source.remote_role?'native':mode||source.gesture_mode||'auto';
+    }
+    this._dirty=true;this._render();
+  },
+  _newLocalAction(type){
+    const fixed={
+      automation:{automation_entity:'',skip_condition:false}, script:{script_entity:''}, scene:{scene_entity:''},
+      set_home_mode:{home_mode:'home'}, activate_behavior:{behavior_id:''}, cancel_behavior:{behavior_id:''}, apply_scheme:{scheme_id:''}
+    };
+    return {type,...(fixed[type]||{brightness_pct:0,kelvin:0,transition:-1,profile:'night',scene_entity:'',relay_entity:'',step_pct:5,step_kelvin:200})};
+  },
+  _linkedActionNames(){
+    return {
+      automation:this._t("Trigger automation"), script:this._t("Run script"), set_home_mode:this._t("Set home mode"),
+      activate_behavior:this._t("Start behavior"), cancel_behavior:this._t("Stop behavior"), apply_scheme:this._t("Apply scheme once")
+    };
+  },
+  _localActionChoices(rule,current,base){
+    const standalone=this._draft.standalone;
+    const others=[rule.action,...rule.extra_actions||[]].filter(a=>a&&a!==current);
+    const lighting=k=>!['automation','script','set_home_mode','scene','cancel_behavior'].includes(k);
+    const lightTaken=others.some(a=>lighting(a.type));
+    const choices=[...base,...Object.entries(this._linkedActionNames())];
+    return choices.filter(([k])=>{
+      if(standalone&&!['automation','script','set_home_mode'].includes(k))return false;
+      if(k===current.type)return true;
+      if(lightTaken&&lighting(k))return false;
+      if(k==='set_home_mode'&&(rule.trigger?.type==='home_mode'||others.some(a=>a.type===k)))return false;
+      return true;
+    });
+  },
+  _linkedActionFields(rule,action,path,f){
+    const kind=action.type;
+    const others=[rule.action,...rule.extra_actions||[]].filter(a=>a&&a!==action);
+    const field=(k,title,choices)=>f(path+'.'+k,title,action[k]||'',[['',this._t("Choose…")],...choices]);
+    if(['automation','script','scene'].includes(kind)){
+      const key=kind+'_entity';
+      const omit=new Set([rule.trigger?.entity_id,...others.map(a=>a[key])].filter(Boolean));
+      const ids=omit.size?[...new Set([...Object.keys(this._hass?.states||{}),...Object.keys(this._entityMeta)])].filter(id=>!omit.has(id)):null;
+      const label=kind==='automation'?this._t("Automation"):kind==='script'?this._t("Script"):this._t("Scene");
+      return f(path+'.'+key,label,action[key],null,'entity',{domains:[kind],restrict:ids})
+        +(kind==='automation'?f(path+'.skip_condition',this._t("Skip automation conditions"),!!action.skip_condition,null,'check'):'');
+    }
+    if(kind==='set_home_mode')return f(path+'.home_mode',this._t("Home mode"),action.home_mode||'home',this._modeChoices());
+    if(kind==='apply_scheme'){
+      const schemes=(this._sharedProfiles||[]).filter(s=>s.id);
+      return field('scheme_id',this._t("Lighting scheme"),schemes.map(s=>[s.id,s.name]))
+        +`<p class="hint">${this._html("Turn on using this scheme’s current values. The saved scheme stays the same.")}</p>`;
+    }
+    if(['activate_behavior','cancel_behavior'].includes(kind)){
+      const choices=(this._draft.behaviors||[]).filter(b=>b.id&&b.enabled!==false&&['wake_up','while'].includes(b.type)).map(b=>[b.id,b.name]);
+      if(kind==='cancel_behavior')choices.push(['__timed_off__',this._t("Delayed or gradual switch-off")]);
+      const available=choices.filter(([id])=>!others.some(a=>a.behavior_id===id));
+      if(action.behavior_id&&!available.some(([id])=>action.behavior_id===id))available.push([action.behavior_id,this._t("Disabled or missing behavior"),true]);
+      return field('behavior_id',this._t("Behavior"),available)+(available.length?'':`<p class="hint">${this._html("Save an enabled Wake up or While behavior first.")}</p>`);
+    }
+    return '';
+  },
+  _extraActionEditor(rule,i,f){
+    const extra=rule.extra_actions||[];
+    const rows=extra.map((action,j)=>{
+      const path='extra_actions.'+j;
+      const choices=this._localActionChoices(rule,action,[['scene',this._t("Run scene")]]);
+      return `<div class="grid">
+        ${f(path+'.type',this._t("Action {0}",{0:j+2}),action.type,choices)}
+        ${this._linkedActionFields(rule,action,path,f)}
+        <div class="inline">
+          <button class="btn" data-action="move-extra" data-index="${i}" data-extra="${j}" data-direction="-1" aria-label="${this._html("Move up")}" ${!j?'disabled':''}>↑</button>
+          <button class="btn" data-action="move-extra" data-index="${i}" data-extra="${j}" data-direction="1" aria-label="${this._html("Move down")}" ${j===extra.length-1?'disabled':''}>↓</button>
+          <button class="btn danger" data-action="remove-extra" data-index="${i}" data-extra="${j}">${this._html("Remove")}</button>
+        </div></div>`;
+    }).join('');
+    return `${rows}<div class="inline">
+      <button class="btn" data-action="add-extra" data-index="${i}" ${extra.length>=8?'disabled':''}>${this._html("+ Add action")}</button>
+      ${extra.length?f('execution_mode',this._t("Run actions"),rule.execution_mode||'parallel',[['parallel',this._t("In parallel")],['sequential',this._t("In order")]]):''}</div>
+      ${extra.length?`<p class="hint">${this._html("In order starts the primary action first. Scripts may keep running after the next action starts.")}</p>`:''}`;
+  },
+  _editExtraAction(kind,{index,extra,direction}){
+    const rule=this._draft.rules[Number(index)];
+    if(!rule)return;
+    const rows=rule.extra_actions??=[];
+    const i=Number(extra);
+    if(kind==='add-extra'){
+      if(rows.length>=8)return;
+      rows.push(this._newLocalAction('automation'));
+      rule.execution_mode??='parallel';
+    }else if(!rows[i])return;
+    else if(kind==='remove-extra'){
+      rows.splice(i,1);
+      if(!rows.length){delete rule.extra_actions;delete rule.execution_mode;}
+    }else{
+      const j=i+Number(direction);if(!rows[j])return;
+      [rows[i],rows[j]]=[rows[j],rows[i]];
+    }
+    this._dirty=true;this._render();
+  },
+  _behaviorPriority(r,f){
+    const value=r.priority??({motion:20,wake_up:50,while:80})[r.type];
+    return f('priority',this._t("Priority (1–100)"),value,null,'number',{min:1,max:100})
+      +`<p class="hint">${this._html("Higher priority wins. Ties follow the order shown. Manual control takes precedence.")}</p>`;
+  },
   _bind(){
+    this.shadowRoot.querySelectorAll('[data-expose-gestures]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.exposeGestures,x.checked)));
+    this.shadowRoot.querySelectorAll('[data-gesture-mode]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.gestureMode,true,x.value)));
     this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));
     this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
     this.shadowRoot.querySelectorAll('[data-view-filter]').forEach(bar=>{bar.querySelectorAll('input,select').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',()=>this._applyViewFilter(bar)));this._applyViewFilter(bar);});
@@ -25,7 +290,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelectorAll('[data-period-field],[data-period-day],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];if(x.hasAttribute('data-period-day')){const day=Number(x.dataset.periodDay);p.weekdays=p.weekdays.filter(d=>d!==day);if(x.checked)p.weekdays.push(day);}else p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;}this._periodChanged(scope);}));
     if(!this._scheduleDayListener){this._scheduleDayListener=e=>{const x=e.target;if(x.matches('[data-schedule-day]')){this._scheduleDay=Number(x.value);this._render();}};this.shadowRoot.addEventListener('change',this._scheduleDayListener);}
     this.shadowRoot.querySelectorAll('[data-field]').forEach(x=>x.addEventListener('change',()=>{
-      if(x.dataset.field==='name'&&this._zoneKey)return;
+      if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
       if(x.dataset.field==='area_id')this._setAreaSelection(x.value);
       else this._draft[x.dataset.field]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
       if(x.dataset.field==='lighting_type')this._error='';this._dirty=true;if(['area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume'].includes(x.dataset.field))this._render();else this._updateSave();}));
@@ -35,7 +300,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       link.policy=x.value;this._dirty=true;this._updateSave();
     }));
     this.shadowRoot.querySelectorAll('[data-press-edge]').forEach(x=>x.addEventListener('change',()=>{this._draft.sources[Number(x.dataset.pressEdge)].press_edge=x.value;this._dirty=true;this._updateSave();}));
-    this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action={type:x.value,brightness_pct:0,kelvin:0,transition:-1,profile:'night',scene_entity:'',relay_entity:'',step_pct:5,step_kelvin:200};}this._dirty=true;if(['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','color_mode','lux_entity','target','motion_adaptive'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action=this._newLocalAction(x.value);}if(path[0]==='extra_actions'&&key==='type')r.extra_actions[path[1]]=this._newLocalAction(x.value);this._dirty=true;if(path[0]==='extra_actions'||['automation_entity','scene_entity','script_entity','behavior_id'].includes(key)||['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','color_mode','lux_entity','target','motion_adaptive'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-tuning]').forEach(x=>x.addEventListener('change',()=>{
       const ent=x.dataset.tuning,key=x.dataset.tuneKey;
       this._draft.per_light[ent]??={};this._draft.per_light[ent][key]=key==='fade_strategy'?x.value:num(x.value);
@@ -87,7 +352,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const dev=this.shadowRoot.getElementById('learn-device');if(dev)dev.addEventListener('change',()=>{if(this._busy||this._learning)return;this._error='';this._inventoryReviewDevice='';this._setupChoice=null;this._deviceId=dev.value;this._tasmotaConsole='';this._tasmotaReview=null;this._tasmotaPlan=null;this._tasmotaChoice=null;this._tasmotaAutoDevice='';this._tasmotaReadState=null;this._tasmotaReadError='';this._tasmotaNeedsRead=false;this._tasmotaCompletion=null;this._tasmotaRolloutOrigin=null;this._tasmotaRelatedErrors={};this._tasmotaWizardOpen='';if(this._recipeUpdateReview?.tasmotaReview){this._recipeUpdateRequest=null;this._recipeUpdateReview=null;}this._firmwareRetest=null;this._remoteRole='';this._deviceInfo=null;this._doubleTest=null;this._inputCalibration=[];this._guidedResult=null;this._render();if(this._deviceId)this._scan();});
     const entry=this.shadowRoot.getElementById('entry-select');if(entry)entry.addEventListener('change',()=>{
       if(!this._guardEdits()){entry.value=this._entryId;return;}
-      this._wizardStep=null;this._wizardResumeStep=null;this._entryId=entry.value;this._resetLightsSelection();this._visibilityDraft=null;this._visibilityDirty=false;this._visibilityZone='';this._mapFocus='';this._mapArea='';this._simResult=null;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._sharedDirty=false;const first=this._zones[0];this._zoneKey=first?.key||'';this._draft=this._makeDraft(first);this._dirty=false;this._recipeUpdateReview=null;this._recipeUpdateRequest=null;this._render();if(['dashboard','switch-library'].includes(this._mode))this._refreshRecipeAvailability();});
+      this._wizardStep=null;this._wizardResumeStep=null;this._entryId=entry.value;this._resetLightsSelection();this._visibilityDraft=null;this._visibilityDirty=false;this._visibilityZone='';this._mapFocus='';this._mapArea='';this._simResult=null;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._sharedDirty=false;if(this._mode==='zone'&&this._draft?.standalone)this._mode='standalone';const first=this._zones[0];this._zoneKey=first?.key||'';this._draft=this._makeDraft(first);this._dirty=false;this._recipeUpdateReview=null;this._recipeUpdateRequest=null;this._render();if(['dashboard','switch-library'].includes(this._mode))this._refreshRecipeAvailability();});
   }
 ,
   // Wake-up times originate in HA, which may be in a different time zone than the browser.
@@ -215,6 +480,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     start();
   },
   async _act(action,button){
+    if(['add-extra','remove-extra','move-extra'].includes(action))return this._editExtraAction(action,button.dataset);
+    if(action==='edit-standalone'){this._chooseZone(button.dataset.key||'',true);return;}
     if(action==='test-wake')return this._previewWake(button);
     if(action==='link-setup-choice'){
       if(this._mode!=='zone'||this._busy||this._learning||this._inputLearningPending)return;
@@ -283,7 +550,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
 
     if(action==='zone-history'||action==='all-history'){const before=this._historyFilters;this._historyFilters={query:'',zone:action==='zone-history'?button.dataset.key:'',kind:''};this._global('activity');if(this._mode!=='activity')this._historyFilters=before;return;}
     if(action==='add-condition'||action==='remove-condition'){const r=this._draft.behaviors[Number(button.dataset.index)];r.conditions??=[];if(action==='add-condition')r.conditions.push({entity_id:'',condition:'on',empty_value:'',threshold:10,hysteresis:2});else r.conditions.splice(Number(button.dataset.condition),1);this._dirty=true;this._render();return;}
-    if(action==='add-behavior'){const kind=button.dataset.kind;if(!['when','wake_up','while','motion'].includes(kind)||kind==='motion'&&(this._draft.behaviors||[]).some(r=>r.type==='motion'))return;this._newBehavior(kind);this._dirty=true;this._render();const el=this.shadowRoot.getElementById(kind==='when'?`lightlayer-local-${this._draft.rules.length-1}`:`lightlayer-behavior-${this._draft.behaviors.length-1}`);if(el){el.open=true;el.scrollIntoView({block:'start'});}return;}
+    if(action==='add-behavior'){const kind=button.dataset.kind;if(this._draft.standalone&&kind!=='when'||!['when','wake_up','while','motion'].includes(kind)||kind==='motion'&&(this._draft.behaviors||[]).some(r=>r.type==='motion'))return;this._newBehavior(kind);this._dirty=true;this._render();const el=this.shadowRoot.getElementById(kind==='when'?`lightlayer-local-${this._draft.rules.length-1}`:`lightlayer-behavior-${this._draft.behaviors.length-1}`);if(el){el.open=true;el.scrollIntoView({block:'start'});}return;}
     if(action==='remove-behavior'||action==='move-behavior'){const rows=this._draft[button.dataset.scope];const i=Number(button.dataset.index);if(action==='remove-behavior'){rows.splice(i,1);}else{const j=i+Number(button.dataset.direction);if(j<0||j>=rows.length)return;[rows[i],rows[j]]=[rows[j],rows[i]];}this._dirty=true;this._render();return;}
 
     if(action==='cancel-sleep'){const entry=this._entryId;const key=button.dataset.sleepKey;button.disabled=true;try{await this._ws('cancel_sleep_fade',{entry_id:entry,light_key:key});}catch(e){this._error=e.message||String(e);this._render();}finally{button.disabled=false;}return;}
@@ -344,7 +611,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const entry=this._entries.find(e=>e.id===button.dataset.entryId);
       if(!entry)return;
       const blob=new Blob([JSON.stringify({schema_version:4,name:entry.title,managed_lights:entry.managed_lights.map(z=>({...z,area_id:Object.hasOwn(entry.entity_areas||{},z.key)?entry.entity_areas[z.key]||'':z.area_id})),
-        shared_behaviors:entry.shared_behaviors,lighting_schemes:entry.lighting_schemes,visibility_policy:entry.visibility_policy},null,2)],{type:'application/json'});
+        standalone_controls:entry.standalone_controls||[],shared_behaviors:entry.shared_behaviors,lighting_schemes:entry.lighting_schemes,visibility_policy:entry.visibility_policy},null,2)],{type:'application/json'});
       const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;
       a.download=`lightlayer-backup-${entry.id.slice(0,8)}.json`;a.click();URL.revokeObjectURL(url);return;
     }
@@ -417,7 +684,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='save-manual-preset'){await this._saveManualPreset();return;}
     if(action==='delete-switch-preset'){if(!window.confirm(this._t("Remove this saved recipe? Linked lights are not changed.")))return;try{await this._ws('switch_preset_delete',{preset_id:button.dataset.presetId});await this._loadSwitchLibrary();if(this._deviceId)await this._scan();}catch(e){this._error=String(e.message||e);this._render();}return;}
     if(action==='export-switch-presets'){const presets=(this._library?.presets||[]).filter(p=>p.origin==='learned').map(({id,...p})=>p);const url=URL.createObjectURL(new Blob([JSON.stringify({schema_version:1,presets},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='lightlayer-learned-recipes.json';a.click();URL.revokeObjectURL(url);return;}
-    if(action==='assign-input-behavior'){const s=this._draft?.sources?.[Number(button.dataset.index)],gesture=button.dataset.gesture;if(!s||this._learning||!this._inputGestures(this._draft,s).includes(gesture))return;const routes=this._gestureAssignments(this._draft,s,gesture);if(routes.local.length||routes.routed.length||routes.fallback||routes.sharedOnly)return;if((this._draft.rules||[]).length>=40){this._error=this._t("Input or rule limit reached.");this._render();return;}this._newBehavior('when');const rule=this._draft.rules.at(-1);Object.assign(rule,{name:this._gestureTitle(gesture),enabled:false,trigger:{type:'input',source:this._sourceId(s),gesture}});if(['toggle','on','off'].includes(gesture))rule.action.type=gesture;if(gesture==='rotate')rule.action={type:'brightness_step',step_pct:s.remote_role?.endsWith('_down')?-5:5};this._dirty=true;this._render();const el=this.shadowRoot.getElementById(`lightlayer-local-${this._draft.rules.length-1}`);if(el){el.open=true;el.scrollIntoView({block:'start'});}return;}
+    if(action==='assign-input-behavior'){const s=this._draft?.sources?.[Number(button.dataset.index)],gesture=button.dataset.gesture;if(!s||this._learning||!this._inputGestures(this._draft,s).includes(gesture))return;const routes=this._gestureAssignments(this._draft,s,gesture);if(routes.local.length||routes.routed.length||routes.fallback||routes.sharedOnly)return;if((this._draft.rules||[]).length>=40){this._error=this._t("Input or rule limit reached.");this._render();return;}this._newBehavior('when');const rule=this._draft.rules.at(-1);Object.assign(rule,{name:this._gestureTitle(gesture),enabled:false,trigger:{type:'input',source:this._sourceId(s),gesture}});if(!this._draft.standalone&&['toggle','on','off'].includes(gesture))rule.action.type=gesture;if(!this._draft.standalone&&gesture==='rotate')rule.action={type:'brightness_step',step_pct:s.remote_role?.endsWith('_down')?-5:5};this._dirty=true;this._render();const el=this.shadowRoot.getElementById(`lightlayer-local-${this._draft.rules.length-1}`);if(el){el.open=true;el.scrollIntoView({block:'start'});}return;}
     if(action==='recipe-updates-review'){const id=button.dataset.presetId,p=(this._library?.presets||[]).find(r=>r.id===id)||this._recipeAvailability?.offers?.find(r=>r.id===id);const tasmota=!!(p?.origin==='learned'&&p.device?.integrations?.includes('tasmota'));if(this._mode==='switch-library'&&!(['catalog','local'].includes(this._switchLibraryTab)&&this._catalogModel))this._switchLibraryTab='review';await this._checkRecipeUpdates(id,true,false,tasmota);this.shadowRoot.querySelector('.recipe-update-review')?.scrollIntoView({block:'nearest'});return;}
     if(action==='recipe-updates-refresh'){await this._checkRecipeUpdates(this._recipeUpdateReview?.presetId,true,!!this._recipeUpdateReview?.allowFirmwareMismatch,!!this._recipeUpdateReview?.tasmotaReview);return;}
     if(action==='recipe-updates-firmware'){const review=this._recipeUpdateReview;if(review&&!this._busy&&!this._learning)await this._checkRecipeUpdates(review.presetId,true,!review.allowFirmwareMismatch);return;}

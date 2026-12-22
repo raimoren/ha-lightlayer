@@ -1,11 +1,11 @@
 """Constants and sane, conservative defaults."""
 DOMAIN = 'lightlayer'
-PLATFORMS = ['light', 'select']
+PLATFORMS = ['light', 'select', 'event', 'sensor']
 VERSION = '1.0.0rc2'
 HOME_MODES = ('home', 'away', 'sleep', 'guest', 'vacation')
 MODE_EVENT = 'lightlayer_mode_changed'
 DEFAULTS = {
-    'management_enabled': True,
+    'management_enabled': True, 'expose_runtime': False,
     'lighting_type': 'auto', 'source_kind': 'mqtt_device', 'entity_behavior': 'toggle', 'default_when_enabled': True,
     'day_start': '07:00:00', 'evening_start': '18:00:00', 'night_start': '22:00:00',
     'schedule_mode': 'fixed',

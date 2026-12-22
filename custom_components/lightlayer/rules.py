@@ -6,13 +6,17 @@ user-supplied templates, YAML, arbitrary service names, or Python expressions.
 from __future__ import annotations
 
 from datetime import datetime
+from graphlib import CycleError, TopologicalSorter
 import re
 from uuid import uuid4
 from .const import HOME_MODES
 from .rule_conditions import normalize_conditions
 
 TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode'})
-ACTIONS = frozenset({'toggle', 'on', 'off', 'profile', 'scene', 'relay_on', 'relay_off', 'slow_off', 'delayed_off', 'brightness_step', 'color_temp_step', 'smart_hold'})
+LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme'})
+ACTIONS = LINKED_ACTIONS | {'toggle', 'on', 'off', 'profile', 'scene', 'relay_on', 'relay_off', 'slow_off', 'delayed_off', 'brightness_step', 'color_temp_step', 'smart_hold'}
+_EXTRA_ACTIONS = LINKED_ACTIONS | {'scene'}
+_ZONE_ACTIONS = ACTIONS - {'automation', 'script', 'scene', 'cancel_behavior', 'set_home_mode'}
 GESTURES = frozenset({'any', 'toggle', 'on', 'off', 'double', 'double_auto', 'double_software', 'double_native', 'long', 'release', 'triple', 'rotate'})
 PERIODS = frozenset({'any', 'day', 'evening', 'night'})
 STATE_GUARDS = frozenset({'any', 'on', 'off'})
@@ -24,12 +28,117 @@ def _decimal(value, minimum, maximum, field):
     return value
 
 
+def normalize_linked_action(action: object) -> dict:
+    """Only these fixed actions and their typed arguments can be chained."""
+    kind = action.get('type') if isinstance(action, dict) else None
+    if not isinstance(kind, str) or kind not in _EXTRA_ACTIONS:
+        raise ValueError('Unsupported additional action')
+    result = {'type': kind}
+    if kind in ('automation', 'script', 'scene'):
+        field = f'{kind}_entity'
+        entity_id = action.get(field)
+        if not isinstance(entity_id, str) or len(entity_id) > 255 or not re.fullmatch(rf'{kind}\.[a-z0-9_]+', entity_id):
+            raise ValueError(f'Select a Home Assistant {kind}')
+        result[field] = entity_id
+        if kind == 'automation':
+            skip = action.get('skip_condition', False)
+            if type(skip) is not bool:
+                raise ValueError('Skip conditions must be true or false')
+            result['skip_condition'] = skip
+    elif kind == 'set_home_mode':
+        if action.get('home_mode') not in HOME_MODES:
+            raise ValueError('Select a home mode')
+        result['home_mode'] = action['home_mode']
+    else:
+        field = 'scheme_id' if kind == 'apply_scheme' else 'behavior_id'
+        target = action.get(field)
+        if not isinstance(target, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,60}', target):
+            raise ValueError(f'Choose a valid {field}')
+        if kind == 'activate_behavior' and target == '__timed_off__':
+            raise ValueError('Use Slow OFF or Delayed OFF to start a timed effect')
+        result[field] = target
+    return result
+
+
+def _check_action_list(actions, trigger, input_entities):
+    if sum(a['type'] in _ZONE_ACTIONS for a in actions) > 1:
+        raise ValueError('Choose only one lighting action per rule')
+    targets = set()
+    for action in actions:
+        kind = action['type']
+        if kind == 'set_home_mode':
+            if trigger['type'] == 'home_mode':
+                raise ValueError('A home mode rule cannot change the home mode')
+            key = ('mode',)
+        elif kind in ('activate_behavior', 'cancel_behavior'):
+            key = ('behavior', action['behavior_id'])
+        elif kind in ('slow_off', 'delayed_off'):
+            key = ('behavior', '__timed_off__')
+        elif kind in ('automation', 'script', 'scene'):
+            entity_id = action[f'{kind}_entity']
+            if trigger.get('entity_id') == entity_id or input_entities.get(trigger.get('source')) == entity_id:
+                raise ValueError('An action cannot trigger its own rule')
+            key = ('entity', entity_id)
+        else:
+            continue
+        if key in targets:
+            raise ValueError('Do not target the same action twice in one rule')
+        targets.add(key)
+
+
+def validate_action_references(zone: dict, scheme_ids=None) -> None:
+    """Resolve local references after the complete zone and schemes are available."""
+    behavior_ids = {b['id'] for b in zone.get('behaviors', []) if b['type'] in ('wake_up', 'while')}
+    schemes = None if scheme_ids is None else set(scheme_ids)
+    for rule in zone.get('rules', []):
+        if zone.get('standalone'):
+            when = rule.get('when', {})
+            if (rule['trigger']['type'] != 'input' or when.get('light_state', 'any') != 'any'
+                    or when.get('period', 'any') != 'any'):
+                raise ValueError('Standalone controls require an input without lighting conditions')
+        for action in (rule['action'], *rule.get('extra_actions', [])):
+            kind = action['type']
+            if zone.get('standalone') and kind not in ('automation', 'script', 'set_home_mode'):
+                raise ValueError('Standalone controls support automations, scripts and home mode only')
+            if kind in ('activate_behavior', 'cancel_behavior'):
+                target = action['behavior_id']
+                if kind == 'cancel_behavior' and target == '__timed_off__':
+                    continue
+                if target not in behavior_ids:
+                    raise ValueError('Select a Wake up or While behavior in this zone')
+            elif kind == 'apply_scheme' and schemes is not None and action['scheme_id'] not in schemes:
+                raise ValueError('Selected lighting scheme no longer exists')
+
+
+def validate_action_cycles(zones) -> None:
+    """Reject indirect HA action loops even when their edges span several zones."""
+    graph = TopologicalSorter()
+    for zone in zones:
+        entities = {_source_id(s): s.get('entity_id') for s in zone.get('sources', [])}
+        for rule in zone.get('rules', []):
+            trigger = rule['trigger']
+            source = (trigger.get('entity_id') or entities.get(trigger.get('source'))
+                      or ('@mode' if trigger['type'] == 'home_mode' else None))
+            if not source or not rule.get('enabled', True):
+                continue
+            for action in (rule['action'], *rule.get('extra_actions', [])):
+                kind = action['type']
+                if kind in ('automation', 'script'):
+                    graph.add(action[f'{kind}_entity'], source)
+                elif kind == 'set_home_mode':
+                    graph.add('@mode', source)
+    try:
+        graph.prepare()
+    except CycleError as error:
+        raise ValueError('Home Assistant actions would trigger one another') from error
+
+
 def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, local: bool = True) -> list[dict]:
     if not isinstance(raw, list) or len(raw) > 40:
         raise ValueError('Rules must be a list of at most 40 items')
     # Imported here to remain independent of HA packages.
     from_source_identity = _source_id
-    valid_sources = {from_source_identity(s) for s in sources}
+    valid_sources = {from_source_identity(s): s.get('entity_id') for s in sources}
     result = []
     seen_ids = set()
     for item in raw:
@@ -100,8 +209,17 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
                     raise ValueError('Invalid event field value')
                 t.update(field=key, equals=val)
         at = action.get('type', 'toggle')
-        if at not in ACTIONS or (not local and at in ('slow_off', 'delayed_off', 'smart_hold')):
+        if not isinstance(at, str) or at not in ACTIONS or (not local and at in LINKED_ACTIONS | {'slow_off', 'delayed_off', 'smart_hold'}):
             raise ValueError('Unsupported rule action')
+        extras = item.get('extra_actions', [])
+        execution = item.get('execution_mode', 'parallel')
+        if not isinstance(extras, list) or len(extras) > 8 or (extras and not local):
+            raise ValueError('Only local rules support up to eight additional actions')
+        if execution not in ('parallel', 'sequential'):
+            raise ValueError('Choose parallel or sequential execution')
+        if extras and not action.get('type'):
+            raise ValueError('Choose a primary action')
+        extras = [normalize_linked_action(extra) for extra in extras]
         a = {'type': at}
         if at == 'smart_hold':
             from .control_capabilities import control_matches, source_supports_gesture
@@ -154,11 +272,8 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
                 if prof not in PERIODS - {'any'}:
                     raise ValueError('Invalid lighting profile')
                 a['profile'] = prof
-        if at == 'scene':
-            eid = action.get('scene_entity', '')
-            if not isinstance(eid, str) or not re.fullmatch(r'scene\.[a-z0-9_]+', eid):
-                raise ValueError('Select a Home Assistant scene')
-            a['scene_entity'] = eid
+        if at in _EXTRA_ACTIONS:
+            a = normalize_linked_action(action)
         if at in ('relay_on', 'relay_off'):
             eid = action.get('relay_entity', '')
             if eid not in relays:
@@ -182,9 +297,13 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
         enabled = item.get('enabled', True)
         if type(enabled) is not bool:
             raise ValueError('Behavior enabled must be true or false')
-        result.append({'id': rid, 'name': name.strip(), 'enabled': enabled,
-                       'trigger': t, 'when': guards,
-                       'action': a})
+        if extras or at in LINKED_ACTIONS:
+            _check_action_list([a, *extras], t, valid_sources)
+        rule = {'id': rid, 'name': name.strip(), 'enabled': enabled,
+                'trigger': t, 'when': guards, 'action': a}
+        if extras:
+            rule.update(extra_actions=extras, execution_mode=execution)
+        result.append(rule)
     return result
 
 

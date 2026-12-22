@@ -25,6 +25,11 @@ def plan(z,new,p=None,shared=None,others=None):
  p=p or preset()
  return replacement_plan([z]+(others or []),shared or [],z['key'],gesture_source_key(z['sources'][0]),new,preset_key(p),recipe_content_key(p),p)
 class Tests(unittest.TestCase):
+ def test_remap_retains_explicit_gesture_exposure(self):
+  old = dict(src('on_l1'), expose_gestures=True, gesture_mode='software')
+  updated, _, _ = plan(zone([old]), [src('toggle_l1')])
+  self.assertTrue(updated[0]['sources'][0]['expose_gestures'])
+  self.assertEqual(updated[0]['sources'][0]['gesture_mode'], 'software')
  def test_replace(self):
   old=src('on_l1');off=src('off_l1');other=src('toggle_l2')
   z=zone([old,off,other],[rule(old)]);before=copy.deepcopy(z)
@@ -88,7 +93,7 @@ class Tests(unittest.TestCase):
    def async_get(h): return Registry()
   async def device(h,id): return info
   async def catalog(h): return {'presets':[]}
-  def revision(z,r,p): return hashlib.sha256(json.dumps([z,r,p],sort_keys=True).encode()).hexdigest()
+  def revision(z,r,p,c): return hashlib.sha256(json.dumps([z,r,p,c],sort_keys=True).encode()).hexdigest()
   env=dict(deepcopy=copy.deepcopy, _channels=lambda e:copy.deepcopy(e['managed_lights']),_data=lambda e:e,_revision=revision,gesture_source_key=gesture_source_key,er=ER,_device_info=device,observed_modes=observed_modes,preset_library=lambda h:Lib(),community_catalog=catalog,validate_preset=validate_preset,fingerprint_key=fingerprint_key,preset_key=preset_key,recipe_content_key=recipe_content_key,recipe_source_variants=recipe_source_variants,endpoint_matches=endpoint_matches,replacement_plan=replacement_plan,_normalized_zone=lambda z,k:z,normalize_shared_rules=normalize_shared_rules,require_no_new_local_binding_issues=require_no_new_local_binding_issues,_binding_event_types=lambda *a:{},sha256=hashlib.sha256,json=json)
   fn=next(f for f in ast.parse((base/'panel_api.py').read_text()).body if isinstance(f,ast.AsyncFunctionDef) and f.name=='_mapping_switch_options')
   exec(compile(ast.Module(body=[fn],type_ignores=[]),'test_backend','exec'),env)

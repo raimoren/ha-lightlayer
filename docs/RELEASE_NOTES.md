@@ -1,5 +1,7 @@
 # LightLayer 1.0.1 RC2
 
+[![Buy Me a Coffee — support LightLayer](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://buymeacoffee.com/raimoren)
+
 This prerelease is for Home Assistant **2026.12.0 or newer**. Leave **Pre-release** off in Marketplace to stay on the stable channel.
 
 ## New in RC2: output feedback and lighting profiles

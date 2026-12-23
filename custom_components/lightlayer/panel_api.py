@@ -1431,12 +1431,24 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         raise ValueError('Same physical input selected twice')
     values['recipe_links'] = normalize_links(values.get('recipe_links', []), sources)
     values['rules'] = normalize_rules(values.get('rules', []), sources, values['relay_outputs'])
+    roles = values.get('output_roles', {})
+    if not isinstance(roles, dict) or len(roles) > 40:
+        raise ValueError('Invalid output roles')
+    for role, settings in roles.items():
+        if (not isinstance(role, str) or not 1 <= len(role) <= 48 or role.strip() != role
+                or role in ('__proto__', 'constructor', 'prototype')
+                or not isinstance(settings, dict)
+                or set(settings) - {'brightness_scale', 'kelvin_offset'}):
+            raise ValueError('Invalid output role')
+        validate_tuning(settings)
     per_light = values.get('per_light', {})
     if not isinstance(per_light, dict) or len(per_light) > 40:
         raise ValueError('Invalid per-light settings')
     for entity, tuning in per_light.items():
         if entity not in values['lights'] or not isinstance(tuning, dict):
             raise ValueError('Invalid per-light adjustment')
+        if 'role' in tuning and (not isinstance(tuning['role'], str) or tuning['role'] not in roles):
+            raise ValueError('Unknown output role')
         validate_tuning(tuning)
         if 'library_reference' in tuning:
             from .light_library import validate_reference
@@ -1444,7 +1456,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         for key in OVERRIDE_KEYS:
             if key in tuning and not isinstance(tuning[key], bool):
                 raise ValueError(f'Invalid per-light capability override: {key}')
-    values['per_light'] = {eid: {k:v for k,v in tuning.items() if k in ('fade_in','fade_out','fade_strategy','extra_delay_ms','brightness_scale','kelvin_offset','library_reference',*OVERRIDE_KEYS)} for eid,tuning in per_light.items()}
+    values['per_light'] = {eid: {k:v for k,v in tuning.items() if k in ('fade_in','fade_out','fade_strategy','extra_delay_ms','brightness_scale','kelvin_offset','role','library_reference',*OVERRIDE_KEYS)} for eid,tuning in per_light.items()}
     if 'verification' in values and (not isinstance(values['verification'], str) or values['verification'] not in ('legacy','verified','unverified','manual')):
         values.pop('verification')
     for p in ('day', 'evening', 'night'):

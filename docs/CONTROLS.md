@@ -121,3 +121,16 @@ Motion therefore leaves a wake-up running by default. A scheduled alarm skipped 
 In the light's advanced settings, enable **Expose behavior status in Home Assistant**. The optional sensor reports `idle`, `wake_up`, `while`, `slow_off` or `delayed_off`. It includes active behavior, manual hold, occupancy suspension, scheme and period, scheme overrides, timed switch-off and the next scheduled alarm. Remaining seconds are sampled on minute ticks. Use `sleep_fade_ends_at` for a precise countdown.
 
 Use the separate effects event entity to listen for `completed`, `cancelled`, `skipped` or `failed`. To react only to a successful wake-up, filter for `completed` and the attribute `effect: wake_up`. Completion means the command sequence finished. Check the physical light's state if the automation needs confirmation from the bulb. Pausing management makes status unavailable. Reloading does not publish an outcome for the interrupted run.
+
+## Output roles
+
+Open the full light editor and expand **Output roles** under Smart bulbs.
+Assign Main, Accent, Ambient, Orientation or a custom name to one or more
+bulbs. Roles belong to this managed light. A supply relay has no dimming role.
+
+For example, set Ambient to 50% scale and −300 K. A profile requesting
+80% and 3000 K now gives those bulbs 40% and 2700 K. An individual 75%
+scale replaces the role scale, giving that bulb 60% and still 2700 K.
+Clear an individual field to inherit it again. Unassigned bulbs keep their
+own adjustments. The preview shows each period before saving. Unsupported
+attributes are omitted and white temperature stays within device limits.

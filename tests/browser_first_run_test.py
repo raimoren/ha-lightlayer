@@ -58,6 +58,16 @@ with sync_playwright() as pw:
         .querySelector('[data-tuning="light.rgb"][data-tune-key="kelvin_offset"]')?.disabled""")
     assert page.evaluate("calls.filter(c=>c.type.endsWith('/light_capabilities')).length")==1
     assert page.locator('[data-tuning="light.white"][data-tune-key="kelvin_offset"]').is_enabled()
+    page.locator('#output-roles summary').click()
+    page.locator('#role-select-0').select_option('ambient')
+    page.locator('#role-select-1').select_option('ambient')
+    page.evaluate("()=>{panel._draft.day_brightness=90;panel._draft.day_kelvin=6200;panel._draft.set_color_temperature=true}")
+    page.locator('[data-role-key="brightness_scale"]').fill('50')
+    page.locator('[data-role-key="kelvin_offset"]').fill('300')
+    page.locator('[data-role-preview]').filter(has_text='45% · 6000 K').wait_for()
+    assert page.locator('[data-role-preview]').inner_text().count('6000 K')==1
+    assert page.evaluate("panel._draft.per_light['light.rgb'].kelvin_offset")==100
+    assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     page.evaluate("online=false;refreshBulbs()")
     page.wait_for_function("()=>panel.shadowRoot.querySelector('[data-output-capabilities]').textContent.includes('Unavailable')")
     assert page.locator('[data-tuning="light.white"][data-tune-key="kelvin_offset"]').is_enabled()
@@ -71,7 +81,7 @@ with sync_playwright() as pw:
     assert page.evaluate("panel._draft.per_light['light.rgb'].cap_temperature") is True
     assert page.locator('[data-tuning="light.rgb"][data-tune-key="kelvin_offset"]').is_enabled()
     page.locator('[data-action="reset-capabilities"]').click()
-    assert page.evaluate("panel._draft.per_light['light.rgb']")=={'kelvin_offset':100}
+    assert page.evaluate("panel._draft.per_light['light.rgb']")=={'kelvin_offset':100,'role':'ambient'}
     assert not page.locator('[data-action="guided-profiles"]').count()
     page.evaluate("""()=>{
       const ws=panel._hass.callWS;

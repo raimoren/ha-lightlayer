@@ -445,8 +445,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     });
     this.shadowRoot.querySelectorAll('[data-tuning]').forEach(x=>x.addEventListener('change',()=>{
       const ent=x.dataset.tuning,key=x.dataset.tuneKey;
-      this._draft.per_light[ent]??={};this._draft.per_light[ent][key]=key==='fade_strategy'?x.value:num(x.value);
+      this._draft.per_light[ent]??={};if(x.value==='')delete this._draft.per_light[ent][key];
+      else this._draft.per_light[ent][key]=key==='fade_strategy'?x.value:num(x.value);
       this._dirty=true;this._updateSave();}));
+    this._bindRoles();
     this.shadowRoot.querySelectorAll('[id^="ent-"]').forEach(x=>x.addEventListener('change',()=>{
       this._draft[x.id.substring(4)]=x.value;this._dirty=true;this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-rule-field]').forEach(x=>x.addEventListener('change',()=>{

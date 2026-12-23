@@ -5,7 +5,7 @@ import { panelActions } from './panel-actions.js?v=1.0.1';
 import { LightLayerLocale } from './i18n.js?v=1.0.1';
 import { STYLES } from './panel-styles.js?v=1.0.1';
 import { catalogView } from './switch-catalog-view.js?v=1.0.1';
-import { wizardView, wizardIssue } from './light-wizard.js?v=1.0.1';
+import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.0.1';
 import { entityManagerView } from './entity-manager-view.js?v=1.0.1';
 /* LightLayer — full-page Home Assistant editor.
  * Uses HA's authenticated WebSocket connection and normal generated-light services.
@@ -1329,6 +1329,7 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
       if(this._outputDiscovery!==request)return;
       if(!lights||!ids.every(id=>lights[id]))throw Error('Missing output metadata');
       box.textContent=this._t("Capabilities reported by Home Assistant")+'\n'+this._outputCapabilities(ids,lights);
+      this._previewRoles(lights);
       for(const select of root.querySelectorAll('[data-cap-id]')){
         const value=lights[select.dataset.capId]?.[select.dataset.feature];
         select.options[0].textContent=this._t("Automatic")+' · '+(value==null?this._t("Unknown"):value?this._t("Supported"):this._t("Unsupported"));
@@ -2124,7 +2125,7 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
         <div class="inline"><button class="btn" data-action="move-light" data-index="${i}" data-direction="-1" title="${this._html("Move earlier")}">↑</button><button class="btn" data-action="move-light" data-index="${i}" data-direction="1" title="${this._html("Move later")}">↓</button><button class="btn danger" data-action="remove-light" data-index="${i}" title="${this._html("Remove bulb")}">×</button></div></div>
        ${this._capabilityEditor(entity,t)}
        <details class="minor-details"><summary>${this._html("Individual light settings{7}",{7:(Object.keys(t).some(k=>k!=='library_reference')?this._t(" · overrides saved"):'')})}</summary>${Object.keys(t).some(k=>k!=='library_reference')?`<button class="btn" data-action="reset-light-tuning"  data-entity="${esc(entity)}">${this._html("Reset to light / scheme defaults")}</button>`:''}<div class="tuning">
-         ${[['brightness_scale',this._t("Brightness scale (%)"),t.brightness_scale??100],['kelvin_offset',this._t("Color temperature offset (K)"),t.kelvin_offset??0],['extra_delay_ms',this._t("Additional delay (ms)"),t.extra_delay_ms??0],['fade_in',this._t("Fade IN (s, -1 = inherit)"),t.fade_in??-1],['fade_out',this._t("Fade OUT (s, -1 = inherit)"),t.fade_out??-1]].map(([k,n,v])=>`<div class="field"><label>${esc(n)}</label><input data-tuning="${esc(entity)}" data-tune-key="${k}" type="number" value="${esc(v)}" step="${k==='brightness_scale'?5:k==='kelvin_offset'?100:k.startsWith('fade_')?.1:50}"></div>`).join('')}
+         ${[['brightness_scale',this._t("Brightness scale (%)"),t.brightness_scale??(t.role?'':100)],['kelvin_offset',this._t("Color temperature offset (K)"),t.kelvin_offset??(t.role?'':0)],['extra_delay_ms',this._t("Additional delay (ms)"),t.extra_delay_ms??0],['fade_in',this._t("Fade IN (s, -1 = inherit)"),t.fade_in??-1],['fade_out',this._t("Fade OUT (s, -1 = inherit)"),t.fade_out??-1]].map(([k,n,v])=>`<div class="field"><label>${esc(n)}</label><input data-tuning="${esc(entity)}" data-tune-key="${k}" type="number" value="${esc(v)}" step="${k==='brightness_scale'?5:k==='kelvin_offset'?100:k.startsWith('fade_')?.1:50}"></div>`).join('')}
          <div class="field"><label>${this._html("Fade method")}</label><select data-tuning="${esc(entity)}" data-tune-key="fade_strategy">${SELECTS.fade_strategy.map(([v,n])=>`<option value="${esc(v)}" ${(t.fade_strategy||'auto')===v?'selected':''}>${esc(this._t(n))}</option>`).join('')}</select><div data-auto-fade="${esc(entity)}"></div></div>
        </div></details>${replacement(entity,i,'light')}</div>`;};
     const relayItem=(entity,i)=>`<div class="target-item"><div class="target-main"><div class="channel-index">${i+1}</div><div class="grow"><b>${esc(this._entityName(entity))}</b><div class="meta">${esc(entity)} · ${this._visibilityLabel(entity)}</div></div>
@@ -2134,7 +2135,7 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
       ${showLights?`<div class="card output-card"><div class="output-heading"><h2>${this._html("Smart bulbs ({0})",{0:lights.length})}</h2><p class="hint">${this._html("Choose one or more lights. The displayed order controls the sequence; you can customize each lamp's fade behavior.")}</p></div>
         <div class="list-add">${this._entitySelector('add-light','light')}<button class="btn primary" data-action="add-light">${this._html("+ Add")}</button></div>
         <div class="output-items">${this._zoneKey&&lights.length&&this._hass?.user?.is_admin?`<details class="minor-details"><summary>${this._html("Diagnostics")}</summary><button type="button" class="btn" data-action="guided-profiles" ${this._dirty?'disabled':''}>${this._html("Guided profile check")}</button><button type="button" class="btn" data-action="probe-bulb" ${this._dirty?'disabled':''}>${this._html("Test one bulb")}</button><p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p></details>`:''}
-        <div class="hint" role="status" data-output-capabilities style="white-space:pre-line;overflow-wrap:anywhere"></div>${lights.length?lights.map(lightItem).join(''):`<div class="empty">${this._html("No smart lights linked")}</div>`}<div class="inline output-extra">${this._hass?.user?.is_admin?`<button type="button" class="btn" data-action="light-library">${this._html("Light Library")}</button>`:''}<button class="btn" data-action="bulk-lights">${this._html("Add matching lights…")}</button><span class="small">${this._html("Filter first by area or search. Review the list before adding.")}</span></div></div></div>`:''}
+        <div class="hint" role="status" data-output-capabilities style="white-space:pre-line;overflow-wrap:anywhere"></div>${this._roleEditor()}${lights.length?lights.map(lightItem).join(''):`<div class="empty">${this._html("No smart lights linked")}</div>`}<div class="inline output-extra">${this._hass?.user?.is_admin?`<button type="button" class="btn" data-action="light-library">${this._html("Light Library")}</button>`:''}<button class="btn" data-action="bulk-lights">${this._html("Add matching lights…")}</button><span class="small">${this._html("Filter first by area or search. Review the list before adding.")}</span></div></div></div>`:''}
       ${showRelays?`<div class="card output-card"><div class="output-heading"><h2>${esc(role.title)}</h2><p class="hint">${esc(role.hint)}</p></div>
         <div class="list-add">${this._entitySelector('add-relay','switch')}<button class="btn primary" data-action="add-relay">${this._html("+ Add")}</button></div>
         <div class="output-items">${relays.length?relays.map(relayItem).join(''):`<div class="empty">${this._html("No relay outputs selected")}</div>`}</div></div>`:''}
@@ -2741,5 +2742,5 @@ ${hasInputs?`<details class="minor-details" id="lightlayer-gestures"><summary>${
       this._zoneKey='';this._dirty=false;this._mode=standalone?'standalone':'lights';await this._load();this._message=standalone?this._t("Control deleted."):this._t("Light deleted.");this._render();
     }catch(e){this._error=String(e.message||e);this._render();}}
 }
-Object.assign(LightLayerPanel.prototype,connectionsView(esc,fold),guidedView(esc),catalogView(esc,fold),entityManagerView(esc,fold),panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS));
+Object.assign(LightLayerPanel.prototype,outputRoles(esc),connectionsView(esc,fold),guidedView(esc),catalogView(esc,fold),entityManagerView(esc,fold),panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS));
 if(!customElements.get('lightlayer-panel'))customElements.define('lightlayer-panel',LightLayerPanel);

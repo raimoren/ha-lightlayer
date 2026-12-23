@@ -183,6 +183,13 @@ def materialize_channels(channels: list[dict], shared_rules: list[dict],
             if key in profile['targets']:
                 z.update(profile['settings'])
                 z['active_lighting_scheme'] = profile['name']
+        # Only runtime copies inherit role corrections. Keep the saved per-output
+        # overrides sparse so removing a role restores the original profile.
+        for tuning in z.get('per_light', {}).values():
+            role = z.get('output_roles', {}).get(tuning.get('role'), {})
+            for field in ('brightness_scale', 'kelvin_offset'):
+                if field in role:
+                    tuning.setdefault(field, role[field])
         own_sources = {source_identity(s) for s in z.get('sources', [])}
         rule_only = [ident for ident in own_sources if ident in claimed_sources]
         for rule in shared_rules:

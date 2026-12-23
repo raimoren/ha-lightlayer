@@ -66,3 +66,66 @@ export function wizardView(p,esc){
   if(step===5)body=review();
   return `<div id="light-wizard" class="light-wizard"><div class="page-title"><div><h1>${h("Add light")}</h1><p>${h("Step {0} of {1}",{0:step+1,1:steps.length})}</p></div><button class="btn" data-action="wizard-full-editor" ${disabled}>${h("Open full editor")}</button></div><div class="wizard-progress" aria-label="${h("Setup progress")}">${steps.map((title,i)=>`<button type="button" class="wizard-progress-step ${i===step?'current':i<step?'complete':''}" data-action="wizard-step" data-step="${i}" ${i===step?'aria-current="step"':''} ${locked||i>=step?'disabled':''}><span>${i<step?'✓':i+1}</span><small>${esc(title)}</small></button>`).join('')}</div><section class="stage wizard-stage" id="wizard-step-content"><h2 tabindex="-1">${esc(titles[step])}</h2><p class="hint wizard-intro">${esc(hints[step])}</p>${p._tourPanel(step)}${body}</section>${p._learning?`<p class="hint">${h("Finish or cancel the active input test before leaving this light.")}</p>`:''}<div class="bar wizard-bar"><button class="btn" data-action="wizard-cancel" ${disabled}>${h("Cancel")}</button><span class="grow"></span>${step>0?`<button class="btn" data-action="wizard-step" data-step="${step-1}" ${disabled}>${h("Back")}</button>`:''}${step<5?`<button class="btn primary" data-action="wizard-step" data-step="${step+1}" ${disabled}>${step===2&&!d.sources.length?h("Continue without a switch"):h("Next")}</button>`:`<button class="btn primary" data-action="save-zone" ${disabled}>${h("Save light")}</button>`}</div></div>`;
 }
+
+export function outputRoles(esc){return {
+  _roleEditor(){
+    const d=this._draft,roles=d.output_roles||{};
+    if(!d.lights.length)return '';
+    const names=new Map([['main',this._t("Main")],['accent',this._t("Accent")],['ambient',this._t("Ambient")],['orientation',this._t("Orientation")]]);
+    for(const id of Object.keys(roles))if(!names.has(id))names.set(id,id);
+    const used=new Set(d.lights.map(id=>d.per_light[id]?.role).filter(Boolean));
+    return `<details class="minor-details" id="output-roles"><summary>${this._html("Output roles")} (${used.size})</summary>
+      <p class="hint">${this._html("A role adjusts the active profile. An individual scale or offset replaces the corresponding role value. Clear the individual field to inherit it.")}</p>
+      ${d.lights.map((id,i)=>`<label class="field">${esc(this._entityName(id))}<select data-output-role="${esc(id)}" id="role-select-${i}">
+        <option value="">${this._html("Unassigned")}</option>${[...names].map(([key,title])=>`<option value="${esc(key)}" ${d.per_light[id]?.role===key?'selected':''}>${esc(title)}</option>`).join('')}
+        <option value=":custom:">${this._html("Custom role…")}</option></select></label>`).join('')}
+      ${[...used].map(role=>`<h3>${esc(names.get(role))}</h3><div class="grid cols2">
+        ${[['brightness_scale',this._t("Brightness scale (%)"),100,1,200],['kelvin_offset',this._t("Color temperature offset (K)"),0,-8000,8000]].map(([key,label,base,min,max])=>`<label class="field">${esc(label)}<input type="number" min="${min}" max="${max}" data-role-name="${esc(role)}" data-role-key="${key}" value="${esc(roles[role]?.[key]??base)}"></label>`).join('')}</div>`).join('')}
+      <div data-role-preview aria-live="polite"></div></details>`;
+  },
+  _previewRoles(lights){
+    const box=this.shadowRoot.querySelector('[data-role-preview]');
+    if(!box)return;
+    const d=this._draft,v=this._effectiveFadeSettings(d).settings;
+    const round=n=>n%1===0.5?2*Math.round((n-0.5)/2):Math.round(n);
+    const periods=v.schedule_periods?.length?v.schedule_periods:['day','evening','night'].map(k=>({name:({day:this._t("Day"),evening:this._t("Evening"),night:this._t("Night")})[k],brightness:v[k+'_brightness'],kelvin:v[k+'_kelvin']}));
+    box.innerHTML=periods.map(p=>`<b>${esc(p.name)}</b>${d.lights.map(id=>{
+      const t=d.per_light[id]||{},r=d.output_roles?.[t.role]||{},c=lights[id]||{};
+      const b=Math.max(1,Math.min(100,round(p.brightness*(t.brightness_scale??r.brightness_scale??100)/100)));
+      const k=Math.max(1800,Math.min(10000,Number(p.kelvin)+Math.trunc(t.kelvin_offset??r.kelvin_offset??0)));
+      const values=[];
+      if((t.cap_brightness??c.brightness)&&Number.isFinite(b))values.push(b+'%');
+      if(v.set_color_temperature!==false&&(t.cap_temperature??c.color_temperature)&&Number.isFinite(k))values.push(Math.max(c.min_color_temp_kelvin||1800,Math.min(c.max_color_temp_kelvin||10000,k))+' K');
+      return `<div class="meta">${esc(this._entityName(id))} · ${esc(values.join(' · ')||(c.available?this._t("ON"):this._t("Unknown")))}</div>`;
+    }).join('')}`).join('');
+  },
+  _bindRoles(){
+    const root=this.shadowRoot,d=this._draft;
+    if(!root.querySelector('#output-roles'))return;
+    const refresh=()=>{
+      this._dirty=true;this._updateSave();
+      const request=this._outputDiscovery;
+      request?.response.then(({lights})=>{if(request===this._outputDiscovery)this._previewRoles(lights);}).catch(()=>{});
+    };
+    for(const x of root.querySelectorAll('[data-output-role]'))x.onchange=()=>{
+      const id=x.dataset.outputRole,roles=d.output_roles??={};
+      let role=x.value;
+      if(role===':custom:'){
+        role=window.prompt(this._t("Role name (1–48 characters)"))?.trim();
+        if(!role||role.length>48||['__proto__','prototype','constructor',':custom:'].includes(role)){x.value=d.per_light[id]?.role||'';return;}
+      }
+      if(role){
+        if(!Object.hasOwn(roles,role))roles[role]={};
+        (d.per_light[id]??={}).role=role;
+      }else if(d.per_light[id])delete d.per_light[id].role;
+      this._dirty=true;this._render();
+      root.querySelector('#output-roles').open=true;root.getElementById(x.id)?.focus();
+    };
+    for(const x of root.querySelectorAll('[data-role-name]'))x.oninput=()=>{
+      const role=d.output_roles[x.dataset.roleName],key=x.dataset.roleKey;
+      if(x.value==='')delete role[key];else role[key]=Number(x.value);
+      refresh();
+    };
+    for(const x of root.querySelectorAll('[data-tuning]'))x.addEventListener('change',refresh);
+  }
+};}

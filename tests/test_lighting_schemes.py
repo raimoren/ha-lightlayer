@@ -77,3 +77,24 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(new['targets'], [h.entry.options['managed_lights'][0]['key']])
         self.assertEqual(new['settings']['day_brightness'], 88)
         h.services.async_call.assert_not_called()
+
+
+class OutputRoleTests(unittest.TestCase):
+    def test_role_defaults_preserve_per_output_overrides_and_legacy_import(self):
+        raw = zone(lights=['light.a','light.b','light.c'],
+                   per_light={'light.a': {'role':'ambient'}, 'light.b': {'role':'ambient','brightness_scale':95}},
+                   output_roles={'ambient': {'brightness_scale':50,'kelvin_offset':-350}})
+        saved = _normalized_zone(raw, 'room')
+        actual = materialize_channels([saved], [], [scheme(targets=['room'])])[0]
+        self.assertEqual(actual['per_light']['light.a']['brightness_scale'], 50)
+        self.assertEqual(actual['per_light']['light.b']['brightness_scale'], 95)
+        self.assertEqual(actual['per_light']['light.b']['kelvin_offset'], -350)
+        self.assertNotIn('light.c', actual['per_light'])
+        self.assertNotIn('brightness_scale', saved['per_light']['light.a'])
+        self.assertEqual(_normalized_zone(saved, 'room')['output_roles'], raw['output_roles'])
+        self.assertEqual(_normalized_zone(zone(), 'room')['output_roles'], {})
+
+    def test_bad_role_reference_or_settings(self):
+        for roles in [{}, {'x':{'brightness_scale':210}}, {'x':{'fade_in':2}}, {'x':{'kelvin_offset':False}}]:
+            with self.assertRaises(ValueError):
+                _normalized_zone(zone(per_light={'light.room':{'role':'x'}}, output_roles=roles), 'room')

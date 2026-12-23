@@ -28,7 +28,7 @@ DEFAULTS = {
     'detect_double_press': False, 'double_press_window_ms': 650, 'double_press_debounce_ms': 50,
     'double_fade_out_seconds': 300,
     'hide_managed_lights': False, 'hide_managed_relays': False,
-    'per_light': {}, 'sources': [], 'relay_outputs': [], 'rules': [],
+    'output_roles': {}, 'per_light': {}, 'sources': [], 'relay_outputs': [], 'rules': [],
     'relay_on_settle_ms': 500, 'relay_delay_ms': 0,
     'keep_relay_power': False, 'power_ready_timeout': 20,
     # Opt in per managed light, so an upgrade does not add traffic to existing devices.

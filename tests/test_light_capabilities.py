@@ -121,3 +121,39 @@ class CapabilityAPITests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(conn.send_error.call_args.args[1], 'invalid_targets')
         conn.send_result.assert_not_called()
         h.services.async_call.assert_not_called()
+
+    async def test_saved_profile_walkthrough_and_overrides(self):
+        from lightlayer_runtime_test.panel_api import ws_guided_profiles, _normalized_zone
+        from test_lighting_schemes import zone
+        from test_runtime import SmartZone
+        h = FakeHA()
+        h.states['light.room'] = state(supported_color_modes=['color_temp'], supported_features=32,
+                                       min_color_temp_kelvin=2700, max_color_temp_kelvin=5000)
+        h.states['light.extra'] = state(supported_color_modes=['onoff'])
+        tuning = {'light.room': {'cap_transition': False, 'cap_brightness': False},
+                  'light.extra': {'cap_brightness': True, 'cap_temperature': False}}
+        raw = zone(lights=list(tuning), per_light=tuning, night_kelvin=2200)
+        saved = _normalized_zone(raw, 'room')
+        self.assertEqual(saved['per_light'], tuning)
+        z = SmartZone(h, 'demo', saved)
+        self.assertEqual(z._capabilities('light.room'), (False, True, False))
+        self.assertEqual(z._capabilities('light.extra'), (True, False, False))
+        h.entry.data = {'managed_lights':[saved]}
+        conn = Mock()
+        await ws_guided_profiles(h, conn, {'id':1,'entry_id':'demo','light_key':'room'})
+        conn.send_error.assert_not_called()
+        result = conn.send_result.call_args.args[1]
+        self.assertTrue(result['dry_run'])
+        self.assertEqual([s['period'] for s in result['steps']], ['day','evening','night','off'])
+        night = {c['entity']: c for c in result['steps'][2]['commands']}
+        self.assertEqual(night['light.room']['kelvin'], 2700)
+        self.assertIsNone(night['light.room']['brightness'])
+        self.assertIsNone(night['light.extra']['kelvin'])
+        self.assertEqual(night['light.extra']['brightness'], saved['night_brightness'])
+        self.assertTrue(all(c['action']=='off' for c in result['steps'][3]['commands']))
+        await ws_guided_profiles(h, conn, {'id':2,'entry_id':'demo','light_key':'absent'})
+        conn.send_error.assert_called_once()
+        h.services.async_call.assert_not_called()
+        for bad in [1, 'false', None, {}]:
+            with self.assertRaises(ValueError):
+                _normalized_zone(zone(per_light={'light.room':{'cap_transition':bad}}), 'room')

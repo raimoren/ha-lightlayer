@@ -1,5 +1,66 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _capabilityEditor(id,t){
+    const fields=[['cap_brightness','brightness',this._t("Dimming")],
+      ['cap_temperature','color_temperature',this._t("White temperature")],
+      ['cap_transition','native_transition',this._t("Native transitions")]];
+    const changed=fields.some(([key])=>Object.hasOwn(t,key));
+    return `<details class="minor-details" id="caps-${esc(id)}"><summary>${this._html("Light capabilities")}${changed?' · '+this._html("Manual override"):''}</summary>
+      <p class="hint">${this._html("Automatic follows Home Assistant. Only enable a missing feature if the bulb supports it.")}</p>
+      <div class="grid">${fields.map(([key,feature,label])=>`<label class="field">${esc(label)}
+        <select data-cap-id="${esc(id)}" data-cap-key="${key}" data-feature="${feature}">
+          <option value="auto">${this._html("Automatic")}</option>
+          <option value="yes" ${t[key]===true?'selected':''}>${this._html("Supported")}</option>
+          <option value="no" ${t[key]===false?'selected':''}>${this._html("Unsupported")}</option>
+        </select></label>`).join('')}</div>
+      ${changed?`<button type="button" class="btn" data-action="reset-capabilities" data-entity="${esc(id)}">${this._html("Reset capabilities to automatic")}</button>`:''}</details>`;
+  },
+  async _guidedProfiles(){
+    if(!this._hass?.user?.is_admin||this._dirty||!this._zoneKey||this.shadowRoot.querySelector('[data-guided-dialog]'))return;
+    const dialog=document.createElement('dialog');
+    dialog.className='import-dialog';
+    dialog.dataset.guidedDialog='';
+    dialog.setAttribute('aria-labelledby','guided-title');
+    dialog.innerHTML=`<header class="import-header"><h2 id="guided-title">${this._html("Guided profile check")} · ${esc(this._draft.name)}</h2>
+      <p class="hint">${this._html("Simulation only. Each step uses the saved profile and a snapshot of the outputs. No commands are sent.")}</p></header>
+      <div class="import-body" role="status">${this._html("Checking lights…")}</div>
+      <footer class="import-footer"><button type="button" class="btn" autofocus>${this._html("Close")}</button><div class="inline"></div></footer>`;
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    this.shadowRoot.append(dialog);
+    dialog.showModal();
+    const body=dialog.querySelector('.import-body'),actions=dialog.querySelector('.inline');
+    const names={day:this._t("Day"),evening:this._t("Evening"),night:this._t("Night"),off:this._t("Turn off")};
+    const verdicts=[this._t("As expected"),this._t("Unexpected"),this._t("Skip")];
+    const results=[];
+    try{
+      const data=await this._ws('guided_profiles',{entry_id:this._entryId,light_key:this._zoneKey});
+      if(!dialog.open)return;
+      if(!data?.dry_run||data.steps?.length!==4)throw Error();
+      const show=()=>{
+        const i=results.length,step=data.steps[i];
+        actions.replaceChildren();
+        if(!step){
+          body.innerHTML=`<h3>${this._html("Results")}</h3><textarea readonly rows="6" style="width:100%" aria-label="${this._html("Results")}"></textarea>`;
+          const report=body.querySelector('textarea');
+          report.value=['LightLayer · #33',...results].join('\n');
+          report.focus();report.select();return;
+        }
+        const lines=step.commands.map(c=>[c.entity,c.action.toUpperCase(),c.brightness!=null?c.brightness+'%':'',
+          c.kelvin!=null?c.kelvin+' K':'',c.available?'':this._t("Unavailable")].filter(Boolean).join(' · '));
+        body.innerHTML=`<h3>${i+1}/4 · ${esc(names[step.period])}</h3><p>${this._html("Do these planned commands match your profile and bulb capabilities?")}</p>
+          ${lines.map(line=>`<p style="overflow-wrap:anywhere">${esc(line)}</p>`).join('')}`;
+        for(const verdict of verdicts){
+          const button=document.createElement('button');
+          button.type='button';button.className='btn';button.textContent=verdict;
+          button.onclick=()=>{results.push(names[step.period]+' — '+verdict);show();};
+          actions.append(button);
+        }
+        actions.firstChild.focus();
+      };
+      show();
+    }catch{body.textContent=this._t("Could not load the saved light. Check that it is enabled.");}
+  },
   _importWarning(warnings){
     if(!warnings?.length)return '';
     const description=warnings.map(w=>w.kind==='missing_entity'?this._t("Missing HA entity: {0}",{0:w.id}):w.kind==='missing_device'?this._t("Missing HA device: {0}",{0:w.id}):this._t("HA entity has no usable state: {0}",{0:w.id})).join('\n');
@@ -314,6 +375,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }));
     this.shadowRoot.querySelectorAll('[data-press-edge]').forEach(x=>x.addEventListener('change',()=>{this._draft.sources[Number(x.dataset.pressEdge)].press_edge=x.value;this._dirty=true;this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action=this._newLocalAction(x.value);}if(path[0]==='extra_actions'&&key==='type')r.extra_actions[path[1]]=this._newLocalAction(x.value);this._dirty=true;if(path[0]==='extra_actions'||['automation_entity','scene_entity','script_entity','behavior_id'].includes(key)||['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','color_mode','lux_entity','target','motion_adaptive'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-cap-id]').forEach(x=>x.onchange=()=>{
+      const id=x.dataset.capId,key=x.dataset.capKey,t=this._draft.per_light[id]??={};
+      if(x.value==='auto')delete t[key];else t[key]=x.value==='yes';
+      if(!Object.keys(t).length)delete this._draft.per_light[id];
+      this._dirty=true;this._render();
+      this.shadowRoot.getElementById('caps-'+id)?.querySelector('[data-cap-key="'+key+'"]')?.focus();
+    });
     this.shadowRoot.querySelectorAll('[data-tuning]').forEach(x=>x.addEventListener('change',()=>{
       const ent=x.dataset.tuning,key=x.dataset.tuneKey;
       this._draft.per_light[ent]??={};this._draft.per_light[ent][key]=key==='fade_strategy'?x.value:num(x.value);
@@ -957,6 +1025,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(entity&&!this._draft.sources.some(s=>s.entity_id===entity)){
         this._draft.sources.push({kind:entity.startsWith('event.')?'event':'entity',entity_id:entity});this._dirty=true;this._render();}
       return;}
+    if(action==='guided-profiles'){await this._guidedProfiles();return;}
+    if(action==='reset-capabilities'){
+      const id=button.dataset.entity,t=this._draft.per_light[id];
+      for(const key of ['cap_brightness','cap_temperature','cap_transition'])delete t[key];
+      if(!Object.keys(t).length)delete this._draft.per_light[id];
+      this._dirty=true;this._render();return;
+    }
     if(action==='reset-light-tuning'){delete this._draft.per_light[button.dataset.entity];this._dirty=true;this._render();return;}
     if(action==='remove-source'){this._unlinkSource(Number(button.dataset.index));return;}
     if(action==='remove-control'){this._unlinkControl(button.dataset.group);return;}

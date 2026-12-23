@@ -286,7 +286,19 @@ class SmartZone(LightEntity, RestoreEntity):
     def supported_color_modes(self) -> set[ColorMode]:
         if not self._lights:
             return {ColorMode.ONOFF}
-        known = [self._reported_modes(self.hass.states.get(eid)) for eid in self._lights]
+        known = []
+        for eid in self._lights:
+            modes = self._reported_modes(self.hass.states.get(eid))
+            tuning = self._settings.get('per_light', {}).get(eid, {})
+            if 'cap_brightness' in tuning or 'cap_temperature' in tuning:
+                dim, temp, _ = self._capabilities(eid)
+                if temp:
+                    modes = {'color_temp'}
+                elif dim:
+                    modes = {'brightness'}
+                elif modes or 'cap_brightness' in tuning:
+                    modes = {'onoff'}
+            known.append(modes)
         known = [modes for modes in known if modes]
         color_enabled = self._settings.get('set_color_temperature', True)
         if known:
@@ -1488,7 +1500,7 @@ class SmartZone(LightEntity, RestoreEntity):
         if kind == 'color_temp_step':
             bounds = [kelvin_bounds(st)
                       for eid in self._lights if (st := self.hass.states.get(eid))
-                      and 'color_temp' in self._reported_modes(st)]
+                      and self._capabilities(eid)[1]]
             low = max([1800, *(int(lo) for lo, _ in bounds)])
             high = min([10000, *(int(hi) for _, hi in bounds)])
             if low > high:
@@ -2038,7 +2050,8 @@ class SmartZone(LightEntity, RestoreEntity):
             _LOGGER.exception('Smart zone %s failed', self._attr_name)
 
     def _capabilities(self, entity_id: str) -> tuple[bool, bool, bool]:
-        return runtime_capabilities(self.hass.states.get(entity_id))
+        return runtime_capabilities(self.hass.states.get(entity_id),
+                                    self._settings.get('per_light', {}).get(entity_id))
 
     async def _service(self, entity_id: str, operation: str, **attrs: Any) -> None:
         await self._output_service('light', entity_id, operation, **attrs)

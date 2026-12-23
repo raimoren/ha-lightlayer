@@ -36,5 +36,11 @@ capabilities and group counts. Explicitly unsupported brightness and temperature
 corrections are disabled only for available devices. Existing corrections
 are retained. Commands and wake-up tests share validated Kelvin limits.
 
-Open work includes safe prefills, explicit capability overrides, reset and
-import compatibility, and real-device validation.
+Automatic selectors display detected support without persisting guesses.
+Per-output boolean overrides for dimming, temperature and native transitions
+survive v4 import. Resetting them leaves numeric tuning intact. The admin
+profile walkthrough runs four read-only scenarios with the same planner as
+the shared-rule simulator and offers a local summary of user verdicts.
+This first walkthrough covers explicit profile application, not sensor or
+clock injection, live actuation, or autonomous verification. Hardware
+validation and wider guided scenario coverage remain open.

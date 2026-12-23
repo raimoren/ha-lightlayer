@@ -35,7 +35,7 @@ from .tasmota_wizard import parse_console, describe_snapshot, tasmota_profiles, 
 from .matter_catalog import MODELS as MATTER_MODELS, describe as describe_matter
 from .control_capabilities import PHASES, capability_report, control_library, selected_control
 from .const import DEFAULTS, DOMAIN, VERSION, HOME_MODES
-from .light_capabilities import describe_light, runtime_capabilities
+from .light_capabilities import OVERRIDE_KEYS, describe_light, kelvin_bounds, runtime_capabilities
 from .runtime import home_mode, set_home_mode, journal
 from .input_testing import SESSIONS_KEY, TEST_SECONDS, test_scope
 from .debug_report import build_debug_report
@@ -72,7 +72,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_light_capabilities, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_panel_data, ws_light_capabilities, ws_guided_profiles, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -322,6 +322,45 @@ async def ws_light_capabilities(hass, connection, msg):
     connection.send_result(msg['id'], {'lights': {
         eid: describe_light(hass.states.get(eid)) for eid in ids
     }})
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/guided_profiles',
+    vol.Required('entry_id'): str, vol.Required('light_key'): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_guided_profiles(hass, connection, msg):
+    """Plan a fixed set of scenarios against saved settings, without dispatch."""
+    from .schedule import category_values
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        zones = _channels(entry)
+        profiles = normalize_shared_profiles(_data(entry).get('lighting_schemes', []), zones, DEFAULTS)
+        zone = next((z for z in materialize_channels(zones, [], profiles)
+                     if z['key'] == msg['light_key']), None)
+        if not zone or not zone.get('lights') or zone.get('management_enabled') is False:
+            raise ValueError('Select an enabled managed light with bulbs')
+        settings = {**DEFAULTS, **zone}
+        states = _planning_states(hass, settings)
+        steps = []
+        for period in ('day', 'evening', 'night', 'off'):
+            b, k = category_values(settings, period) if period != 'off' else (None, None)
+            commands = sequence_plan(settings, period != 'off', brightness=b, kelvin=k, states=states)
+            steps.append({'period': period, 'commands': commands})
+        connection.send_result(msg['id'], {'dry_run': True, 'steps': steps})
+    except (ValueError, KeyError, TypeError) as exc:
+        connection.send_error(msg['id'], 'invalid_scenario', str(exc))
+
+
+def _planning_states(hass, settings):
+    result = {}
+    for eid in [*settings['lights'], *settings['relay_outputs']]:
+        st = hass.states.get(eid)
+        dim, kelvin, native = runtime_capabilities(st, settings.get('per_light', {}).get(eid))
+        result[eid] = {'state': st.state if st else 'unavailable', 'transition': native,
+                       'dimmable': dim, 'kelvin': kelvin, 'kelvin_bounds': kelvin_bounds(st)}
+    return result
 
 
 @websocket_api.websocket_command({
@@ -1374,7 +1413,10 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         if entity not in values['lights'] or not isinstance(tuning, dict):
             raise ValueError('Invalid per-light adjustment')
         validate_tuning(tuning)
-    values['per_light'] = {eid: {k:v for k,v in tuning.items() if k in ('fade_in','fade_out','fade_strategy','extra_delay_ms','brightness_scale','kelvin_offset')} for eid,tuning in per_light.items()}
+        for key in OVERRIDE_KEYS:
+            if key in tuning and not isinstance(tuning[key], bool):
+                raise ValueError(f'Invalid per-light capability override: {key}')
+    values['per_light'] = {eid: {k:v for k,v in tuning.items() if k in ('fade_in','fade_out','fade_strategy','extra_delay_ms','brightness_scale','kelvin_offset',*OVERRIDE_KEYS)} for eid,tuning in per_light.items()}
     if 'verification' in values and (not isinstance(values['verification'], str) or values['verification'] not in ('legacy','verified','unverified','manual')):
         values.pop('verification')
     for p in ('day', 'evening', 'night'):
@@ -3059,12 +3101,7 @@ async def ws_simulate(hass, connection, msg):
                 else:
                     target = not desired if kind=='toggle' else kind!='off'
                     p=action.get('profile',profile) if kind=='profile' else profile
-                    state_info={}
-                    for eid in [*settings['lights'],*settings['relay_outputs']]:
-                        st=hass.states.get(eid)
-                        dim, kelvin, native = runtime_capabilities(st)
-                        state_info[eid] = {'state': st.state if st else 'unavailable',
-                                           'transition': native, 'dimmable': dim, 'kelvin': kelvin}
+                    state_info=_planning_states(hass, settings)
                     transition=action.get('transition',-1)
                     if target and any(state_info[e]['state'] not in ('on','off') for e in settings['relay_outputs']):
                         row['warnings'].append('An unavailable relay can block subsequent light commands.')

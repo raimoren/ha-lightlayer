@@ -102,7 +102,14 @@ def kelvin_bounds(state) -> tuple[int, int]:
     return low, high
 
 
-def runtime_capabilities(state) -> tuple[bool, bool, bool]:
-    """Conservative command parameters; unknown capabilities are never sent."""
+OVERRIDE_KEYS = ('cap_brightness', 'cap_temperature', 'cap_transition')
+
+
+def runtime_capabilities(state, tuning=None) -> tuple[bool, bool, bool]:
+    """Resolve explicit per-output settings without changing HA metadata."""
     profile = describe_light(state)
-    return tuple(profile[key] is True for key in ('brightness', 'color_temperature', 'native_transition'))
+    tuning = tuning or {}
+    return tuple(
+        tuning.get(key, profile[feature]) is True
+        for key, feature in zip(OVERRIDE_KEYS, ('brightness', 'color_temperature', 'native_transition'))
+    )

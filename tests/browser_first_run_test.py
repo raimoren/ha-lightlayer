@@ -64,6 +64,36 @@ with sync_playwright() as pw:
     page.evaluate("online=true;refreshBulbs()")
     page.wait_for_function("()=>panel.shadowRoot.querySelector('[data-output-capabilities]').textContent.includes('2200–6000 K')")
     assert page.evaluate("panel._draft.per_light['light.rgb'].kelvin_offset")==100
+    cap=page.locator('[data-cap-id="light.rgb"][data-cap-key="cap_temperature"]')
+    cap.evaluate("e=>{for(let p=e;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
+    assert 'Unsupported' in cap.locator('option').first.inner_text()
+    cap.select_option('yes')
+    assert page.evaluate("panel._draft.per_light['light.rgb'].cap_temperature") is True
+    assert page.locator('[data-tuning="light.rgb"][data-tune-key="kelvin_offset"]').is_enabled()
+    page.locator('[data-action="reset-capabilities"]').click()
+    assert page.evaluate("panel._draft.per_light['light.rgb']")=={'kelvin_offset':100}
+    assert not page.locator('[data-action="guided-profiles"]').count()
+    page.evaluate("""()=>{
+      const ws=panel._hass.callWS;
+      panel._hass={...panel._hass,user:{is_admin:true},callWS:async msg=>{
+        if(msg.type!=='lightlayer/guided_profiles')return ws(msg);
+        calls.push(msg);
+        return {dry_run:true,steps:['day','evening','night','off'].map(period=>({period,commands:[
+          {entity:'light.white',action:period==='off'?'off':'on',available:true,brightness:50,kelvin:3000}]}))};
+      }};
+      panel._zoneKey='room';panel._dirty=false;panel._render();
+    }""")
+    launch=page.locator('[data-action="guided-profiles"]')
+    launch.evaluate("e=>{for(let p=e;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
+    launch.click()
+    dialog=page.locator('[data-guided-dialog]')
+    for i,verdict in enumerate(['As expected','Unexpected','Skip','As expected']):
+        dialog.get_by_role('heading',name=f'{i+1}/4').wait_for()
+        dialog.get_by_role('button',name=verdict,exact=True).click()
+    assert 'Evening — Unexpected' in dialog.locator('textarea').input_value()
+    dialog.get_by_role('button',name='Close').click()
+    assert page.evaluate("calls.filter(c=>c.type.endsWith('/guided_profiles')).length")==1
+    assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not errors, errors
     browser.close()

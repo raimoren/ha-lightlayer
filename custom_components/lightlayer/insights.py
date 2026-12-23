@@ -69,6 +69,9 @@ def sequence_plan(settings, desired, *, transition=None, brightness=None, kelvin
             fade += float(settings.get('fade_start_delay_ms',120))/1000
         if not desired and strategy in ('hybrid','two_step') and fade: fade += .07
         b, k = scaled_profile(brightness or settings.get('day_brightness', 85), kelvin or settings.get('day_kelvin',4000), t)
+        if state and state.get('kelvin_bounds'):
+            low, high = state['kelvin_bounds']
+            k = max(low, min(high, k))
         rows.append(dict(entity=entity, kind='light', start=round(start,3), duration=round(fade,3),
                          action='on' if desired else 'off', brightness=b if desired and (state is None or state.get('dimmable', True)) else None,
                          kelvin=k if desired and settings.get('set_color_temperature', True) and (state is None or state.get('kelvin', True)) else None,

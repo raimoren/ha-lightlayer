@@ -56,6 +56,30 @@ def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=Non
     if not periods:
         name=get_profile_name(settings,now,sun_above=sun_above)
         return Resolved(name.title(),name,int(settings[f'{name}_brightness']),int(settings[f'{name}_kelvin']))
+    events = _schedule_events(periods, now, solar)
+    t=now.timestamp(); past=[e for e in events if e[0]<=t]; future=[e for e in events if e[0]>t]
+    if not past or not future:
+        # Valid schedules cover every weekday; defensive fallback.
+        fallback={**settings,'schedule_periods':[]}
+        return resolve_schedule(fallback,now,sun_above=sun_above)
+    start,_,p,note=past[-1]; end,_,q,next_note=future[0]
+    b,k=p['brightness'],p['kelvin']
+    if settings.get('schedule_interpolation')=='linear':
+        f=max(0,min(1,(t-start)/(end-start)))
+        b=round(b+(q['brightness']-b)*f); k=round(k+(q['kelvin']-k)*f/25)*25
+        note=note or next_note
+    return Resolved(p['name'],p['category'],b,k,note)
+
+
+def category_values(settings, category):
+    """Explicit Apply lighting period selects the first named period in that category."""
+    period=next((p for p in settings.get('schedule_periods',[]) if p['category']==category),None)
+    if period: return period['brightness'],period['kelvin']
+    return int(settings[f'{category}_brightness']),int(settings[f'{category}_kelvin'])
+
+
+def _schedule_events(periods, now, solar):
+    """Use exactly the same instants and ordering in the editor and runtime."""
     events=[]
     # Offset +/-3h can cross midnight; cover days on both sides.
     solar_cache={}
@@ -77,22 +101,56 @@ def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=Non
             # Timestamp comparison across DST folds, deterministic ties by list order.
             events.append((stamp.timestamp(),i,p,note))
     events.sort(key=lambda e:(e[0],e[1]))
-    t=now.timestamp(); past=[e for e in events if e[0]<=t]; future=[e for e in events if e[0]>t]
-    if not past or not future:
-        # Valid schedules cover every weekday; defensive fallback.
-        fallback={**settings,'schedule_periods':[]}
-        return resolve_schedule(fallback,now,sun_above=sun_above)
-    start,_,p,note=past[-1]; end,_,q,next_note=future[0]
-    b,k=p['brightness'],p['kelvin']
-    if settings.get('schedule_interpolation')=='linear':
-        f=max(0,min(1,(t-start)/(end-start)))
-        b=round(b+(q['brightness']-b)*f); k=round(k+(q['kelvin']-k)*f/25)*25
-        note=note or next_note
-    return Resolved(p['name'],p['category'],b,k,note)
+    return events
 
 
-def category_values(settings, category):
-    """Explicit Apply lighting period selects the first named period in that category."""
-    period=next((p for p in settings.get('schedule_periods',[]) if p['category']==category),None)
-    if period: return period['brightness'],period['kelvin']
-    return int(settings[f'{category}_brightness']),int(settings[f'{category}_kelvin'])
+def effective_day(raw, now, weekday, solar):
+    """Preview the next occurrence of this weekday in Home Assistant local time."""
+    if type(weekday) is not int or weekday not in range(7):
+        raise ValueError('Choose a weekday')
+    settings = normalize_schedule(raw)
+    periods = settings['schedule_periods']
+    if not periods or now.tzinfo is None:
+        raise ValueError('Named schedule and local timezone required')
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
+        days=(weekday-now.weekday()) % 7)
+    end = start + timedelta(days=1)
+    reference = now if now.date() == start.date() else start
+    cache = {}
+    def lookup(anchor, date):
+        key = (anchor,date)
+        if key not in cache:
+            cache[key] = solar(anchor,date)
+        return cache[key]
+    events = _schedule_events(periods, start, lookup)
+    first, last = start.timestamp(), end.timestamp()
+    rows = []
+    upcoming = None
+    for i, (ts, _, period, note) in enumerate(events):
+        shadowed = i+1 < len(events) and events[i+1][0] == ts
+        instant = datetime.fromtimestamp(ts, now.tzinfo)
+        if not shadowed and ts > reference.timestamp() and upcoming is None:
+            upcoming = dict(name=period['name'], at=instant.isoformat(), fallback=bool(note))
+        if first <= ts < last:
+            rows.append(dict(name=period['name'], at=instant.isoformat(),
+                             elapsed=round(ts-first), anchor=period['anchor'], fallback=bool(note),
+                             shadowed=shadowed, brightness=period['brightness'], kelvin=period['kelvin']))
+    active = resolve_schedule(settings, reference, solar=lookup)
+    # Use real elapsed seconds across 23/25-hour days. Resolve both sides
+    # of each event so an exact tie cannot change the prior linear segment.
+    times = {first, last - .001}
+    for ts, *_ in events:
+        if first < ts < last:
+            times.update((ts-.001, ts))
+    points = []
+    for ts in sorted(times):
+        local = datetime.fromtimestamp(ts, now.tzinfo)
+        value = resolve_schedule(settings, local, solar=lookup)
+        points.append([round(ts-first), value.brightness])
+    ticks = [dict(elapsed=round(start.replace(hour=h).timestamp()-first), label=f'{h:02d}:00')
+             for h in (0,6,12,18)]
+    ticks.append(dict(elapsed=round(last-first), label='24:00'))
+    return dict(date=start.date().isoformat(), seconds=round(last-first), points=points, ticks=ticks,
+                reference=reference.isoformat(), today=reference.date()==now.date(),
+                active=dict(name=active.name, brightness=active.brightness, kelvin=active.kelvin,
+                            fallback=bool(active.note)), upcoming=upcoming, rows=rows)

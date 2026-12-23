@@ -125,3 +125,14 @@ fingerprint and visual verdicts only. Review it before copying or importing.
 Ambiguous multi-output devices and missing product metadata disable transfer.
 No automatic sharing, telemetry, applied overrides or device rebinding.
 Physical performance and context propagation require real-device checks.
+
+## Effective day preview (#47)
+
+For named periods use the weekday selector and Use HA times. The editor sends
+only the draft periods, interpolation and weekday to an admin-only planner.
+It resolves today or the next occurrence of the chosen weekday in HA local
+time. Times include UTC offsets. Today's reference is now, other days start
+at local midnight. The chart uses elapsed seconds and both sides of each
+boundary, including days with a clock change. Solar offsets can move a start
+to another date. Fallback times and simultaneous shadowed periods are marked.
+The normal clock preview stays available while editing incomplete drafts.

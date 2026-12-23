@@ -751,6 +751,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     start();
   },
   async _act(action,button){
+    if(action==='effective-day')return this._effectiveDay(button);
     if(action==='external-control'){
       const d=button.dataset;
       button.disabled=true;

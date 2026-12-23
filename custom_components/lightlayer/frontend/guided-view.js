@@ -1,5 +1,27 @@
 /* Guided diagnostics stay outside the normal editor. */
 export function guidedView(esc){return {
+  async _effectiveDay(button){
+    const target=button.closest('.named-schedule').querySelector('[data-effective-preview]');
+    button.disabled=true;
+    try{
+      const data=await this._ws('effective_day',{entry_id:this._entryId,weekday:Number(button.dataset.day),schedule:JSON.parse(button.dataset.plan)});
+      if(!target.isConnected)return;
+      const bulbs=button.dataset.bulbs==='1',x=t=>30+t/data.seconds*600;
+      const label=r=>[r.name,bulbs?r.brightness+'%':'',bulbs?r.kelvin+' K':'',r.fallback?this._t("Fallback time"):''].filter(Boolean).join(' · ');
+      const timestamp=s=>s.slice(0,16).replace('T',' ')+' UTC'+s.slice(-6);
+      const chart=bulbs?`<svg viewBox="0 0 660 145" style="width:100%;max-height:220px" role="img" aria-label="${this._html("Brightness schedule preview")}">
+        ${[0,25,50,75,100].map(level=>`<path d="M30 ${115-level}H630" stroke="currentColor" opacity=".14"/><text x="26" text-anchor="end" y="${119-level}" fill="currentColor" font-size="11">${level}%</text>`).join('')}
+        <polyline fill="none" stroke="#d5a248" stroke-width="3" points="${data.points.map(([t,v])=>x(t)+','+(115-v)).join(' ')}"/>
+        ${data.ticks.map(t=>`<text x="${x(t.elapsed)}" y="136" fill="currentColor" text-anchor="middle" font-size="12">${esc(t.label)}</text>`).join('')}</svg>`:'';
+      target.innerHTML=`<p><b>${data.today?this._html("Now"):this._html("Start of day")}</b> · ${esc(timestamp(data.reference))} · ${esc(label(data.active))}</p>
+        ${data.upcoming?`<p class="hint">${this._html("Next change")} · ${esc(timestamp(data.upcoming.at))} · ${esc(data.upcoming.name)} ${data.upcoming.fallback?this._html("Fallback time"):''}</p>`:''}
+        ${chart}<div class="scheme-preview">${data.rows.map(r=>`<div class="scheme-period">
+          <b>${esc(r.at.slice(11,19))} UTC${esc(r.at.slice(-6))}</b>
+          <span>${esc(label(r))}</span>${r.shadowed?`<small>${this._html("Skipped because another period starts at the same time.")}</small>`:''}</div>`).join('')}</div>`;
+    }catch{
+      target.textContent=this._t("Cannot resolve this day. Check the schedule and retry.");
+    }finally{button.disabled=false;}
+  },
   async _probeDialog(){
     if(!this._hass?.user?.is_admin||this._dirty||!this._zoneKey||this.shadowRoot.querySelector('[data-probe-dialog]'))return;
     const dialog=document.createElement('dialog'),entry_id=this._entryId,light_key=this._zoneKey;

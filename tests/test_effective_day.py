@@ -45,3 +45,14 @@ class EffectiveDayTests(TestCase):
         self.assertEqual(result['rows'][-1]['elapsed'],23*3600)
         with self.assertRaises(ValueError):
             effective_day(raw,now,7,solar)
+
+    def test_explain_absent_periods(self):
+        now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+        raw = dict(schedule_periods=[
+            period('Evening', '20:00', 40),
+            period('Weekend', '09:00', 80, weekdays=[5, 6]),
+            period('Early', '07:00', 65, weekdays=[now.weekday()], anchor='sunrise', offset=-120)])
+        result = effective_day(raw, now, now.weekday(),
+                               lambda anchor, d: datetime(d.year, d.month, d.day, 1, tzinfo=timezone.utc))
+        self.assertEqual(result['omitted'], [{'name': 'Weekend', 'reason': 'weekday'},
+                                              {'name': 'Early', 'reason': 'offset'}])

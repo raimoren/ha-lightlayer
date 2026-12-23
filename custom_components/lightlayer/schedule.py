@@ -135,6 +135,9 @@ def effective_day(raw, now, weekday, solar):
             rows.append(dict(name=period['name'], at=instant.isoformat(),
                              elapsed=round(ts-first), anchor=period['anchor'], fallback=bool(note),
                              shadowed=shadowed, brightness=period['brightness'], kelvin=period['kelvin']))
+    visible = {row['name'] for row in rows}
+    omitted = [dict(name=p['name'], reason='weekday' if weekday not in p['weekdays'] else 'offset')
+               for p in periods if p['name'] not in visible]
     active = resolve_schedule(settings, reference, solar=lookup)
     # Use real elapsed seconds across 23/25-hour days. Resolve both sides
     # of each event so an exact tie cannot change the prior linear segment.
@@ -153,4 +156,4 @@ def effective_day(raw, now, weekday, solar):
     return dict(date=start.date().isoformat(), seconds=round(last-first), points=points, ticks=ticks,
                 reference=reference.isoformat(), today=reference.date()==now.date(),
                 active=dict(name=active.name, brightness=active.brightness, kelvin=active.kelvin,
-                            fallback=bool(active.note)), upcoming=upcoming, rows=rows)
+                            fallback=bool(active.note)), upcoming=upcoming, rows=rows, omitted=omitted)

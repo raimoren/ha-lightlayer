@@ -17,7 +17,9 @@ export function guidedView(esc){return {
         ${data.upcoming?`<p class="hint">${this._html("Next change")} · ${esc(timestamp(data.upcoming.at))} · ${esc(data.upcoming.name)} ${data.upcoming.fallback?this._html("Fallback time"):''}</p>`:''}
         ${chart}<div class="scheme-preview">${data.rows.map(r=>`<div class="scheme-period">
           <b>${esc(r.at.slice(11,19))} UTC${esc(r.at.slice(-6))}</b>
-          <span>${esc(label(r))}</span>${r.shadowed?`<small>${this._html("Skipped because another period starts at the same time.")}</small>`:''}</div>`).join('')}</div>`;
+          <span>${esc(label(r))}</span>${r.shadowed?`<small>${this._html("Skipped because another period starts at the same time.")}</small>`:''}</div>`).join('')}</div>
+        ${data.omitted?.length?`<details class="minor-details"><summary>${this._html("Periods outside this day")} (${data.omitted.length})</summary>
+          ${data.omitted.map(r=>`<p>${esc(r.name)} · ${r.reason==='weekday'?this._html("Not scheduled for this weekday."):this._html("Solar offset moves the start to another day.")}</p>`).join('')}</details>`:''}`;
     }catch{
       target.textContent=this._t("Cannot resolve this day. Check the schedule and retry.");
     }finally{button.disabled=false;}

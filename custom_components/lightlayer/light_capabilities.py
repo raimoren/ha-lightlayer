@@ -92,6 +92,16 @@ def describe_light(state) -> dict:
     }
 
 
+def kelvin_bounds(state) -> tuple[int, int]:
+    """Resolve missing limits consistently for commands and live previews."""
+    profile = describe_light(state)
+    low = int(profile['min_color_temp_kelvin'] or 1800)
+    high = int(profile['max_color_temp_kelvin'] or 10000)
+    if low < 1 or high < low:
+        return 1800, 10000
+    return low, high
+
+
 def runtime_capabilities(state) -> tuple[bool, bool, bool]:
     """Conservative command parameters; unknown capabilities are never sent."""
     profile = describe_light(state)

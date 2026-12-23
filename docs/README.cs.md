@@ -12,7 +12,7 @@
 
 LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovládaných světel Home Assistantu. Každé spravované světlo má jednu HA entitu. LightLayer nabízí ovládání z přehledu, stav ON/OFF, jas dle možností zařízení, světelné režimy, automatizaci pohybem/přítomností a volitelnou kartu pro domácnost. Rozhraní podporuje češtinu i angličtinu a světlý/tmavý motiv.
 
-**[LightLayer 1.0.0](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0) je první stabilní verze.** Tato komunitní integrace vyžaduje Home Assistant 2026.12.0 nebo novější. Než přidáte další světla, vyzkoušejte si ovládání jednoho z nich se svými zařízeními. Projekt používá licenci [Apache 2.0](../LICENSE). Viz [NOTICE](../NOTICE) a [informace o licencích a závislostech](LICENSING.md).
+**[LightLayer 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) je nejnovější stabilní verze.** Tato komunitní integrace vyžaduje Home Assistant 2026.12.0 nebo novější. Než přidáte další světla, vyzkoušejte si ovládání jednoho z nich se svými zařízeními. Projekt používá licenci [Apache 2.0](../LICENSE). Viz [NOTICE](../NOTICE) a [informace o licencích a závislostech](LICENSING.md).
 
 ![Přehled osvětlení — simulovaná data](screenshots/overview-cs.webp)
 
@@ -40,11 +40,11 @@ Pouze při první instalaci otevřete **Nastavení → Zařízení a služby →
 
 Pokud se u nejnovější verze stále zobrazuje krátký identifikátor commitu nebo narazíte na chybu 404, v nabídce repozitáře v Marketplace zvolte **Refresh information**. Podrobnosti najdete v [návodu k aktualizaci](UPGRADE.md).
 
-**Jak vyzkoušet 1.0.1 RC2.** Po záloze zapněte v Marketplace **Pre-release** a vyberte `v1.0.1rc2`. Nově můžete vyzkoušet probouzení přímo na světle a [zařadit zhasnutí za akci HA](CONTROLS.cs.md#zhasnutí-po-akci-ha). Před návratem na 1.0.0 odstraňte časované zhasnutí z dalších akcí pravidla nebo obnovte zálohu z doby před aktualizací. Stabilní verze tento zápis neumí přečíst.
+**Novinky v 1.0.1.** Vyzkoušejte probouzení přímo na světle, [zhasnutí po akci HA](CONTROLS.cs.md#zhasnutí-po-akci-ha), lepší kontrolu stavu žárovek a nastavení profilu hned při rozsvícení. Před návratem na 1.0.0 postupujte podle [návodu k aktualizaci](UPGRADE.md).
 
 ### Ruční instalace
 
-Stáhněte [lightlayer_v1.0.0_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip) a ověřte [kontrolní součet SHA-256](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip.sha256). Archiv rozbalte a zkopírujte pouze složku `custom_components/lightlayer/` do složky `custom_components/` v konfiguraci HA. Po restartu pokračujte konfigurací podle kroku 2 výše. Pokud ještě používáte původní integraci `smart_light_controller`, řiďte se [návodem k migraci](UPGRADE.md).
+Stáhněte [lightlayer_v1.0.1_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.1/lightlayer_v1.0.1_install.zip) a ověřte [kontrolní součet SHA-256](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.1/lightlayer_v1.0.1_install.zip.sha256). Archiv rozbalte a zkopírujte pouze složku `custom_components/lightlayer/` do složky `custom_components/` v konfiguraci HA. Po restartu pokračujte konfigurací podle kroku 2 výše. Pokud ještě používáte původní integraci `smart_light_controller`, řiďte se [návodem k migraci](UPGRADE.md).
 
 Marketplace automaticky stahuje samostatný balíček `lightlayer.zip`. GitHub počítá stažení každého souboru včetně aktualizací a opakovaných pokusů. LightLayer žádné údaje o instalaci neodesílá.
 
@@ -58,7 +58,7 @@ Ruční zhasnutí krátce před začátkem už neblokuje probouzení podle budí
 
 V editoru probouzení otevřete **Vyzkoušet chování**. Desetisekundový náhled ukáže průběh jasu a případně teploty světla před úpravami pro jednotlivé žárovky. Skutečná světla ani čas budíku se nezmění.
 
-### Test na skutečných světlech od 1.0.1 RC1
+### Test na skutečných světlech od 1.0.1
 
 1. Jako správce uložte zapnuté chování **Probouzení**. Začněte jedním světlem. Všechny jeho žárovky musí být zhasnuté, dostupné a stmívatelné. Napájecí relé musí zůstat zapnuté.
 2. Zvolte **Vyzkoušet na světlech…** a zkontrolujte seznam žárovek, rozsah jasu a případně teploty. Až po volbě **Spustit test na světlech** se žárovky během deseti sekund postupně rozsvítí.

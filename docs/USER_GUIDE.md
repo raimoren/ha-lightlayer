@@ -118,7 +118,7 @@ Use **Test behavior** in the editor to play a 10-second simulation of the curren
 
 ### Test a saved wake-up on real lights
 
-Available from **1.0.1 RC1**. Start with one non-critical light. Home Assistant automations that react to the bulb changing state may run during a live test.
+Available from **1.0.1**. Start with one non-critical light. Home Assistant automations that react to the bulb changing state may run during a live test.
 
 1. As an administrator, save an enabled **Wake up** behavior. Switch off the bulbs and leave their supply on. Every target must be available and dimmable. Wait for any other effect to finish.
 2. Select **Test on real lights…**. Check each output, its brightness range and the color temperature, where supported. Opening this dialog sends no light commands.

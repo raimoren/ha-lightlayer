@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from test_runtime import FakeHA
-from lightlayer_runtime_test.light_capabilities import describe_light, runtime_capabilities
+from lightlayer_runtime_test.light_capabilities import describe_light, kelvin_bounds, runtime_capabilities
 from lightlayer_runtime_test.panel_api import ws_light_capabilities
 
 
@@ -13,6 +13,13 @@ def state(value='off', **attrs):
 
 
 class CapabilityTests(unittest.TestCase):
+    def test_command_bounds_for_mixed_and_invalid_metadata(self):
+        for low, high, expected in [(2200, 6500, (2200, 6500)), (None, 4500, (1800, 4500)),
+                                    (5000, 2300, (1800, 10000)), ('bad', False, (1800, 10000))]:
+            bulb = state(supported_color_modes=['color_temp'], min_color_temp_kelvin=low,
+                         max_color_temp_kelvin=high)
+            self.assertEqual(kelvin_bounds(bulb), expected)
+
     def test_onoff_is_not_dimmable_even_with_stale_brightness(self):
         p = describe_light(state(supported_color_modes=['onoff'], brightness=200, supported_features=0))
         self.assertTrue(p['on_off'])

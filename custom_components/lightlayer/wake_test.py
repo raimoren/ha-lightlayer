@@ -9,6 +9,7 @@ from uuid import uuid4
 from homeassistant.core import Context
 
 from .const import DOMAIN
+from .light_capabilities import kelvin_bounds
 from .logic import clamp, scaled_profile
 from .wakeup import alarm_start, sunrise_values
 
@@ -106,10 +107,9 @@ class WakeTest:
             rule['start_kelvin'], rule['end_kelvin'])
         brightness, kelvin = scaled_profile(
             brightness, kelvin, self.zone._settings.get('per_light', {}).get(eid, {}))
-        attrs = self.zone.hass.states.get(eid).attributes
+        state = self.zone.hass.states.get(eid)
         if rule['change_color_temp'] and self.zone._capabilities(eid)[1]:
-            kelvin = int(clamp(kelvin, attrs.get('min_color_temp_kelvin') or 1800,
-                               attrs.get('max_color_temp_kelvin') or 10000))
+            kelvin = int(clamp(kelvin, *kelvin_bounds(state)))
         else:
             kelvin = None
         return brightness, kelvin

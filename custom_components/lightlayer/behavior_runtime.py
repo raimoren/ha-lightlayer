@@ -9,6 +9,7 @@ from .behaviors import condition_matches, combine_conditions
 from .wakeup import alarm_start, parse_alarm, sunrise_progress, sunrise_values
 from zoneinfo import ZoneInfo
 import re
+from .light_capabilities import kelvin_bounds
 from .logic import scaled_profile, clamp
 
 
@@ -347,7 +348,7 @@ class BehaviorEngine:
         if domain=='light':
             dim,temp,fade=self.z._capabilities(eid)
             if on and dim and brightness is not None: data['brightness_pct']=brightness
-            if on and temp and kelvin is not None: data['color_temp_kelvin']=int(clamp(kelvin,s.attributes.get('min_color_temp_kelvin') or 1800,s.attributes.get('max_color_temp_kelvin') or 10000))
+            if on and temp and kelvin is not None: data['color_temp_kelvin']=int(clamp(kelvin, *kelvin_bounds(s)))
             if on and rgb and set(s.attributes.get('supported_color_modes',[])) & {'rgb','rgbw','rgbww','hs','xy'}:
                 data['rgb_color']=[int(rgb[i:i+2],16) for i in (1,3,5)]
                 data.pop('color_temp_kelvin',None)

@@ -1,7 +1,7 @@
 # LightLayer development and publication
 
 - Repository: `raimoren/ha-lightlayer`; public release branch: `master`.
-- Stable release: `1.0.0`; technical domain: `lightlayer`; license: Apache-2.0.
+- Stable release: `1.0.1`; technical domain: `lightlayer`; license: Apache-2.0.
 - The single-commit release-candidate baseline belongs on master; subsequent changes follow the branch workflow below. Public source visibility and release artifacts are separate decisions. Never create release tags or releases automatically.
 
 ## Branch workflow
@@ -18,6 +18,14 @@ The first candidate is a single initial commit on `master`. Start `develop` at t
 | `hotfix/<issue-number>-<name>` | Urgent released-version fix from master; merge back into master and develop after review. |
 
 Create short-lived branches only when needed. Use squash merges for feature/fix PRs, and keep the release commit synchronized between master and develop. Never rewrite shared history after the initial baseline. Protect master and develop against accidental direct updates, force pushes and deletion where the GitHub plan supports branch protections; require a pull request and successful regression/Hassfest/package checks. Public Marketplace validation is required once public. Keep release publication manual.
+
+## Release notes
+
+Keep `docs/RELEASE_NOTES.md` limited to user-facing changes since the previous
+release and, optionally, known unresolved bugs. Omit the known issues section
+when there are no confirmed bugs to list. Keep installation, upgrade and
+rollback instructions in the guides. Keep test scenarios, validation results,
+feedback requests and support buttons out of release notes.
 
 ## Publishing checklist
 
@@ -42,15 +50,15 @@ Official HACS requirements: [General](https://www.hacs.xyz/docs/publish/start/),
 
 ## Local build
 
-Run `python tools/check_release.py --public --marketplace-zip lightlayer.zip --zip lightlayer_v1.0.0_install.zip` to validate publication metadata and produce both installation archives without publishing. `--public` is a local validation flag; it does not change repository visibility. See [upgrade guide](UPGRADE.md) and [licensing](LICENSING.md).
+Run `python tools/check_release.py --public --marketplace-zip lightlayer.zip --zip lightlayer_v1.0.1_install.zip` to validate publication metadata and produce both installation archives without publishing. `--public` is a local validation flag; it does not change repository visibility. See [upgrade guide](UPGRADE.md) and [licensing](LICENSING.md).
 
 
 ## Download counts
 
-Check the [release assets](https://api.github.com/repos/raimoren/ha-lightlayer/releases/tags/v1.0.0) or run the following command to display GitHub download counts per ZIP. Marketplace uses `lightlayer.zip`. Installs from a branch archive do not increment the release asset counter. Keep the old tags and assets intact.
+Check the [release assets](https://api.github.com/repos/raimoren/ha-lightlayer/releases/tags/v1.0.1) or run the following command to display GitHub download counts per ZIP. Marketplace uses `lightlayer.zip`. Installs from a branch archive do not increment the release asset counter. Keep the old tags and assets intact.
 
 ```sh
-gh release view v1.0.0 --repo raimoren/ha-lightlayer --json assets --jq '.assets[] | select(.name | endswith(".zip")) | [.name, .downloadCount] | @tsv'
+gh release view v1.0.1 --repo raimoren/ha-lightlayer --json assets --jq '.assets[] | select(.name | endswith(".zip")) | [.name, .downloadCount] | @tsv'
 ```
 
 Downloads include updates, repeated downloads and automated requests. GitHub cannot tell whether an installation succeeded.

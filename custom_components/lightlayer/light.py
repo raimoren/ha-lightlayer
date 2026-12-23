@@ -33,7 +33,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULTS, DOMAIN, MODE_EVENT
-from .light_capabilities import reported_modes, runtime_capabilities
+from .light_capabilities import kelvin_bounds, reported_modes, runtime_capabilities
 from .insights import condition_failure, fade_duration
 from .runtime import home_mode, journal
 from .runtime_entities import notify_runtime
@@ -801,7 +801,7 @@ class SmartZone(LightEntity, RestoreEntity):
             attrs = {}
             if dim and values[0] is not None: attrs['brightness_pct'] = b
             if color and values[1] is not None:
-                attrs['color_temp_kelvin'] = int(clamp(k,state.attributes.get('min_color_temp_kelvin') or 1800,state.attributes.get('max_color_temp_kelvin') or 10000))
+                attrs['color_temp_kelvin'] = int(clamp(k, *kelvin_bounds(state)))
             if not attrs: continue
             if native: attrs['transition'] = min(10,float(self._settings['fade_in']))
             try:
@@ -1486,8 +1486,7 @@ class SmartZone(LightEntity, RestoreEntity):
                               transition=0, reason=reason, relative_step=True)
             return True
         if kind == 'color_temp_step':
-            bounds = [(st.attributes.get('min_color_temp_kelvin') or 1800,
-                       st.attributes.get('max_color_temp_kelvin') or 10000)
+            bounds = [kelvin_bounds(st)
                       for eid in self._lights if (st := self.hass.states.get(eid))
                       and 'color_temp' in self._reported_modes(st)]
             low = max([1800, *(int(lo) for lo, _ in bounds)])
@@ -2314,9 +2313,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 apply_color = (override[1] if override and override[0] == generation
                                else self._settings.get('set_color_temperature', True))
                 if color_temp and apply_color:
-                    minimum = int(state.attributes.get('min_color_temp_kelvin') or 1800)
-                    maximum = int(state.attributes.get('max_color_temp_kelvin') or 10000)
-                    attrs['color_temp_kelvin'] = int(clamp(target_k, minimum, maximum))
+                    attrs['color_temp_kelvin'] = int(clamp(target_k, *kelvin_bounds(state)))
                 verify_attrs = dict(attrs)
                 self._remember_output_intent(entity_id, True, verify_attrs, generation, fade)
                 if strategy == 'software' and dimmable and fade > 0:

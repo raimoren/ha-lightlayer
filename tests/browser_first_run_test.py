@@ -22,6 +22,48 @@ with sync_playwright() as pw:
     page.get_by_role('button',name='+ Add first light',exact=True).click()
     assert page.locator('[data-field="name"]').is_visible()
     assert not page.evaluate("window.calls.some(c=>c.type.endsWith('/save_zone'))")
+    # Live discovery in the wizard and editor must not mutate the draft.
+    page.evaluate("""() => {
+      const p=window.panel=document.querySelector('lightlayer-panel');
+      const original=p._hass.callWS;
+      window.online=true;
+      window.refreshBulbs=()=>{
+        p.hass={...p._hass,states:{
+          'light.white':{state:online?'off':'unavailable',attributes:{supported_color_modes:['color_temp']}},
+          'light.rgb':{state:'on',attributes:{supported_color_modes:['rgb']}}
+        },callWS:async msg=>{
+          if(msg.type!=='lightlayer/light_capabilities')return original(msg);
+          calls.push(msg);
+          return {lights:{
+            'light.white':{available:online,on_off:true,brightness:true,color_modes:['color_temp'],
+              color_temperature:online?true:null,min_color_temp_kelvin:2200,max_color_temp_kelvin:6000},
+            'light.rgb':{available:true,on_off:true,brightness:true,color_modes:['rgb'],rgb_color:true,color_temperature:false}
+          }};
+        }};
+      };
+      refreshBulbs();
+      p._draft.lights=['light.white','light.rgb'];
+      p._draft.per_light={'light.rgb':{kelvin_offset:100}};
+      p._wizardStep=1;
+      p._render();
+    }""")
+    box=page.locator('[data-output-capabilities]')
+    box.filter(has_text='2200–6000 K').wait_for()
+    assert 'White temperature 1/2' in box.inner_text()
+    assert 'RGB' in box.inner_text()
+    page.evaluate("refreshBulbs()")
+    assert page.evaluate("calls.filter(c=>c.type.endsWith('/light_capabilities')).length")==1
+    page.locator('[data-action="wizard-full-editor"]').click()
+    page.wait_for_function("""()=>document.querySelector('lightlayer-panel').shadowRoot
+        .querySelector('[data-tuning="light.rgb"][data-tune-key="kelvin_offset"]')?.disabled""")
+    assert page.locator('[data-tuning="light.white"][data-tune-key="kelvin_offset"]').is_enabled()
+    page.evaluate("online=false;refreshBulbs()")
+    page.wait_for_function("()=>panel.shadowRoot.querySelector('[data-output-capabilities]').textContent.includes('Unavailable')")
+    assert page.locator('[data-tuning="light.white"][data-tune-key="kelvin_offset"]').is_enabled()
+    page.evaluate("online=true;refreshBulbs()")
+    page.wait_for_function("()=>panel.shadowRoot.querySelector('[data-output-capabilities]').textContent.includes('2200–6000 K')")
+    assert page.evaluate("panel._draft.per_light['light.rgb'].kelvin_offset")==100
+    assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not errors, errors
     browser.close()
     print('First-run UI: checklist, mobile, new light editor, no unintended save passed.')

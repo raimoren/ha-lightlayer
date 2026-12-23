@@ -79,7 +79,7 @@ with sync_playwright() as pw:
         if(msg.type!=='lightlayer/guided_profiles')return ws(msg);
         calls.push(msg);
         return {dry_run:true,steps:['day','evening','night','off'].map(period=>({period,commands:[
-          {entity:'light.white',action:period==='off'?'off':'on',available:true,brightness:50,kelvin:3000}]}))};
+          {entity:'light.white',comparison:'different',action:period==='off'?'off':'on',available:true,brightness:50,kelvin:3000}]}))};
       }};
       panel._zoneKey='room';panel._dirty=false;panel._render();
     }""")
@@ -89,6 +89,7 @@ with sync_playwright() as pw:
     dialog=page.locator('[data-guided-dialog]')
     for i,verdict in enumerate(['As expected','Unexpected','Skip','As expected']):
         dialog.get_by_role('heading',name=f'{i+1}/4').wait_for()
+        assert 'Would change' in dialog.inner_text()
         dialog.get_by_role('button',name=verdict,exact=True).click()
     assert 'Evening — Unexpected' in dialog.locator('textarea').input_value()
     dialog.get_by_role('button',name='Close').click()

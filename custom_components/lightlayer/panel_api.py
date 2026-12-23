@@ -347,10 +347,32 @@ async def ws_guided_profiles(hass, connection, msg):
         for period in ('day', 'evening', 'night', 'off'):
             b, k = category_values(settings, period) if period != 'off' else (None, None)
             commands = sequence_plan(settings, period != 'off', brightness=b, kelvin=k, states=states)
+            for command in commands:
+                command['comparison'] = _profile_comparison(
+                    hass.states.get(command['entity']), command, settings)
             steps.append({'period': period, 'commands': commands})
         connection.send_result(msg['id'], {'dry_run': True, 'steps': steps})
     except (ValueError, KeyError, TypeError) as exc:
         connection.send_error(msg['id'], 'invalid_scenario', str(exc))
+
+
+def _profile_comparison(state, command, settings):
+    from .verification import matches_report
+    if state is None or state.state not in ('on', 'off'):
+        return 'unavailable'
+    if state.state != command['action']:
+        return 'different'
+    expected = {key: command[name] for key, name in (
+        ('brightness_pct', 'brightness'), ('color_temp_kelvin', 'kelvin'))
+        if command.get(name) is not None}
+    from math import isfinite
+    for target, attribute in (('brightness_pct','brightness'),('color_temp_kelvin','color_temp_kelvin')):
+        value = state.attributes.get(attribute)
+        if target in expected and (type(value) not in (int, float) or not isfinite(value)):
+            return 'unknown'
+    matched, _ = matches_report(state, command['action'], expected,
+        settings['verify_brightness_tolerance'], settings['verify_kelvin_tolerance'])
+    return 'matches' if matched else 'different'
 
 
 def _planning_states(hass, settings):

@@ -13,6 +13,16 @@ def state(value='off', **attrs):
 
 
 class CapabilityTests(unittest.TestCase):
+    def test_snapshot_comparison_respects_missing_attributes_and_tolerances(self):
+        from lightlayer_runtime_test.panel_api import _profile_comparison
+        from test_runtime import DEFAULTS
+        plan = dict(action='on', brightness=50, kelvin=3000)
+        for actual, expected in [(None, 'unavailable'), (state('on'), 'unknown'),
+                (state('on', brightness=128, color_temp_kelvin=3000), 'matches'),
+                (state('on', brightness=250, color_temp_kelvin=3000), 'different')]:
+            self.assertEqual(_profile_comparison(actual, plan, DEFAULTS), expected)
+
+
     def test_command_bounds_for_mixed_and_invalid_metadata(self):
         for low, high, expected in [(2200, 6500, (2200, 6500)), (None, 4500, (1800, 4500)),
                                     (5000, 2300, (1800, 10000)), ('bad', False, (1800, 10000))]:
@@ -146,6 +156,9 @@ class CapabilityAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result['dry_run'])
         self.assertEqual([s['period'] for s in result['steps']], ['day','evening','night','off'])
         night = {c['entity']: c for c in result['steps'][2]['commands']}
+        self.assertEqual(night['light.room']['comparison'], 'different')
+        self.assertTrue(all(c['comparison']=='matches' for c in result['steps'][3]['commands']))
+        h.services.async_call.assert_not_called()
         self.assertEqual(night['light.room']['kelvin'], 2700)
         self.assertIsNone(night['light.room']['brightness'])
         self.assertIsNone(night['light.extra']['kelvin'])

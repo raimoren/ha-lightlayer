@@ -76,14 +76,16 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
           report.value=['LightLayer · #33',...results].join('\n');
           report.focus();report.select();return;
         }
+        const comparisons={unknown:this._t("Missing feedback"),matches:this._t("Matches snapshot"),different:this._t("Would change"),unavailable:this._t("Unavailable")};
         const lines=step.commands.map(c=>[c.entity,c.action.toUpperCase(),c.brightness!=null?c.brightness+'%':'',
-          c.kelvin!=null?c.kelvin+' K':'',c.available?'':this._t("Unavailable")].filter(Boolean).join(' · '));
+          c.kelvin!=null?c.kelvin+' K':'',comparisons[c.comparison]||(c.available?'':this._t("Unavailable"))].filter(Boolean).join(' · '));
         body.innerHTML=`<h3>${i+1}/4 · ${esc(names[step.period])}</h3><p>${this._html("Do these planned commands match your profile and bulb capabilities?")}</p>
           ${lines.map(line=>`<p style="overflow-wrap:anywhere">${esc(line)}</p>`).join('')}`;
         for(const verdict of verdicts){
           const button=document.createElement('button');
           button.type='button';button.className='btn';button.textContent=verdict;
-          button.onclick=()=>{results.push(names[step.period]+' — '+verdict);show();};
+          button.onclick=()=>{const counts=Object.entries(comparisons).map(([k,label])=>[label,step.commands.filter(c=>c.comparison===k).length]).filter(([,n])=>n).map(([label,n])=>label+' '+n);
+            results.push([names[step.period]+' — '+verdict,...counts].join(' · '));show();};
           actions.append(button);
         }
         actions.firstChild.focus();

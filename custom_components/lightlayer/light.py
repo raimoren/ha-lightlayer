@@ -12,7 +12,6 @@ from collections import deque
 from datetime import datetime, timedelta
 from functools import partial
 import logging
-import math
 import time
 import traceback
 from typing import Any, Callable
@@ -34,6 +33,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULTS, DOMAIN, MODE_EVENT
+from .light_capabilities import reported_modes, runtime_capabilities
 from .insights import condition_failure, fade_duration
 from .runtime import home_mode, journal
 from .runtime_entities import notify_runtime
@@ -280,11 +280,7 @@ class SmartZone(LightEntity, RestoreEntity):
     @staticmethod
     def _reported_modes(state) -> set[str]:
         """Use explicit HA capabilities, not the mere presence of a null attribute."""
-        raw = state.attributes.get('supported_color_modes', []) if state else []
-        if not isinstance(raw, (list, tuple, set, frozenset)):
-            return set()
-        return {str(mode) for mode in raw if str(mode) in
-                ('onoff', 'brightness', 'color_temp', 'hs', 'xy', 'rgb', 'rgbw', 'rgbww', 'white')}
+        return reported_modes(state)
 
     @property
     def supported_color_modes(self) -> set[ColorMode]:
@@ -2043,15 +2039,7 @@ class SmartZone(LightEntity, RestoreEntity):
             _LOGGER.exception('Smart zone %s failed', self._attr_name)
 
     def _capabilities(self, entity_id: str) -> tuple[bool, bool, bool]:
-        state = self.hass.states.get(entity_id)
-        if state is None:
-            return False, False, False
-        modes = self._reported_modes(state)
-        brightness = state.attributes.get('brightness')
-        dimmer = bool(modes - {'onoff'}) if modes else (isinstance(brightness, (int, float)) and math.isfinite(brightness) and brightness > 0)
-        kelvin = 'color_temp' in modes
-        transition = bool(int(state.attributes.get('supported_features', 0)) & int(LightEntityFeature.TRANSITION))
-        return dimmer, kelvin, transition
+        return runtime_capabilities(self.hass.states.get(entity_id))
 
     async def _service(self, entity_id: str, operation: str, **attrs: Any) -> None:
         await self._output_service('light', entity_id, operation, **attrs)

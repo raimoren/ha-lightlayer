@@ -35,6 +35,7 @@ from .tasmota_wizard import parse_console, describe_snapshot, tasmota_profiles, 
 from .matter_catalog import MODELS as MATTER_MODELS, describe as describe_matter
 from .control_capabilities import PHASES, capability_report, control_library, selected_control
 from .const import DEFAULTS, DOMAIN, VERSION, HOME_MODES
+from .light_capabilities import describe_light, runtime_capabilities
 from .runtime import home_mode, set_home_mode, journal
 from .input_testing import SESSIONS_KEY, TEST_SECONDS, test_scope
 from .debug_report import build_debug_report
@@ -71,7 +72,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_panel_data, ws_light_capabilities, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -299,6 +300,28 @@ async def ws_panel_data(hass, connection, msg):
         'defaults': PUBLIC_DEFAULTS, 'schema_version': SCHEMA_VERSION,
         'version': VERSION, 'home_modes': list(HOME_MODES),
     })
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/light_capabilities',
+    vol.Required('entity_ids'): [str],
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_light_capabilities(hass, connection, msg):
+    """Return current physical light capability metadata without device commands."""
+    ids = msg['entity_ids']
+    if not 1 <= len(ids) <= 100 or len(ids) != len(set(ids)) or any(
+            not re.fullmatch(r'light\.[a-z0-9_]+', eid) for eid in ids):
+        connection.send_error(msg['id'], 'invalid_targets', 'Select 1–100 distinct physical lights')
+        return
+    entities = er.async_get(hass)
+    if any(getattr(entities.async_get(eid), 'platform', None) == DOMAIN for eid in ids):
+        connection.send_error(msg['id'], 'invalid_targets', 'Select physical lights, not generated LightLayer entities')
+        return
+    connection.send_result(msg['id'], {'lights': {
+        eid: describe_light(hass.states.get(eid)) for eid in ids
+    }})
 
 
 @websocket_api.websocket_command({
@@ -3003,7 +3026,6 @@ async def ws_simulate(hass, connection, msg):
         effective = materialize_channels(zones,rules,profiles)
         runtime = {z._settings['key']:z for z in hass.data.get(DOMAIN,{}).get(entry.entry_id,[])}
         from homeassistant.util import dt as dt_util
-        from homeassistant.components.light import LightEntityFeature
         from .schedule import resolve_schedule, ha_solar, category_values
         sun = hass.states.get('sun.sun')
         above = (sun.state == 'above_horizon') if sun and sun.state in ('above_horizon','below_horizon') else None
@@ -3040,11 +3062,9 @@ async def ws_simulate(hass, connection, msg):
                     state_info={}
                     for eid in [*settings['lights'],*settings['relay_outputs']]:
                         st=hass.states.get(eid)
-                        if st:
-                            attrs=st.attributes; modes=attrs.get('supported_color_modes',[])
-                            state_info[eid]={'state':st.state,'transition':bool(int(attrs.get('supported_features',0))&int(LightEntityFeature.TRANSITION)),
-                                             'dimmable':any(m!='onoff' for m in modes) or 'brightness' in attrs,'kelvin':'color_temp' in modes}
-                        else: state_info[eid]={'state':'unavailable','transition':False,'dimmable':False,'kelvin':False}
+                        dim, kelvin, native = runtime_capabilities(st)
+                        state_info[eid] = {'state': st.state if st else 'unavailable',
+                                           'transition': native, 'dimmable': dim, 'kelvin': kelvin}
                     transition=action.get('transition',-1)
                     if target and any(state_info[e]['state'] not in ('on','off') for e in settings['relay_outputs']):
                         row['warnings'].append('An unavailable relay can block subsequent light commands.')
@@ -3157,9 +3177,8 @@ async def ws_replace_output(hass, connection, msg):
         if managed_output_conflicts(new_channels,registry.async_get): raise ValueError('Generated lights cannot be outputs')
         if output_conflicts(hass.config_entries.async_entries(DOMAIN),entry.entry_id,new_channels): raise ValueError('Replacement conflicts with another controller')
         def capabilities(eid):
-            state=hass.states.get(eid); attrs=state.attributes if state else {}
-            return {'state':state.state if state else 'missing','color_modes':list(attrs.get('supported_color_modes',[])),
-                    'transition':bool(int(attrs.get('supported_features',0)) & 32)}
+            profile = describe_light(hass.states.get(eid))
+            return {**profile, 'transition': profile['native_transition'] is True}
         before,after=capabilities(old),capabilities(new)
         result={'old':old,'new':new,'before':before,'after':after,'revision':revision,
                 'changed_lights':sum(a!=b for a,b in zip(channels,rewritten['managed_lights'])),

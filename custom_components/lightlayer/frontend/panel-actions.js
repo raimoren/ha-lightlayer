@@ -208,7 +208,12 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     p.applying=true;p.error='';this._busy=true;this._updateImportPreview();
     try{
       const result=await this._ws('import_backup',{entry_id:p.entryId,backup,import_profiles,import_rules,import_visibility,restore_standalone,revision:p.preview.revision});
-      this.shadowRoot.getElementById('import-dialog')?.close();this._importPreview=null;this._busy=false;await this._load();this._mode='controllers';
+      this.shadowRoot.getElementById('import-dialog')?.close();this._importPreview=null;this._busy=false;const setup=this._mode==='setup';await this._load();if(setup){
+        if(!this._error&&this._entryId===p.entryId){
+          try{await this._saveCursor('visibility','active',true);}
+          catch(e){this._error=String(e.message||e);}
+        }
+      }else this._mode='controllers';
       this._message=this._t("Imported {0} new · Updated {1} · Unchanged {8}. {2} lights total.{3}{4}{5}{6}{7}",{0:(result.created),1:(result.updated),2:(result.total),8:(result.unchanged??0),3:(result.profiles_imported?this._t(" Lighting schemes imported."):''),4:(result.rules_imported?this._t(" Shared behaviors imported."):''),5:(result.visibility_imported?this._t(" Visibility policy imported."):''),6:(result.visibility_warnings?.length?' '+result.visibility_warnings.join('; '):''),7:(result.rename_warnings?.length?' '+this._t(" HA ID rename failed for: ")+result.rename_warnings.join(', '):'')});if(restore_standalone)this._message+=' '+this._t("Standalone controls restored.");if(result.area_warnings?.length)this._message+=' '+this._t("Area assignment could not be applied for: {0}",{0:result.area_warnings.join(', ')});this._render();
     }catch(e){p.error=this._t("Import failed: {0}",{0:String(e.message||e)});p.applying=false;this._busy=false;this._updateImportPreview();this.shadowRoot.querySelector('[data-import-error]')?.scrollIntoView({block:'nearest'});}
     finally{this._busy=false;}
@@ -397,7 +402,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelectorAll('[data-expose-gestures]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.exposeGestures,x.checked)));
     this.shadowRoot.querySelectorAll('[data-gesture-mode]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.gestureMode,true,x.value)));
     this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));
-    this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
+    this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindGuide();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
     this.shadowRoot.querySelectorAll('[data-view-filter]').forEach(bar=>{bar.querySelectorAll('input,select').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',()=>this._applyViewFilter(bar)));this._applyViewFilter(bar);});
     this.shadowRoot.querySelectorAll('[data-import-controller]').forEach(x=>x.addEventListener('change',()=>this._importBackup(x)));
     this.shadowRoot.querySelectorAll('[data-global]').forEach(x=>x.addEventListener('click',()=>{if(x.dataset.libraryTab)this._switchLibraryTab=x.dataset.libraryTab;this._global(x.dataset.global);}));
@@ -772,6 +777,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     start();
   },
   async _act(action,button){
+    if(action.startsWith('setup-'))return this._setupAction(action,button);
     if(action==='effective-day')return this._effectiveDay(button);
     if(action==='external-control'){
       const d=button.dataset;

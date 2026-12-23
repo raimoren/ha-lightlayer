@@ -1,5 +1,135 @@
 /* Guided diagnostics stay outside the normal editor. */
 export function guidedView(esc){return {
+  _offerSetup(){
+    const e=this._entry,s=e?.initial_setup;
+    return s?.version===1&&(s.state==='active'||(s.state==='new'&&!this._zones.length&&
+      !e.standalone_controls?.length&&!e.shared_behaviors?.length&&!e.lighting_schemes?.length));
+  },
+  _setupSteps(){
+    return [
+      {id:'welcome',title:this._html("Welcome to LightLayer"),body:()=>this._html("Choose physical bulbs and relays. LightLayer creates one light for your dashboard and automations. You can still use the original devices.")},
+      {id:'configuration',title:this._html("Start or restore"),body:()=>`
+        <p>${this._html("Keep current settings or preview a LightLayer backup. Check missing devices and choose sections before confirming the import.")}</p>
+        <button class="btn" data-action="choose-backup" data-entry-id="${esc(this._entryId)}">${this._html("Import existing LightLayer settings")}</button>
+        <input hidden type="file" accept="application/json,.json" data-import-controller="${esc(this._entryId)}">`},
+      {id:'visibility',title:this._html("Device visibility"),applies:()=>!!this._entry.visibility_policy,body:()=>`
+        <p>${this._html("Hidden devices still work in automations. Keep the current policy to preserve imported choices. Review individual overrides before applying changes.")}</p>
+        ${this._visibilityView(false)}`},
+      {id:'summary',title:this._html("Review setup"),body:()=>{
+        const v=this._visibilityPolicy();
+        return `<p>${this._entry.initial_setup?.imported?this._html("Backup imported"):this._html("Current configuration")} · ${this._html("Lights")} (${this._zones.length})</p>
+        <p>${v.default==='hide'?this._html("Hide all used entities"):v.default==='visible'?this._html("Keep all used entities visible"):this._html("Use individual light settings (legacy)")} · ${this._html("Overrides")} (${Object.keys(v.overrides).length})</p>`;
+      }}
+    ].filter(s=>!s.applies||s.applies());
+  },
+  _setupView(){
+    const steps=this._setupSteps(),s=this._entry?.initial_setup;
+    const i=Math.max(0,steps.findIndex(x=>x.id===s?.step)),step=steps[i];
+    const btn=(id,label,primary=false)=>`<button class="btn ${primary?'primary':''}" data-action="setup-${id}" ${this._busy?'disabled':''}>${label}</button>`;
+    return `<section class="card" id="setup-guide"><p>${this._html("Step {0} of {1}",{0:i+1,1:steps.length})}</p>
+      <h1 tabindex="-1">${step.title}</h1>${step.body()}
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px">
+      ${i?btn('back',this._html("Back")):''}
+      ${step.id==='summary'?btn('guided',this._html("Add a light with guidance"),true)+btn('normal',this._html("Add light normally"))+btn('finish',this._html("Finish and configure later")):
+        btn('next',step.id==='configuration'&&!this._zones.length&&!s?.imported?this._html("Start from scratch"):this._visibilityDirty?this._html("Apply visibility and continue"):this._html("Next"),true)+btn('skip',this._html("Skip for now"))}
+      </div></section>`;
+  },
+  async _saveCursor(step,state='active',imported=this._entry.initial_setup?.imported===true){
+    const entry=this._entry,progress={version:1,step,state,imported};
+    await this._ws('initial_setup',{entry_id:entry.id,previous:entry.initial_setup||{},progress});
+    entry.initial_setup=progress;
+  },
+  async _setupAction(action,button){
+    if(this._busy)return;
+    const id=action.slice(6);
+    if(id==='tour'){
+      this._tour=!this._tour;this._render();
+      this.shadowRoot.querySelector('#wizard-step-content h2')?.focus();return;
+    }
+    if(id==='example')return this._applyExample(button);
+    if(id==='open'){
+      this._global('setup');
+      if(this._mode!=='setup')return;
+    }
+    const s=this._entry.initial_setup,steps=this._setupSteps();
+    const i=Math.max(0,steps.findIndex(x=>x.id===s?.step));
+    if(this._visibilityDirty){
+      if(id==='next'){
+        await this._act('vis-save');
+        if(this._visibilityDirty||this._error)return;
+      }else if(!this._guardEdits())return;
+      this._visibilityDraft=null;this._visibilityDirty=false;
+    }
+    const done=['guided','normal','finish'].includes(id);
+    const target=id==='open'&&s?.state==='completed'?0:i+(id==='next'?1:id==='back'?-1:0);
+    this._busy=true;
+    try{
+      await this._saveCursor(steps[target].id,done?'completed':id==='skip'?'skipped':'active',target>0&&!!s?.imported);
+    }finally{this._busy=false;}
+    if(done||id==='skip')this._global('dashboard');
+    if(id==='guided'||id==='normal')this._newZone(id==='guided');
+    else{this._render();this.shadowRoot.querySelector('#setup-guide h1')?.focus();}
+  },
+  _tourPanel(step){
+    const d=this._draft;
+    const tips=[
+      this._html("Name the dashboard light and choose its room. This does not rename your bulbs."),
+      this._html("Choose the actual outputs. A supply relay powers bulbs. A switch input sends commands. Check detected capabilities and adjust exceptions in the full editor."),
+      this._html("Link a wall button or remote. You can skip learning and use only Home Assistant."),
+      d.lights.length?this._html("Pick a shared scheme or customize the schedule below. Expand the guide for examples."):this._html("A relay can switch power but cannot dim an ordinary bulb."),
+      this._html("Review each gesture and any motion conditions. Leave triggers unassigned if you only use the dashboard."),
+      this._html("Check the outputs and actions. Go back to correct a choice before saving.")
+    ];
+    return `<button class="quick-link" data-action="setup-tour">${this._tour?this._html("Hide guidance"):this._html("Show guidance")}</button>
+      ${this._tour?`<p id="tour-tip">${tips[step]}</p>`:''}
+      ${step===5&&!d.scheme_id&&this._newScheme?.trim()?`<p>${this._html("New shared scheme")} · ${esc(this._newScheme)}</p>`:''}`;
+  },
+  _bindGuide(){
+    const root=this.shadowRoot,input=root.querySelector('[data-new-scheme]');
+    if(input)input.oninput=()=>{this._newScheme=input.value;this._dirty=true;};
+    if(!root.querySelector('#tour-tip'))return;
+    const stage=root.querySelector('#wizard-step-content');
+    const el=stage.querySelector(['[data-field=name]','[data-field=lighting_type]','#lightlayer-inputs','[data-field=scheme_id]','.card','.wizard-review'][this._wizardStep])||stage;
+    el.style.outline='2px solid var(--primary-color, #168fa8)';
+    el.style.outlineOffset='3px';
+    el.setAttribute('aria-describedby','tour-tip');
+    stage.querySelector('h2').setAttribute('aria-describedby','tour-tip');
+  },
+  _examples(){
+    return [
+      [this._html("Bedroom"),80,35,5,this._html("Try double press for reading. Limit motion to night hours.")],
+      [this._html("Office"),100,65,15,this._html("Try a desk lamp for work and presence to keep it on.")],
+      [this._html("Bathroom"),95,60,8,this._html("Try motion for entry and a long press for full brightness.")],
+      [this._html("Hallway"),75,40,10,this._html("Try short motion lighting and a dim night light.")]
+    ];
+  },
+  _applyExample(button){
+    const shared=this._mode==='profiles',v=shared?this._sharedProfiles[this._editPreset]?.settings:this._draft;
+    if(!v||(!shared&&this._scheme(v))||!window.confirm(this._t("Replace the draft schedule with this example? Review it before saving.")))return;
+    const example=this._examples()[Number(button.dataset.example)];
+    Object.assign(v,{schedule_mode:'fixed',schedule_periods:[],schedule_interpolation:'step'});
+    ['day','evening','night'].forEach((key,i)=>{
+      v[key+'_start']=['07:00:00','18:00:00','22:00:00'][i];
+      v[key+'_brightness']=example[i+1];
+    });
+    if(shared)this._markSharedDirty();else this._dirty=true;
+    this._render();
+  },
+  _profileGuide(shared){
+    const custom=!shared&&!this._scheme(this._draft);
+    const examples=shared||custom&&this._hasBulbs();
+    return `<details class="card" id="scheme-help"><summary>${this._html("Lighting scheme guide")}</summary>
+      <p>${shared?this._html("Saving updates all assigned lights."):this._html("Custom settings affect this light. Edit shared values in Lighting schemes.")}</p>
+      <p data-help-key="profile_apply_mode">${this._html("At 07:00 continuous control adjusts a light already on. On turn-on waits for the next switch-on. A manual dimming hold can delay the morning change until you resume the scheme or the hold expires.")}</p>
+      ${examples?`<p>${this._html("Editable examples at 07:00, 18:00 and 22:00. Only timing and brightness change. Add gestures and sensors separately.")}</p>
+      ${this._examples().map(([name,a,b,c,hint],i)=>`<p><button class="btn" data-action="setup-example" data-example="${i}">${name} · ${a}% / ${b}% / ${c}%</button> ${hint}</p>`).join('')}`:''}
+      <details><summary>${this._html("Advanced settings")}</summary>
+      <p data-help-key="schedule_periods">${this._html("Choose weekdays and fixed times or follow sunrise and sunset. Interpolation blends values between points. Step changes wait for the boundary.")}</p>
+      <p data-help-key="fade_strategy">${this._html("Fades soften switching on and off. Native transitions run in the bulb. Software fades send intermediate levels and need dimming support.")}</p>
+      <p data-help-key="kelvin_offset">${this._html("50% is half the brightness range. 2700 K is warmer than 4000 K. For one output, scaling by 80% turns 50% into 40%. A +200 K offset makes 2700 K cooler. Check device limits. A relay alone cannot apply either adjustment.")}</p></details>
+      ${custom&&!this._zoneKey&&this._wizardStep===3?`<label class="field">${this._html("New shared scheme (leave blank for custom)")}<input data-new-scheme maxlength="90" value="${esc(this._newScheme||'')}"></label>`:''}</details>`;
+  },
+
   async _effectiveDay(button){
     const target=button.closest('.named-schedule').querySelector('[data-effective-preview]');
     button.disabled=true;

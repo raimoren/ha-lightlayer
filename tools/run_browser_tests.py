@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ['module_loading','field_help','picker','inventory_review','first_run','backups','entity_manager','schemes','momentary','import_profiles','beta2','security','i18n','dashboard','lights','light_library','wakeup']
+NAMES = ['module_loading','field_help','picker','inventory_review','first_run','onboarding','backups','entity_manager','schemes','momentary','import_profiles','beta2','security','i18n','dashboard','lights','light_library','wakeup']
 if __name__ == '__main__':
     failed=[]
     for name in NAMES:

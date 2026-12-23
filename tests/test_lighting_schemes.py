@@ -47,3 +47,33 @@ class SchemeTests(unittest.IsolatedAsyncioTestCase):
         h=FakeHA();h.config_entries.async_reload=AsyncMock(return_value=True);h.entry.data={'managed_lights':[zone()],'lighting_schemes':[scheme()]};c=Mock();await ws_save_zone(h,c,{'id':1,'entry_id':'demo','light_key':'','zone':zone('new'),'profile_id':'p_main','revision':''});c.send_error.assert_not_called();key=h.entry.options['managed_lights'][1]['key'];self.assertEqual(h.entry.options['lighting_schemes'][0]['targets'],[key])
     async def test_central_save_and_delete_last_target(self):
         h=FakeHA();h.config_entries.async_reload=AsyncMock(return_value=True);h.entry.data={'managed_lights':[zone(),zone('other')]};c=Mock();await ws_save_shared(h,c,{'id':1,'entry_id':'demo','rules':[],'profiles':[scheme(targets=['room']),scheme('unused')],'revision':''});c.send_error.assert_not_called();await ws_delete_zone(h,c,{'id':2,'entry_id':'demo','light_key':'room','revision':''});c.send_error.assert_not_called();self.assertEqual([p['targets'] for p in h.entry.options['lighting_schemes']],[[],[]]);h.services.async_call.assert_not_called()
+
+
+class SetupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cursor_conflict_and_no_actuation(self):
+        from lightlayer_runtime_test.panel_api import ws_initial_setup
+        h, c = FakeHA(), Mock()
+        h.entry.options = {'lighting_schemes': [scheme()]}
+        cursor = dict(version=1, state='active', step='visibility', imported=True)
+        msg = dict(id=1, entry_id='demo', previous={}, progress=cursor)
+        await ws_initial_setup(h, c, msg)
+        c.send_error.assert_not_called()
+        self.assertEqual(h.entry.options['initial_setup'], cursor)
+        self.assertEqual(h.entry.options['lighting_schemes'], [scheme()])
+        await ws_initial_setup(h, c, msg)
+        c.send_error.assert_called_once()
+        h.services.async_call.assert_not_called()
+
+    async def test_new_shared_scheme_with_first_light(self):
+        h, c = FakeHA(), Mock()
+        h.config_entries.async_reload = AsyncMock(return_value=True)
+        h.entry.data = {'managed_lights': [], 'lighting_schemes': [scheme()]}
+        msg = dict(id=1, entry_id='demo', light_key='', zone=zone(day_brightness=88),
+                   profile_id='', create_scheme='Desk', revision='')
+        await ws_save_zone(h, c, msg)
+        c.send_error.assert_not_called()
+        old, new = h.entry.options['lighting_schemes']
+        self.assertEqual(old['targets'], [])
+        self.assertEqual(new['targets'], [h.entry.options['managed_lights'][0]['key']])
+        self.assertEqual(new['settings']['day_brightness'], 88)
+        h.services.async_call.assert_not_called()

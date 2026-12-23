@@ -62,7 +62,7 @@ from .rule_conditions import condition_entity_ids, snapshot_conditions
 from .behaviors import normalize_behaviors
 from .recipe_links import normalize_links, linked_recipe_update
 from .configuration import clean_light, PUBLIC_DEFAULTS, SCHEMA_VERSION, LIGHT_FIELDS
-from .shared_model import normalize_shared_rules, normalize_shared_profiles, assign_shared_profile, merge_imported_profiles, merge_imported_rules
+from .shared_model import PROFILE_FIELDS, normalize_shared_rules, normalize_shared_profiles, assign_shared_profile, merge_imported_profiles, merge_imported_rules
 from .logic import validate_lighting_type
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,7 +72,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_panel_data, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -276,6 +276,7 @@ async def ws_panel_data(hass, connection, msg):
                      'entity_areas': {zone.get('key', 'l1'): _zone_entity_area(
                          hass, entry.entry_id, zone.get('key', 'l1'))
                          for zone in _channels(entry)},
+                     'initial_setup': _data(entry).get('initial_setup'),
                      'visibility_policy': visibility_policy(entry),
                      'visibility_entities': visibility_inventory(entry, entities),
                      'shared_behaviors': _data(entry).get('shared_behaviors', []),
@@ -2384,6 +2385,7 @@ async def ws_validate_input_bindings(hass, connection, msg):
     vol.Optional('light_key', default=''): str,
     vol.Required('zone'): dict,
     vol.Optional('profile_id'): str,
+    vol.Optional('create_scheme'): str,
     vol.Optional('area_changed'): bool,
     vol.Optional('expected_area'): str,
     vol.Optional('revision', default=''): str,
@@ -2446,6 +2448,14 @@ async def ws_save_zone(hass, connection, msg):
         if 'profile_id' in msg:
             profiles = assign_shared_profile(profiles, values['key'], msg['profile_id'])
             profiles = normalize_shared_profiles(profiles, channels, DEFAULTS)
+        if 'create_scheme' in msg:
+            if msg.get('light_key') or msg.get('profile_id') != '':
+                raise ValueError('Create a scheme only for a new light with custom settings')
+            fields = (*PROFILE_FIELDS, 'schedule_periods', 'schedule_interpolation', 'set_color_temperature')
+            profiles = normalize_shared_profiles([*profiles, {
+                'name': msg['create_scheme'], 'targets': [values['key']],
+                'settings': {k: values[k] for k in fields if k in values},
+            }], channels, DEFAULTS)
         error = validate_channel_targets(channels)
         if error:
             raise ValueError('Conflicting or incomplete outputs: ' + error)
@@ -3366,3 +3376,31 @@ async def ws_light_library(hass, connection, msg):
         connection.send_result(msg['id'], result)
     except ValueError as exc:
         connection.send_error(msg['id'], 'invalid_targets', str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/initial_setup',
+    vol.Required('entry_id'): str,
+    vol.Required('previous'): dict,
+    vol.Required('progress'): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_initial_setup(hass, connection, msg):
+    """Store only the controller's setup cursor, independently of lighting settings."""
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        previous = _data(entry).get('initial_setup') or {}
+        if previous != msg['previous'] or previous.get('version', 1) != 1:
+            raise ValueError('Setup changed in another session. Refresh before continuing.')
+        progress = msg['progress']
+        if (progress.get('version') != 1
+                or progress.get('state') not in ('active', 'skipped', 'completed')
+                or progress.get('step') not in ('welcome', 'configuration', 'visibility', 'summary')
+                or progress.get('imported') not in (True, False)
+                or set(progress) != {'version', 'step', 'state', 'imported'}):
+            raise ValueError('Invalid setup progress')
+        hass.config_entries.async_update_entry(entry, options={**entry.options, 'initial_setup': progress})
+        connection.send_result(msg['id'], progress)
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_config', str(exc))

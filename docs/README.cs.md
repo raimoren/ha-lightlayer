@@ -8,6 +8,8 @@
 [Postup instalace a konfigurace](#instalace-a-aktualizace-přes-marketplace)
 <!-- ha-marketplace:exclude-end -->
 
+[![Buy Me a Coffee — podpořte LightLayer](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://buymeacoffee.com/raimoren)
+
 LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovládaných světel Home Assistantu. Každé spravované světlo má jednu HA entitu. LightLayer nabízí ovládání z přehledu, stav ON/OFF, jas dle možností zařízení, světelné režimy, automatizaci pohybem/přítomností a volitelnou kartu pro domácnost. Rozhraní podporuje češtinu i angličtinu a světlý/tmavý motiv.
 
 **[LightLayer 1.0.0](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0) je první stabilní verze.** Tato komunitní integrace vyžaduje Home Assistant 2026.12.0 nebo novější. Než přidáte další světla, vyzkoušejte si ovládání jednoho z nich se svými zařízeními. Projekt používá licenci [Apache 2.0](../LICENSE). Viz [NOTICE](../NOTICE) a [informace o licencích a závislostech](LICENSING.md).

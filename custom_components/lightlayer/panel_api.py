@@ -75,7 +75,7 @@ def register_ws(hass: HomeAssistant) -> None:
         ws_panel_data, ws_light_capabilities, ws_guided_profiles, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
-        ws_home_mode, ws_activity, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
+        ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -1325,7 +1325,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
     for key, value in raw.items():
         if key in ALLOWED_SETTINGS:
             values[key] = deepcopy(value)
-    for field in ('hide_managed_lights', 'hide_managed_relays', 'default_when_enabled', 'keep_relay_power', 'adaptive_profile_spacing', 'verify_outputs', 'management_enabled', 'expose_runtime'):
+    for field in ('hide_managed_lights', 'hide_managed_relays', 'default_when_enabled', 'keep_relay_power', 'adaptive_profile_spacing', 'external_notify', 'verify_outputs', 'management_enabled', 'expose_runtime'):
         if type(values[field]) is not bool:
             raise ValueError(f'{field} must be true or false')
     key = existing_key or f'l_{uuid4().hex[:12]}'
@@ -1446,7 +1446,9 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         ('profile_apply_mode', ('on_turn_on', 'continuous')),
         ('entity_behavior', ('toggle', 'follow')),
         ('startup_policy', ('adopt', 'restore')),
-        ('external_policy', ('adopt', 'ignore')),
+        ('external_policy', ('adopt', 'ignore', 'enforce')),
+        *((f'external_{key}', ('inherit', 'adopt', 'ignore', 'enforce'))
+          for key in ('on', 'off', 'brightness', 'temperature')),
     ):
         if values.get(field) not in choices:
             raise ValueError(f'Invalid {field}')
@@ -1455,7 +1457,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
             raise ValueError(f'{field} must be true or false')
     for field, low, high in (('verify_attempts', 0, 3), ('verify_timeout', 1, 15),
                              ('verify_brightness_tolerance', 1, 20), ('verify_kelvin_tolerance', 50, 1000),
-                             ('scheme_hold_minutes', 1, 1440)):
+                             ('scheme_hold_minutes', 1, 1440), ('external_limit', 2, 50), ('external_window', 1, 60)):
         if type(values[field]) is not int or not low <= values[field] <= high:
             raise ValueError(f'{field} must be an integer between {low} and {high}')
     if values['scheme_resume'] not in ('next_on', 'timed', 'manual'):
@@ -3232,3 +3234,23 @@ async def ws_replace_output(hass, connection, msg):
             except Exception: _LOGGER.warning('Replacement saved but visibility sync failed',exc_info=True)
         connection.send_result(msg['id'],result)
     except (ValueError,TypeError,KeyError) as exc: connection.send_error(msg['id'],'invalid_replacement',str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/external_control',
+    vol.Required('entry_id'): str, vol.Required('light_key'): str,
+    vol.Required('output'): str, vol.Required('action'): str, vol.Required('generation'): int,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_external_control(hass, connection, msg):
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        zone = next((z for z in hass.data.get(DOMAIN, {}).get(entry.entry_id, [])
+                     if z._settings.get('key') == msg['light_key'] and msg['output'] in z._lights), None)
+        if not zone:
+            raise ValueError('Unknown managed output')
+        zone._external.control(msg['output'], msg['action'], msg['generation'])
+        connection.send_result(msg['id'], {'ok': True})
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_output', str(exc))

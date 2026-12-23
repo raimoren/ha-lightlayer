@@ -39,6 +39,7 @@ from .runtime import home_mode, journal
 from .runtime_entities import notify_runtime
 from .input_testing import input_test_active, matches_test_scope
 from .verification import OutputFeedback
+from .external import ExternalChanges, ATTRS, differences, policy
 from .privacy import public_activity, public_verification
 from .discovery import source_identity, gesture_source_key
 from .gesture_events import exposed_gestures, publish_gesture, register_gesture_inputs
@@ -157,6 +158,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._scheme_resume_pending = False
         self._own_output_contexts: deque[str] = deque(maxlen=256)
         self._feedback = OutputFeedback()
+        self._external = ExternalChanges(self)
         self._verification: dict[str, dict] = {}
         self._profile_refresh_generation = -1
         self._last_event: dict[str, float] = {}
@@ -255,7 +257,7 @@ class SmartZone(LightEntity, RestoreEntity):
     @property
     def is_on(self) -> bool:
         # The command intent is separate from the reported physical state.
-        if self._is_added and self._settings.get('external_policy', 'adopt') == 'adopt':
+        if self._is_added and self._follow_power():
             return self._observed_state() == STATE_ON
         return self._desired_on
 
@@ -362,6 +364,7 @@ class SmartZone(LightEntity, RestoreEntity):
             'output_sequence_running': bool(self._active_task and not self._active_task.done()),
             'manual_override_active': time.monotonic() < self._manual_until or bool(self._held_scheme_attributes()),
             **self._scheme_status(), 'output_verification': public_verification(self._verification),
+            'external_warning': self._external.warning(),
             'channel': self._settings.get('key', 'l1'),
             **self._behavior_summary(),
             'occupancy_mode': self._settings.get('motion_mode', 'standard'),
@@ -376,6 +379,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 'profile': self._profile, 'targets': self._lights,
                 **self._scheme_status(), **self._occupancy_status(), 'output_verification': dict(self._verification),
                 'output_feedback': self._feedback.snapshot(),
+                'external_changes': self._external.snapshot(),
                 'relay_outputs': self._relay_outputs,
                 'relay_states': {relay: (state.state if (state := self.hass.states.get(relay)) else 'missing')
                                  for relay in self._relay_outputs},
@@ -430,6 +434,9 @@ class SmartZone(LightEntity, RestoreEntity):
         state = self.hass.states.get(light)
         return state is None or state.state not in (STATE_ON, STATE_OFF)
 
+    def _follow_power(self):
+        return policy(self._settings, self._observed_state()) == 'adopt'
+
     def _sync_from_targets(self) -> bool:
         observed = self._observed_state()
         if observed == 'unknown':
@@ -438,7 +445,7 @@ class SmartZone(LightEntity, RestoreEntity):
         return True
 
     def _reconcile_idle(self, *, force=False) -> None:
-        if (self._settings.get('external_policy', 'adopt') != 'adopt'
+        if (not self._follow_power()
                 or self._hold_dim or self._sleep_active or self._behaviors.active or self._behaviors.restoring
                 or (self._active_task and not self._active_task.done())):
             return
@@ -471,12 +478,12 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._check_output_intents()
                 self._reconcile_idle(force=True)
                 # Recheck even the last retry after its feedback window.
-                if any(i['generation'] == generation and not i['confirmed']
+                if any(i['generation'] == generation and (not i['confirmed'] or i.get('settling'))
                        and i['ready'] > time.monotonic() for i in self._output_intents.values()):
                     self._schedule_state_reconcile()
         now = time.monotonic()
         ready = min((i['ready'] for i in self._output_intents.values()
-                     if i['generation'] == generation and not i['confirmed'] and i['ready'] > now),
+                     if i['generation'] == generation and (not i['confirmed'] or i.get('settling')) and i['ready'] > now),
                     default=now)
         self._state_reconcile_cancel = async_call_later(
             self.hass, max(0, max(self._suppress_target_until, ready) - now), reconcile)
@@ -761,6 +768,10 @@ class SmartZone(LightEntity, RestoreEntity):
                 'scheme_period': active.name, 'scheme_brightness': active.brightness,
                 'scheme_kelvin': active.kelvin, 'scheme_schedule_note': active.note}
 
+    def _external_hold(self, attrs, reason):
+        self._hold_scheme({a for a in attrs if policy(self._settings,
+            'temperature' if a == 'color' else a) == 'adopt'}, reason)
+
     def _hold_scheme(self, attrs, reason):
         if not self._lights or not attrs:
             return
@@ -1002,9 +1013,14 @@ class SmartZone(LightEntity, RestoreEntity):
             if domain=='scene' and service=='apply': affected.update(set(data.get('entities',{})) & set(self._lights+self._relay_outputs))
             if affected and not (self._behaviors.own(context) or self._sleep_own_context(context)):
                 self._wake_test.interrupt()
-                if self._settings.get("external_policy", "adopt") == "adopt":
-                    for eid in affected:
+                for eid in affected:
+                    self._external.service(eid, context, service + (
+                        ' · brightness' if any(k.startswith('brightness') for k in data) else '') + (
+                        ' · color' if any('color' in k or k == 'kelvin' for k in data) else ''))
+                    intent = self._output_intents.get(eid)
+                    if intent and not intent['confirmed'] and self._settings.get('external_policy') == 'adopt':
                         self._output_intents.pop(eid, None)
+                        self._feedback.cancel(eid)
                 self._pending_timed_off = None
                 if not self._sleep_active and not self._behaviors.active and self._active_task and not self._active_task.done():
                     self._generation += 1
@@ -1016,7 +1032,8 @@ class SmartZone(LightEntity, RestoreEntity):
                 color = any(k in data for k in ('color_temp','color_temp_kelvin','kelvin','hs_color','rgb_color','xy_color','rgbw_color','rgbww_color','color_name','effect'))
                 attrs = ({'brightness'} if brightness else set()) | ({'color'} if color else set())
                 if domain=='scene' or (service in ('turn_on','toggle') and not attrs): attrs = {'brightness','color'}
-                if service != 'turn_off': self._hold_scheme(attrs,'external_service')
+                if service != 'turn_off':
+                    self._external_hold(attrs, 'external_service')
         if (self._behaviors.active or self._behaviors.detached_targets) and not self._behaviors.own(getattr(event,'context',None)):
             domain, service = event.data.get('domain'), event.data.get('service')
             if domain in ('light','switch','homeassistant','scene') and service in ('turn_on','turn_off','toggle','apply'):
@@ -1109,21 +1126,27 @@ class SmartZone(LightEntity, RestoreEntity):
             self._cancel_pending_verification()
             self._sync_from_targets()
             self._record('output_interrupted_external_state', light=eid)
-        if not own and not pending and time.monotonic() >= self._suppress_target_until and eid in self._lights and before is not None and after is not None and after.state == STATE_ON:
-            attrs = set()
-            if before.state == STATE_OFF or before.attributes.get('brightness') != after.attributes.get('brightness'): attrs.add('brightness')
-            if before.state == STATE_OFF or any(before.attributes.get(k)!=after.attributes.get(k) for k in ('color_temp_kelvin','hs_color','rgb_color','xy_color','effect')): attrs.add('color')
-            self._hold_scheme(attrs,'external_report')
         intent = self._output_intents.get(eid)
-        if (intent and intent['generation'] == self._generation and intent['confirmed']
-                and not own and not pending and after is not None
-                and after.state in (STATE_ON, STATE_OFF)
-                and before is not None and before.state in (STATE_ON, STATE_OFF)
-                and self._settings.get('external_policy', 'adopt') == 'adopt'
-                and time.monotonic() >= self._suppress_target_until):
-            # A settled, externally changed output belongs to the external user.
-            if not self._intent_matches(eid, intent)[0]:
-                self._output_intents.pop(eid, None)
+        settled = intent and intent['generation'] == self._generation and intent['confirmed']
+        if settled and (after is None or after.state not in (STATE_ON, STATE_OFF)):
+            # An interrupted correction must not be replayed on reconnection.
+            self._external.disconnect(eid)
+            self._output_intents.pop(eid, None)
+        if (not own and not pending and time.monotonic() >= self._suppress_target_until
+                and eid in self._lights and before is not None and after is not None
+                and before.state in (STATE_ON, STATE_OFF) and after.state in (STATE_ON, STATE_OFF)
+                and not self._behaviors.own(context) and not self._sleep_own_context(context)):
+            attrs = set()
+            if after.state == STATE_ON:
+                if before.state == STATE_OFF or before.attributes.get('brightness') != after.attributes.get('brightness'):
+                    attrs.add('brightness')
+                if before.state == STATE_OFF or any(before.attributes.get(k) != after.attributes.get(k)
+                        for k in ('color_temp_kelvin','hs_color','rgb_color','xy_color','effect')):
+                    attrs.add('color')
+            if settled and (changed or attrs):
+                self._external.observe(eid, intent, after)
+            if not intent or (settled and differences(self._settings, intent, after)):
+                self._external_hold(attrs, 'external_report')
         self._check_output_intents()
         self._reconcile_idle(force=changed)
         self._publish_runtime_status()
@@ -1298,7 +1321,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._record('input_test_suppressed', source=signature, action=intent)
                 return
             publish_gesture(self, source, intent, synthetic=synthetic, count=count)
-            if self._is_added and self._settings.get('external_policy','adopt')=='adopt':
+            if self._is_added and self._follow_power():
                 self._reconcile_idle(force=not bool(source and source.get('remote_role') and intent == 'rotate'))
             self._dispatch_input_impl(signature, intent, synthetic=synthetic, source=source, count=count)
         except Exception as exc:
@@ -2098,6 +2121,7 @@ class SmartZone(LightEntity, RestoreEntity):
     def _cancel_pending_verification(self) -> None:
         """Retire in-flight status when a newer generation owns the outputs."""
         self._feedback.cancel_all()
+        self._external.reset()
         self._verification = {
             eid: {**value, 'status': 'cancelled'} if value.get('status') == 'pending' else value
             for eid, value in self._verification.items()
@@ -2151,6 +2175,14 @@ class SmartZone(LightEntity, RestoreEntity):
             if self._is_missing(eid):
                 self._finish_feedback(eid, intent['generation'], 'unavailable')
                 continue
+            if intent['confirmed']:
+                if self.management_enabled and intent.get('settling'):
+                    repair = self._external.evaluate(eid, intent, self.hass.states.get(eid))
+                    if repair:
+                        self._output_repair_task = self.hass.async_create_task(
+                            self._correct_external(eid, intent, repair))
+                        return
+                continue
             ok, reason = self._intent_matches(eid, intent)
             if ok:
                 if not intent['confirmed']:
@@ -2171,6 +2203,39 @@ class SmartZone(LightEntity, RestoreEntity):
             intent['ready'] = now + self._settings['verify_timeout'] + min(8, 2 ** intent['attempts'])
             self._output_repair_task = self.hass.async_create_task(self._repair_output_intent(eid, intent))
             return
+
+    async def _correct_external(self, eid, intent, repair):
+        try:
+            if (not self._is_added or not self.management_enabled
+                    or self._output_intents.get(eid) is not intent or intent['generation'] != self._generation
+                    or self._is_missing(eid) or intent.get('settling') or eid in self._external.paused
+                    or any(not self.hass.states.is_state(r, STATE_ON) for r in self._relay_outputs)
+                    or self._hold_dim or self._sleep_active or self._wake_test.running
+                    or self._behaviors.active or self._behaviors.restoring):
+                return
+            current = differences(self._settings, intent, self.hass.states.get(eid))
+            fields = repair.keys() & current.keys()
+            if not fields:
+                return
+            if 'off' in fields and intent['generation'] == self._profile_refresh_generation:
+                self._external.rows[eid, 'off']['outcome'] = 'suspended'
+                return
+            payload = {ATTRS[k]: repair[k] for k in fields if k in ATTRS}
+            if 'off' in fields:
+                payload = dict(intent['attrs'])
+            for field in fields:
+                row = self._external.rows[eid, field]
+                row['attempts'] += 1
+                row['outcome'] = 'correcting'
+            attempt = max(self._external.rows[eid, k]['attempts'] for k in fields)
+            intent.update(settling=True, ready=time.monotonic() + self._settings['verify_timeout'] + 2 ** attempt)
+            self._record('external_correction', light=eid, attributes=sorted(fields), attempt=attempt)
+            await self._service(eid, 'turn_off' if 'on' in fields else 'turn_on', **payload)
+        except Exception as exc:
+            self._report_failure(eid, str(exc))
+        finally:
+            self._schedule_state_reconcile()
+            self._publish_runtime_status()
 
     async def _repair_output_intent(self, eid, intent):
         try:
@@ -2224,6 +2289,8 @@ class SmartZone(LightEntity, RestoreEntity):
         def status(value, **kw):
             if generation != self._generation: return
             if domain == 'light':
+                if value == 'confirmed' and eid in self._output_intents:
+                    self._output_intents[eid].update(confirmed=True, attempts=0, failed=False)
                 self._finish_feedback(eid, generation, value)
             self._verification[eid] = {'status':value,'requested_state':wanted,'attempts':attempts+1,
                 'expected':expected,'at':dt_util.utcnow().isoformat(),**kw}

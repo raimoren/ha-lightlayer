@@ -1,5 +1,16 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _externalOptions(){
+    const choices=[['inherit',this._t("Use light default")],...SELECTS.external_policy.map(([v,n])=>[v,this._t(n)])];
+    const fields=[['on',this._t("External ON")],['off',this._t("External OFF")],['brightness',this._t("Brightness")],['temperature',this._t("White temperature")]];
+    return `<details class="minor-details" id="external-policies"><summary>${this._html("Rules for external changes")}</summary>
+      <p class="hint">${this._html("Follow accepts changes. Independent keeps the requested value and warns. Restore corrects a confirmed target after a delay and can turn bulbs back on.")}</p>
+      <div class="grid">${fields.map(([k,n])=>this._field('external_'+k,n,'select',{choices})).join('')}
+      ${this._field('external_limit',this._t("Suspend after conflicts"),'number',{min:2,max:50})}
+      ${this._field('external_window',this._t("Conflict window (minutes)"),'number',{min:1,max:60})}</div>
+      ${this._field('external_notify',this._t("Notify in HA about persistent or repeated differences"),'check')}
+      <p class="hint">${this._html("Corrections use the verification retry limit. RGB restoration is unavailable.")}</p></details>`;
+  },
   _outputFeedback(zones){
     const rows=(zones||[]).flatMap(zone=>Object.entries(zone.output_feedback||{}).map(([id,f])=>{
       const duration=Number.isFinite(f.median_ms)?esc(f.median_ms)+' ms':'—';
@@ -7,6 +18,15 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         <div>${this._html("Median time to HA confirmation")} · ${duration} · ${this._html("Timed results")} ${esc(f.samples)}/${esc(f.sequences)}</div>
         <div class="hint">${this._html("Retries")} ${esc(f.retries)} · ${this._html("Failed")} ${esc(f.failed)} · ${this._html("Unavailable")} ${esc(f.unavailable)} · ${this._html("Cancelled")} ${esc(f.cancelled)} · ${this._html("Already matched")} ${esc(f.already_matched)} · ${this._html("Without timestamp")} ${esc(f.untimed)}</div></div>`;
     }));
+    const outcomes={unavailable:this._t("Unavailable"),paused:this._t("Paused"),independent:this._t("Keep independent"),suspended:this._t("Corrections suspended"),resolved:this._t("Resolved"),correcting:this._t("Correcting"),unresolved:this._t("Unresolved"),superseded:this._t("Replaced by a newer command")};
+    const labels={on:this._t("External ON"),off:this._t("External OFF"),brightness:this._t("Brightness"),temperature:this._t("White temperature")};
+    for(const z of zones||[])for(const r of z.external_changes||[]){
+      const unit=r.field==='brightness'?'%':r.field==='temperature'?' K':'';
+      rows.push(`<div class="live-detail"><strong>${esc(z.name)} · ${esc(r.output)} · ${esc(labels[r.field])}</strong>
+        <div>${this._html("Requested: {0} · reported: {1}",{0:esc(r.expected)+unit,1:esc(r.observed)+unit})} · ${esc(outcomes[r.outcome])}</div>
+        <div class="hint">${esc(new Date(r.at).toLocaleString())} · ${r.source==='unknown'?this._html("Unknown source"):'HA '+esc(r.source)} · ${this._html("Corrections")} ${esc(r.attempts)} · ${this._html("Conflicts")} ${esc(r.count)} / ${esc(r.window)} min · ${r.available?'':this._html('Unavailable')} ${r.repeated?this._html("Repeated output conflicts"):''}</div>
+        ${r.active&&r.available&&this._hass?.user?.is_admin?['adopt',r.paused?'resume':'pause'].map(op=>`<button class="btn" type="button" data-action="external-control" data-operation="${op}" data-generation="${esc(r.generation)}" data-key="${esc(z.key)}" data-output="${esc(r.output)}">${op==='adopt'?this._html("Accept reported state"):op==='resume'?this._html("Resume corrections"):this._html("Pause until next command")}</button>`).join(''):''}</div>`);
+    }
     return rows.length?`<details class="card" data-output-feedback><summary>${this._html("Output feedback")}</summary>
       <p class="hint">${this._html("Last 20 results per bulb since startup. Times include fades and retries. HA state reports cannot confirm physical brightness.")}</p>${rows.join('')}</details>`:'';
   },
@@ -706,6 +726,15 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     start();
   },
   async _act(action,button){
+    if(action==='external-control'){
+      const d=button.dataset;
+      button.disabled=true;
+      try{
+        await this._ws('external_control',{entry_id:this._entryId,light_key:d.key,output:d.output,generation:Number(d.generation),action:d.operation});
+        return this._act('fetch-activity');
+      }catch{this._error=this._t("Refresh activity and check the output again.");this._render();}
+      return;
+    }
     if(['add-extra','remove-extra','move-extra'].includes(action))return this._editExtraAction(action,button.dataset);
     if(action==='edit-standalone'){this._chooseZone(button.dataset.key||'',true);return;}
     if(action==='test-wake')return this._previewWake(button);

@@ -189,3 +189,129 @@ class OutputReconciliationTests(IsolatedAsyncioTestCase):
             await z._apply_scheme_values(['light.a', 'light.b'], (75, 3000), z._generation)
         h.services.async_call.assert_awaited_once()
         self.assertEqual(h.services.async_call.await_args.args[2]['entity_id'], 'light.a')
+
+    def confirmed(self, **settings):
+        h, z = self.zone(**settings)
+        z._needs_adopt = False
+        z._remember_output_intent('light.a', True, {'brightness_pct': 39, 'color_temp_kelvin': 3000}, z._generation, 0)
+        self.settle(z)
+        z._check_output_intents()
+        return h, z
+
+    def report(self, h, z, value, brightness=100, kelvin=3000, context=None):
+        old = h.states['light.a']
+        new = SimpleNamespace(state=value, attributes={**old.attributes, 'brightness':brightness,
+                              'color_temp_kelvin':kelvin}, context=context)
+        h.states['light.a'] = new
+        z._target_changed(SimpleNamespace(data={'entity_id':'light.a','old_state':old,'new_state':new}))
+
+    async def test_external_power_restores_accepted_brightness_and_limits_conflicts(self):
+        h, z = self.confirmed(external_off='enforce')
+        self.report(h,z,'on',153)
+        await self.check(z)
+        for _ in range(3):
+            self.report(h,z,'off',0)
+            self.assertTrue(z.is_on)
+            await self.check(z)
+            self.report(h,z,'on',153)
+            await self.check(z)
+        self.assertEqual(h.services.async_call.await_count, 2)
+        self.assertEqual(h.services.async_call.await_args.args[2]['brightness_pct'],60)
+        self.assertEqual(z._external.warning(), 'repeated')
+        self.assertEqual(z._external.snapshot()[0]['count'],3)
+
+    async def test_mixed_external_attributes(self):
+        h, z = self.confirmed(external_temperature='enforce')
+        self.report(h,z,'on',180,4100)
+        await self.check(z)
+        self.assertEqual(h.services.async_call.await_args.args[2],{'entity_id':'light.a','color_temp_kelvin':3000})
+        self.assertEqual(z._held_scheme_attributes(),{'brightness'})
+        self.report(h,z,'on',180,3000)
+        await self.check(z)
+        self.assertIsNone(z._external.warning())
+
+    async def test_independent_and_unavailable_supply(self):
+        h,z = self.confirmed(external_off='ignore')
+        self.report(h,z,'off')
+        await self.check(z)
+        self.assertEqual(z._external.warning(),'mismatch')
+        self.assertTrue(z.is_on)
+        self.report(h,z,'on')
+        await self.check(z)
+        self.assertIsNone(z._external.warning())
+        z._settings['external_off']='enforce'
+        z._relay_outputs=['switch.missing']
+        self.report(h,z,'off')
+        await self.check(z)
+        h.services.async_call.assert_not_called()
+
+    async def test_external_debounce_own_context_and_retry_limit(self):
+        h,z = self.confirmed(external_off='enforce',verify_attempts=1)
+        z._own_output_contexts.append('ours')
+        self.report(h,z,'off',context=SimpleNamespace(parent_id='ours'))
+        await self.check(z)
+        self.report(h,z,'on')
+        self.report(h,z,'off')
+        self.report(h,z,'on')
+        await self.check(z)
+        h.services.async_call.assert_not_called()
+        self.report(h,z,'off')
+        await self.check(z)
+        await self.check(z)
+        await self.check(z)
+        h.services.async_call.assert_awaited_once()
+        self.assertEqual(z._external.snapshot()[0]['outcome'],'unresolved')
+
+    def test_external_setting_validation(self):
+        from lightlayer_runtime_test.panel_api import _normalized_zone
+        d = {'name':'Desk','lights':['light.a'],'external_off':'enforce','external_on':'ignore'}
+        z = _normalized_zone(d,'test')
+        self.assertEqual(z['external_off'],'enforce')
+        self.assertEqual(z['external_on'],'ignore')
+        self.assertEqual(z['external_temperature'],'inherit')
+        for invalid in ({'external_off':'typo'},{'external_limit':True},{'external_window':0}):
+            with self.assertRaises(ValueError):
+                _normalized_zone({**d,**invalid},'test')
+
+    async def test_external_controls_and_stale_generation(self):
+        h,z = self.confirmed(external_off='enforce')
+        self.report(h,z,'off')
+        with self.assertRaises(ValueError):
+            z._external.control('light.a','adopt',z._generation-1)
+        z._external.control('light.a','pause',z._generation)
+        await self.check(z)
+        h.services.async_call.assert_not_called()
+        z._external.control('light.a','resume',z._generation)
+        await self.check(z)
+        h.services.async_call.assert_awaited_once()
+        z._external.control('light.a','adopt',z._generation)
+        await self.check(z)
+        self.assertFalse(z.is_on)
+        self.assertIsNone(z._external.warning())
+
+    async def test_external_ha_context_and_notification_cooldown(self):
+        from unittest.mock import patch
+        import sys
+        h,z = self.confirmed(external_off='ignore',external_notify=True)
+        notification = Mock()
+        h.config=SimpleNamespace(language='cs')
+        context=SimpleNamespace(id='ha-42')
+        with patch.object(sys.modules['homeassistant.components'],'persistent_notification',notification,create=True):
+            for _ in range(2):
+                z._sleep_service_called(SimpleNamespace(context=context, data={'domain':'light',
+                    'service':'turn_off','service_data':{'entity_id':'light.a'}}))
+                self.report(h,z,'off',context=context)
+                await self.check(z)
+                self.assertEqual(z._external.snapshot()[0]['source'],'turn_off')
+                self.report(h,z,'on')
+                await self.check(z)
+        notification.async_create.assert_called_once()
+
+    async def test_disconnect_retires_pending_correction(self):
+        h,z = self.confirmed(external_off='enforce')
+        self.report(h,z,'off')
+        self.report(h,z,'unavailable')
+        self.report(h,z,'off')
+        await self.check(z)
+        h.services.async_call.assert_not_called()
+        self.assertNotIn('light.a',z._output_intents)

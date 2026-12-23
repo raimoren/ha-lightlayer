@@ -63,3 +63,22 @@ one second add a 50 ms gap after that bulb. Each additional slow result
 adds 50 ms up to 250 ms. Each timely result removes 50 ms. The total
 extra wait is capped at one second per refresh. New commands interrupt
 the refresh. Target and supply states are checked again after waiting.
+
+## External changes (#42)
+
+In advanced reliability settings choose a default and independent overrides
+for ON, OFF, brightness and white temperature. Rules start after a managed
+output has a confirmed target. Follow accepts changes, independent keeps the
+request and shows deviations, and opt-in enforcement can re-light a bulb.
+Power edges are evaluated separately from attribute changes. RGB restoration
+is unavailable. A schedule refresh cannot re-energize a dark output.
+
+Reports settle for 800 ms. Each correction checks ownership and supply again,
+uses the configured retry count (zero disables sending), and backs off.
+The default third conflict on a field within five minutes suspends correction.
+A suspended or exhausted mismatch requires convergence or a fresh LL command.
+History is local to the running instance. Activity shows the most recent
+result per output and field. Context-linked service calls are distinguished
+from unknown reports. Optional persistent notifications are rate limited.
+An administrator can pause corrections until the next command, resume them,
+or accept a reported state without saving it to a profile.

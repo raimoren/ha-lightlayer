@@ -16,6 +16,8 @@ DEFAULTS = {
     'set_color_temperature': True,
     'startup_ignore_seconds': 2,
     'startup_policy': 'adopt', 'external_policy': 'adopt',
+    'external_on': 'inherit', 'external_off': 'inherit', 'external_brightness': 'inherit',
+    'external_temperature': 'inherit', 'external_notify': False, 'external_limit': 3, 'external_window': 5,
     'profile_apply_mode': 'on_turn_on', 'off_profile': 'normal',
     'motion_entity': '', 'motion_timeout': 120,
     'motion_mode': 'standard', 'motion_on_brightness': 0,

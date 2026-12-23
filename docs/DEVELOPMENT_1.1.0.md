@@ -147,3 +147,12 @@ The optimization covers single-command ON and OFF sequences. Other sequences,
 mixed payloads, staggered starts and uncertain membership keep individual
 dispatch. Verification and bounded retries always use the physical outputs.
 A timeout can mean partial delivery, so the group command is never replayed.
+
+## All lights in shared behaviors (#30)
+
+The optional all_lights flag stores an empty target list. Each setup expands
+it over this controller's managed lights before the usual rule evaluation.
+Existing explicit selections keep their original scope. Scene and direct
+relay actions still require one explicit target. Full restores retain dynamic
+membership. Partial restores skip incoming dynamic rules and preserve existing
+ones to avoid changing behavior outside the selection.

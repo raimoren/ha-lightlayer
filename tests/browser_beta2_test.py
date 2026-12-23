@@ -48,6 +48,17 @@ with sync_playwright() as pw:
  assert 'Skipped' in preview.inner_text() and preview.locator('polyline').count()==1
  assert page.evaluate("calls.filter(c=>c.type.endsWith('/effective_day')).at(-1).weekday")==5
  page.locator('[data-action="save-shared"]').click();page.wait_for_timeout(150);saved=page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).profiles.at(-1).settings");assert saved['schedule_interpolation']=='linear' and saved['schedule_periods'][0]['offset']==-30 and len(saved['schedule_periods'])==4,saved
+ page.locator('[data-global=rules]').first.click()
+ page.locator('[data-action=edit-rule]').first.click()
+ scope=page.locator('[data-rule-all]')
+ assert not scope.is_checked()
+ scope.check()
+ assert not page.locator('[data-rule-target]').count()
+ assert 'including future lights' in page.locator('[data-rule-graph]').inner_text()
+ page.locator('[data-action=save-shared]').click()
+ page.wait_for_timeout(150)
+ dynamic=page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).rules[0]")
+ assert dynamic['all_lights'] and dynamic['targets']==[],dynamic
  open_light(page, 'hall')
  page.locator('#lightlayer-advanced > summary').click()
  assert not page.locator('[data-field=external_policy]').is_visible()

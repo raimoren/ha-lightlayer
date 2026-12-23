@@ -1571,7 +1571,7 @@ def _validate_direct_trigger_feedback(hass, entry, channels, shared):
             watches(rule, [key], zone.get('sources', []))
     all_sources = [s for z in channels for s in z.get('sources', [])]
     for rule in shared:
-        watches(rule, rule.get('targets', []), all_sources)
+        watches(rule, zones if rule.get('all_lights') else rule.get('targets', []), all_sources)
 
 
 async def _apply_options(hass, entry, updates):
@@ -2755,7 +2755,7 @@ async def _remove_zones(hass, entry, channels, keys):
     rules = []
     for rule in data.get('shared_behaviors', []):
         targets = [key for key in rule.get('targets', []) if key not in keys]
-        if targets:
+        if targets or rule.get('all_lights'):
             rules.append({**rule, 'targets': targets})
     profiles = [{**profile, 'targets': [key for key in profile.get('targets', []) if key not in keys]}
                 for profile in data.get('lighting_schemes', [])]
@@ -3100,7 +3100,7 @@ async def ws_simulate(hass, connection, msg):
         snapshot = snapshot_conditions(hass.states.get, condition_entity_ids(rules + [r for z in zones for r in z.get('rules', [])]), dt_util.now())
         result=[]
         for raw in effective:
-            if raw['key'] not in candidate['targets']: continue
+            if not candidate.get('all_lights') and raw['key'] not in candidate['targets']: continue
             settings={**DEFAULTS,**raw}; actual=runtime.get(raw['key'])
             target_ids = settings['lights'] or settings['relay_outputs']
             desired = actual.is_on if actual else any(hass.states.is_state(e,'on') for e in target_ids)

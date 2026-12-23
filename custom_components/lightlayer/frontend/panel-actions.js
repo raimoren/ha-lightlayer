@@ -145,6 +145,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const p=this._importPreview,items=p.backup[key];if(!Array.isArray(items))return [];
     const all=p.selected.size===p.backup.managed_lights.length;
     return items.flatMap((item,index)=>{
+      if(item?.all_lights&&!this._importVisibilityAllowed())return [];
       if(all||!Array.isArray(item?.targets))return [{index,item}];
       const targets=item.targets.filter(k=>p.selected.has(k));
       return targets.length?[{index,item:{...item,targets}}]:[];
@@ -450,6 +451,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       else if(key==='type'){
         r.trigger= {type:v,...(v==='input'?this._newPhysicalTrigger(this._ruleSources.map(x=>x.source),true):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};this._render();
       }else if(key==='action'){
+        if(['scene','relay_on','relay_off'].includes(v))delete r.all_lights;
         r.action={type:v,...(v==='profile'?{profile:'night',brightness_pct:0,kelvin:0,transition:-1}:v==='on'?{brightness_pct:0,kelvin:0,transition:-1}:v==='scene'?{scene_entity:''}:v.startsWith('relay_')?{relay_entity:''}:{})};this._render();
       }else if(['period','light_state','cooldown','home_mode'].includes(key))r.when[key]=v;
       else if(r.action.type==='brightness_step'&&['direction','step_pct'].includes(key))this._setBrightnessField(r.action,key,v);
@@ -458,6 +460,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       else {r.trigger[key]=v;if(key==='entity_id'&&r.trigger.type==='entity'){r.trigger.to='';this._render();}}
       this._markSharedDirty();
     }));
+    this.shadowRoot.querySelector('[data-rule-all]')?.addEventListener('change',e=>{
+      const r=this._sharedRules[this._editRule];
+      if(e.target.checked){r.all_lights=true;r.targets=[];}else delete r.all_lights;
+      this._markSharedDirty();this._render();
+    });
     this.shadowRoot.querySelectorAll('[data-rule-target]').forEach(x=>x.addEventListener('change',()=>{
       const r=this._sharedRules[this._editRule];if(!r)return;r.targets=this._zones.filter(z=>this.shadowRoot.querySelector(`[data-rule-target="${z.key}"]`)?.checked).map(z=>z.key);
       this._markSharedDirty();

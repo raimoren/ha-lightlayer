@@ -138,19 +138,22 @@ def normalize_shared_rules(raw: object, channels: list[dict]) -> list[dict]:
     for item in raw:
         if not isinstance(item, dict):
             raise ValueError('Invalid shared rule')
-        targets = _targets(item, set(zone_by_key))
+        dynamic = item.get('all_lights', False)
+        if type(dynamic) is not bool or (dynamic and item.get('targets', []) != []):
+            raise ValueError('Choose all lights or specific lights')
+        targets = list(zone_by_key) if dynamic else _targets(item, set(zone_by_key))
         rid = _id(item, 'r')
         if rid in seen:
             raise ValueError('Duplicate rule ID')
         seen.add(rid)
-        if item.get('action', {}).get('type') in ('relay_on', 'relay_off', 'scene') and len(targets) > 1:
+        if item.get('action', {}).get('type') in ('relay_on', 'relay_off', 'scene') and (dynamic or len(targets) > 1):
             raise ValueError('Direct relay and scene actions require a single target zone')
         # Validate each target's action against its own relays, but accept any
         # physically learnt source across zones. A rule is not a new output.
         valid = None
-        for key in targets:
+        for key in targets or [None]:
             normalized = normalize_rules([{**item, 'id': rid}], list(every_source.values()),
-                                         zone_by_key[key].get('relay_outputs', []), local=False)[0]
+                                         zone_by_key.get(key, {}).get('relay_outputs', []), local=False)[0]
             if valid is None:
                 valid = normalized
         trigger = valid['trigger']
@@ -158,7 +161,7 @@ def normalize_shared_rules(raw: object, channels: list[dict]) -> list[dict]:
             raise ValueError('A shared behavior cannot watch a controlled output state (feedback loop)')
         if trigger['type'] == 'input' and every_source[trigger['source']].get('kind') == 'entity' and every_source[trigger['source']].get('entity_id') in output_ids:
             raise ValueError('A physical input cannot be a controlled output')
-        result.append({**valid, 'targets': targets})
+        result.append({**valid, 'targets': [], 'all_lights': True} if dynamic else {**valid, 'targets': targets})
     return result
 
 
@@ -183,9 +186,9 @@ def materialize_channels(channels: list[dict], shared_rules: list[dict],
         own_sources = {source_identity(s) for s in z.get('sources', [])}
         rule_only = [ident for ident in own_sources if ident in claimed_sources]
         for rule in shared_rules:
-            if key not in rule['targets']:
+            if not rule.get('all_lights') and key not in rule['targets']:
                 continue
-            z.setdefault('rules', []).append({k: deepcopy(v) for k, v in rule.items() if k != 'targets'})
+            z.setdefault('rules', []).append({k: deepcopy(v) for k, v in rule.items() if k not in ('targets', 'all_lights')})
             trig = rule['trigger']
             if trig['type'] == 'input' and trig['source'] not in own_sources:
                 src = sources.get(trig['source'])
@@ -236,14 +239,19 @@ def merge_imported_rules(existing, imported, channels, incoming):
         return restored
     # Do not validate replaced rules against potentially changed inputs.
     current = normalize_shared_rules([rule for rule in existing
-                                      if set(rule['targets']) - incoming], channels)
-    if any(set(rule['targets']) - incoming for rule in restored):
+                                      if rule.get('all_lights') or set(rule['targets']) - incoming], channels)
+    if any(rule.get('all_lights') or set(rule['targets']) - incoming for rule in restored):
         raise ValueError('Imported shared behaviors may only target lights in this backup')
     by_id = {rule['id']: rule for rule in restored}
     result = []
     for rule in current:
         outside = [key for key in rule['targets'] if key not in incoming]
         new = by_id.pop(rule['id'], None)
+        if rule.get('all_lights'):
+            if new is not None:
+                raise ValueError('Partial import cannot replace an all-lights behavior')
+            result.append(rule)
+            continue
         if new is not None:
             if outside and ({k: v for k, v in rule.items() if k != 'targets'}
                             != {k: v for k, v in new.items() if k != 'targets'}):

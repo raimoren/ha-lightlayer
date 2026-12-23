@@ -1,0 +1,107 @@
+/* Guided diagnostics stay outside the normal editor. */
+export function guidedView(esc){return {
+  async _probeDialog(){
+    if(!this._hass?.user?.is_admin||this._dirty||!this._zoneKey||this.shadowRoot.querySelector('[data-probe-dialog]'))return;
+    const dialog=document.createElement('dialog'),entry_id=this._entryId,light_key=this._zoneKey;
+    dialog.className='import-dialog';dialog.dataset.probeDialog='';
+    dialog.setAttribute('aria-labelledby','probe-title');
+    dialog.innerHTML=`<header class="import-header"><h2 id="probe-title">${this._html("Test one bulb")}</h2>
+      <label class="field">${this._html("Output")}<select>${this._draft.lights.map(id=>`<option value="${esc(id)}">${esc(this._entityName(id))} · ${esc(id)}</option>`).join('')}</select></label></header>
+      <div class="import-body" aria-live="polite"></div><footer class="import-footer"><button class="btn" autofocus>${this._html("Close")}</button></footer>`;
+    this.shadowRoot.append(dialog);dialog.showModal();
+    const select=dialog.querySelector('select'),body=dialog.querySelector('.import-body');
+    const names={warm:this._t("Warmest white"),cool:this._t("Coolest white"),fade:this._t("Native fade"),start:this._t("Turn on from OFF")};
+    const verdicts={yes:this._t("As expected"),no:this._t("Unexpected"),unknown:this._t("Unsure")};
+    const label=k=>names[k]||k.slice(4)+'%';
+    const values=p=>[p?.brightness_pct!=null?p.brightness_pct+'%':'',p?.brightness!=null?Math.round(p.brightness*100/255)+'%':'',p?.color_temp_kelvin?p.color_temp_kelvin+' K':'',p?.transition?p.transition+' s':''].filter(Boolean).join(' · ')||'—';
+    let run=null,timer,closed=false;
+    const call=(action,args={})=>this._ws('probe',{entry_id,light_key,output:select.value,action,...args});
+    const fail=()=>{select.disabled=false;body.textContent=this._t("Cannot continue. Check availability, saved settings and control of the bulb before retrying.");};
+    const button=(title,fn,parent=body)=>{
+      const el=document.createElement('button');el.className='btn';el.type='button';el.textContent=title;
+      el.onclick=async()=>{el.disabled=true;try{await fn();}catch{fail();}finally{el.disabled=false;}};
+      parent.append(el);return el;
+    };
+    const close=()=>{closed=true;clearTimeout(timer);if(run)call('stop',{test_id:run}).catch(()=>{});dialog.remove();};
+    dialog.onclose=close;dialog.querySelector('button').onclick=()=>dialog.close();
+    const records=rows=>Object.entries(rows).map(([k,v])=>`<p>${esc(label(k))} · ${esc(verdicts[v.visual||v])}${v.ms!=null?' · HA '+esc(v.ms)+' ms':''}</p>`).join('');
+    const showResult=r=>{
+      run=null;
+      const ok=r.state==='completed'&&r.restore==='restored';
+      body.innerHTML=`<h3>${ok?this._html("Test completed"):this._html("Test stopped")}</h3>
+        <p>${this._html("Sent")} · ${esc(values(r.sent))}</p>
+        <p>HA · ${esc(values(r.reported))} · ${r.matched?this._html("Confirmed"):this._html("Unverified")} ${r.ms==null?'':esc(r.ms)+' ms'}</p>
+        <p>${r.restore==='restored'?this._html("Restored to OFF"):this._html("Restoration not confirmed. Check the bulb.")}</p>`;
+      if(ok){
+        body.insertAdjacentHTML('beforeend',`<p>${r.kind==='fade'?this._html("Did it fade smoothly?"):r.kind==='start'?this._html("Did it start at the requested level without a flash?"):this._html("Was the requested light visible and stable?")}</p>`);
+        for(const [visual,title] of Object.entries(verdicts))button(title,async()=>{await call('save',{test_id:r.test_id,visual});await load();});
+      }
+      button(this._t("Back"),load);
+    };
+    const poll=async()=>{
+      if(closed||!dialog.isConnected||!run)return;
+      try{
+        const r=await call('status',{test_id:run});
+        if(closed)return;
+        if(['running','stopping'].includes(r.state))timer=setTimeout(poll,500);
+        else showResult(r);
+      }catch{fail();}
+    };
+    const preview=async kind=>{
+      select.disabled=true;
+      const plan=await call('preview',{kind});
+      body.innerHTML=`<h3>${esc(select.value)}</h3><p>OFF → ${esc(values(plan.desired))} → OFF · ${esc(plan.seconds)} s</p>
+        <p>${this._html("Use a non-critical bulb only. This can trigger HA automations. A newer command cancels restoration. No supply relay is switched.")}</p>
+        <label><input type="checkbox"> ${this._html("I can see the bulb and want to run this test.")}</label><p></p>`;
+      const start=button(this._t("Start live test"),async()=>{
+        if(!body.querySelector('input').checked)return;
+        body.replaceChildren();
+        const r=await call('start',{kind,confirm:true,plan_id:plan.plan_id});
+        run=r.test_id;
+        if(closed){await call('stop',{test_id:run});return;}
+        body.textContent=this._t("Testing…");
+        button(this._t("Stop"),async()=>{if(run)await call('stop',{test_id:run});});
+        poll();
+      });
+      start.disabled=true;body.querySelector('input').onchange=e=>{start.disabled=!e.target.checked;};
+      button(this._t("Back"),load);
+    };
+    const load=async()=>{
+      select.disabled=true;body.textContent=this._t("Checking lights…");
+      const data=await call('read');
+      if(closed)return;
+      select.disabled=false;
+      const caps=data.advertised;
+      body.innerHTML=`<p>${this._html("Choose a test to preview it. Start with the bulb off. HA feedback does not measure physical light.")}</p>
+        <p class="hint">HA · ${esc(caps.state)} · ${esc(caps.min_color_temp_kelvin||'—')} – ${esc(caps.max_color_temp_kelvin||'—')} K</p>`;
+      if(Object.keys(data.options).length&&caps.state==='off'){
+        const pick=document.createElement('select');pick.setAttribute('aria-label',this._t("Test"));
+        for(const k of Object.keys(data.options))pick.add(new Option(label(k),k));
+        body.append(pick);
+        button(this._t("Preview"),()=>preview(pick.value));
+      }else body.insertAdjacentHTML('beforeend',`<p>${this._html("An available dimmable bulb in the OFF state is required.")}</p>`);
+      const s=data.suggest;
+      body.insertAdjacentHTML('beforeend',`<h3>${this._html("Local observations")}</h3>${records(data.records)}
+        <p>${this._html("Lowest visible level")} · ${s.lowest_visible==null?'—':esc(s.lowest_visible)+'%'}</p>
+        <p>${this._html("Suggested fade")} · ${s.fade==='native'?this._html("Native bulb fade"):s.fade==='software'?this._html("Software fade"):'—'}</p>
+        <p>${this._html("Suggested feedback timeout")} · ${s.timeout?esc(s.timeout)+' s':'—'}</p>
+        ${s.brightness_tolerance?`<p>${this._html("Brightness tolerance (percentage points)")} · ${esc(s.brightness_tolerance)}</p>`:''}
+        ${s.kelvin_tolerance?`<p>${this._html("Temperature tolerance (K)")} · ${esc(Math.max(50,Math.ceil(s.kelvin_tolerance/50)*50))}</p>`:''}
+        <details class="minor-details" ><summary>${this._html("Model profile")}</summary><p>${this._html("Review before copying or importing. Reference only. No settings are applied.")}</p>
+        ${records(data.reference)}<textarea rows="4" style="width:100%" aria-label="${this._html("Model profile")}"></textarea></details>`);
+      const section=body.querySelector('details'),input=section.querySelector('textarea');
+      if(data.profile)input.value=JSON.stringify(data.profile,null,2);
+      button(this._t("Review import"),async()=>{
+        if(input.value.length>4096)throw Error();
+        const profile=JSON.parse(input.value),r=await call('review',{profile});
+        body.innerHTML=`<h3>${this._html("Review import")}</h3>${records(r.review)}`;
+        select.disabled=true;
+        button(this._t("Save reference"),async()=>{await call('import',{profile,confirm:true});await load();});
+        button(this._t("Back"),load);
+      },section);
+      button(this._t("Reset observations"),async()=>{if(window.confirm(this._t("Clear local observations and the reference for this bulb?"))){await call('reset');await load();}},section);
+    };
+    select.onchange=()=>load().catch(fail);
+    await load().catch(fail);
+  },
+};}

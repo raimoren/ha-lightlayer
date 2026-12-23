@@ -83,19 +83,26 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const data=await this._ws('guided_profiles',{entry_id:this._entryId,light_key:this._zoneKey});
       if(!dialog.open)return;
       if(!data?.dry_run||data.steps?.length!==4)throw Error();
+      if(data.version===1)data.steps.push(...data.scenarios);
+      Object.assign(names,{wake:this._t("Wake-up in three steps"),presence:this._t("Presence and absence"),external:this._t("External OFF"),recovery:this._t("Reconnection")});
+      const decisions={adopt:this._t("Accept OFF"),ignore:this._t("Keep requested ON and warn"),enforce:this._t("Restore ON after settling"),disabled:this._t("No retries allowed")};
       const show=()=>{
         const i=results.length,step=data.steps[i];
         actions.replaceChildren();
         if(!step){
           body.innerHTML=`<h3>${this._html("Results")}</h3><textarea readonly rows="6" style="width:100%" aria-label="${this._html("Results")}"></textarea>`;
           const report=body.querySelector('textarea');
-          report.value=['LightLayer · #33',...results].join('\n');
+          report.value=['LightLayer · v1',...results].join('\n');
           report.focus();report.select();return;
         }
         const comparisons={unknown:this._t("Missing feedback"),matches:this._t("Matches snapshot"),different:this._t("Would change"),unavailable:this._t("Unavailable")};
-        const lines=step.commands.map(c=>[c.entity,c.action.toUpperCase(),c.brightness!=null?c.brightness+'%':'',
+        const lines=step.commands.map(c=>[c.elapsed!=null?'+'+c.elapsed+' s':'',c.entity,c.action.toUpperCase(),c.brightness!=null?c.brightness+'%':'',
           c.kelvin!=null?c.kelvin+' K':'',comparisons[c.comparison]||(c.available?'':this._t("Unavailable"))].filter(Boolean).join(' · '));
-        body.innerHTML=`<h3>${i+1}/4 · ${esc(names[step.period])}</h3><p>${this._html("Do these planned commands match your profile and bulb capabilities?")}</p>
+        const prompt={external:this._t("A confirmed ON bulb turns off externally.")+' '+decisions[step.decision],
+          recovery:this._t("The bulb disconnects during correction and returns off. Discard the old correction and wait for a new command."),
+          wake:this._t("First enabled alarm, simulated from start to finish."),
+          presence:this._t("Day profile in a dark room, then absence for the configured timeout. No manual hold.")};
+        body.innerHTML=`<h3>${i+1}/${data.steps.length} · ${esc(names[step.period])}</h3><p>${esc(prompt[step.period]||this._t("Do these planned commands match your profile and bulb capabilities?"))}</p>
           ${lines.map(line=>`<p style="overflow-wrap:anywhere">${esc(line)}</p>`).join('')}`;
         for(const verdict of verdicts){
           const button=document.createElement('button');
@@ -1082,6 +1089,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(entity&&!this._draft.sources.some(s=>s.entity_id===entity)){
         this._draft.sources.push({kind:entity.startsWith('event.')?'event':'entity',entity_id:entity});this._dirty=true;this._render();}
       return;}
+    if(action==='probe-bulb'){await this._probeDialog();return;}
     if(action==='guided-profiles'){await this._guidedProfiles();return;}
     if(action==='reset-capabilities'){
       const id=button.dataset.entity,t=this._draft.per_light[id];

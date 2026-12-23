@@ -92,3 +92,36 @@ when their feature or output type is relevant. Hiding controls must preserve
 saved values. Keep active warnings visible in the overview and put detail
 and recovery actions in Activity. Check the narrow mobile layout and that
 a field change preserves the open section.
+
+## Guided checks (#35)
+
+Smart bulbs → Diagnostics keeps the simulation separate from a real probe.
+The simulation compares four saved profile commands with a single HA snapshot.
+Version 1 adds an accelerated three-point wake-up when configured, a presence
+and absence example for enabled occupancy, and expected policy outcomes for
+external OFF and loss of availability. These are isolated planner examples.
+The report omits household identifiers. It does not fire real sensors or
+exercise other automations.
+
+Live tests require an administrator, a fresh preview and explicit consent
+for one available, initially OFF dimmable output. Avoid critical lighting.
+A real state change can trigger other HA automations. Choose a low level,
+advertised warm/cool endpoint, native fade or turn-on at 25 percent.
+Turn-on checks for flashing from OFF with power present. Supply relays,
+mains recovery and startup configuration are never changed.
+
+Each probe lasts about five seconds. The browser refreshes a three-second
+lease. An expired session or cancellation requests a safe return to OFF.
+Only a matching test context allows restoration. Missing context, an
+interruption or failed restoration can leave the light on. Check it directly.
+OFF restoration does not promise to restore a bulb's internal last-on memory.
+
+Only a completed probe followed by a visual verdict saves a local sample.
+Private storage retains the latest sample per probe and output. Time is
+elapsed time until matching HA feedback. A suggested minimum is the lowest
+tested level marked visible. Recommendations never change tuning.
+The optional JSON reference contains a model/firmware/platform/endpoint
+fingerprint and visual verdicts only. Review it before copying or importing.
+Ambiguous multi-output devices and missing product metadata disable transfer.
+No automatic sharing, telemetry, applied overrides or device rebinding.
+Physical performance and context propagation require real-device checks.

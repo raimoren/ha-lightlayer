@@ -1,3 +1,4 @@
+import { guidedView } from './guided-view.js?v=1.0.1';
 import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.0.1';
 import { panelActions } from './panel-actions.js?v=1.0.1';
 import { LightLayerLocale } from './i18n.js?v=1.0.1';
@@ -2130,7 +2131,7 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
     return `${this._typePicker()}<div class="output-layout">
       ${showLights?`<div class="card output-card"><div class="output-heading"><h2>${this._html("Smart bulbs ({0})",{0:lights.length})}</h2><p class="hint">${this._html("Choose one or more lights. The displayed order controls the sequence; you can customize each lamp's fade behavior.")}</p></div>
         <div class="list-add">${this._entitySelector('add-light','light')}<button class="btn primary" data-action="add-light">${this._html("+ Add")}</button></div>
-        <div class="output-items">${this._zoneKey&&lights.length&&this._hass?.user?.is_admin?`<details class="minor-details"><summary>${this._html("Diagnostics")}</summary><button type="button" class="btn" data-action="guided-profiles" ${this._dirty?'disabled':''}>${this._html("Guided profile check")}</button><p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p></details>`:''}
+        <div class="output-items">${this._zoneKey&&lights.length&&this._hass?.user?.is_admin?`<details class="minor-details"><summary>${this._html("Diagnostics")}</summary><button type="button" class="btn" data-action="guided-profiles" ${this._dirty?'disabled':''}>${this._html("Guided profile check")}</button><button type="button" class="btn" data-action="probe-bulb" ${this._dirty?'disabled':''}>${this._html("Test one bulb")}</button><p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p></details>`:''}
         <div class="hint" role="status" data-output-capabilities style="white-space:pre-line;overflow-wrap:anywhere"></div>${lights.length?lights.map(lightItem).join(''):`<div class="empty">${this._html("No smart lights linked")}</div>`}<div class="inline output-extra"><button class="btn" data-action="bulk-lights">${this._html("Add matching lights…")}</button><span class="small">${this._html("Filter first by area or search. Review the list before adding.")}</span></div></div></div>`:''}
       ${showRelays?`<div class="card output-card"><div class="output-heading"><h2>${esc(role.title)}</h2><p class="hint">${esc(role.hint)}</p></div>
         <div class="list-add">${this._entitySelector('add-relay','switch')}<button class="btn primary" data-action="add-relay">${this._html("+ Add")}</button></div>
@@ -2738,5 +2739,5 @@ ${hasInputs?`<details class="minor-details" id="lightlayer-gestures"><summary>${
       this._zoneKey='';this._dirty=false;this._mode=standalone?'standalone':'lights';await this._load();this._message=standalone?this._t("Control deleted."):this._t("Light deleted.");this._render();
     }catch(e){this._error=String(e.message||e);this._render();}}
 }
-Object.assign(LightLayerPanel.prototype,catalogView(esc,fold),entityManagerView(esc,fold),panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS));
+Object.assign(LightLayerPanel.prototype,guidedView(esc),catalogView(esc,fold),entityManagerView(esc,fold),panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS));
 if(!customElements.get('lightlayer-panel'))customElements.define('lightlayer-panel',LightLayerPanel);

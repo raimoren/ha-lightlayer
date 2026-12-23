@@ -114,7 +114,7 @@ class WakeTest:
             kelvin = None
         return brightness, kelvin
 
-    def _preview(self, rule):
+    def _preview(self, rule, *, selected=None):
         zone = self.zone
         engine = zone._behaviors
         targets = []
@@ -133,7 +133,7 @@ class WakeTest:
         elif not all(zone.hass.states.is_state(eid, 'on') for eid in zone._relay_outputs):
             reason = 'power_off'
         if rule:
-            for eid in zone._lights:
+            for eid in ([selected] if selected else zone._lights):
                 state = zone.hass.states.get(eid)
                 target = {'entity_id': eid, 'reason': None}
                 if not state or state.state not in ('on', 'off'):
@@ -188,7 +188,7 @@ class WakeTest:
         self._contexts.setdefault(eid, {})[context.id] = dict(attrs)
         self.zone._own_output_contexts.append(context.id)
         if self.zone._capabilities(eid)[2]:
-            attrs['transition'] = 0
+            attrs.setdefault('transition', 0)
         async with asyncio.timeout(SERVICE_TIMEOUT):
             await self.zone.hass.services.async_call(
                 'light', operation, {'entity_id': eid, **attrs}, blocking=True, context=context)

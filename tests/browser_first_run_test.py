@@ -76,6 +76,13 @@ with sync_playwright() as pw:
     page.evaluate("""()=>{
       const ws=panel._hass.callWS;
       panel._hass={...panel._hass,user:{is_admin:true},callWS:async msg=>{
+        if(msg.type==='lightlayer/probe'){
+          calls.push(msg);
+          if(msg.action==='read')return {options:{min_3:{}},advertised:{state:'off'},records:{},reference:{},suggest:{}};
+          if(msg.action==='preview')return {plan_id:'p',desired:{brightness_pct:3},seconds:5};
+          if(msg.action==='start'||msg.action==='status')return {state:'running',test_id:'x'};
+          return {};
+        }
         if(msg.type!=='lightlayer/guided_profiles')return ws(msg);
         calls.push(msg);
         return {dry_run:true,steps:['day','evening','night','off'].map(period=>({period,commands:[
@@ -94,6 +101,18 @@ with sync_playwright() as pw:
     assert 'Evening — Unexpected' in dialog.locator('textarea').input_value()
     dialog.get_by_role('button',name='Close').click()
     assert page.evaluate("calls.filter(c=>c.type.endsWith('/guided_profiles')).length")==1
+    page.locator('[data-action=probe-bulb]').click()
+    probe=page.locator('[data-probe-dialog]')
+    probe.get_by_role('button',name='Preview').click()
+    start=probe.get_by_role('button',name='Start live test')
+    assert start.is_disabled()
+    assert not page.evaluate("calls.some(c=>c.action==='start')")
+    probe.locator('input[type=checkbox]').check()
+    start.click()
+    probe.get_by_role('button',name='Stop',exact=True).wait_for()
+    probe.get_by_role('button',name='Close').click()
+    page.wait_for_function("calls.some(c=>c.action==='stop'&&c.test_id==='x')")
+    assert page.evaluate("calls.filter(c=>c.action==='start'&&c.confirm&&c.plan_id==='p').length")==1
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not errors, errors

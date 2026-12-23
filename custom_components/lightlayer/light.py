@@ -52,7 +52,7 @@ from .rule_dispatch import RuleDispatch
 from .shared_model import materialize_channels, normalize_shared_profiles, normalize_shared_rules
 from .behaviors import normalize_behaviors, motion_runtime_settings
 from .behavior_runtime import BehaviorEngine
-from .wake_test import WakeTest
+from .guided_test import GuidedTest
 from .logic import (
     action_intent, clamp, debounce_accept,
     independent_sources, light_command, scaled_profile, valid_transition,
@@ -203,7 +203,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._last_input_at: str | None = None
         self._is_added = False
         self._behaviors = BehaviorEngine(self, settings.get('behaviors', []))
-        self._wake_test = WakeTest(self)
+        self._wake_test = GuidedTest(self)
         self._hold_dim = None
         self._held_control = None
 

@@ -1,5 +1,15 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _outputFeedback(zones){
+    const rows=(zones||[]).flatMap(zone=>Object.entries(zone.output_feedback||{}).map(([id,f])=>{
+      const duration=Number.isFinite(f.median_ms)?esc(f.median_ms)+' ms':'—';
+      return `<div class="live-detail"><strong>${esc(zone.name)} · ${esc(id)}</strong>
+        <div>${this._html("Median time to HA confirmation")} · ${duration} · ${this._html("Timed results")} ${esc(f.samples)}/${esc(f.sequences)}</div>
+        <div class="hint">${this._html("Retries")} ${esc(f.retries)} · ${this._html("Failed")} ${esc(f.failed)} · ${this._html("Unavailable")} ${esc(f.unavailable)} · ${this._html("Cancelled")} ${esc(f.cancelled)} · ${this._html("Already matched")} ${esc(f.already_matched)} · ${this._html("Without timestamp")} ${esc(f.untimed)}</div></div>`;
+    }));
+    return rows.length?`<details class="card" data-output-feedback><summary>${this._html("Output feedback")}</summary>
+      <p class="hint">${this._html("Last 20 results per bulb since startup. Times include fades and retries. HA state reports cannot confirm physical brightness.")}</p>${rows.join('')}</details>`:'';
+  },
   _capabilityEditor(id,t){
     const fields=[['cap_brightness','brightness',this._t("Dimming")],
       ['cap_temperature','color_temperature',this._t("White temperature")],

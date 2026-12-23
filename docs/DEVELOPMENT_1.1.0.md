@@ -44,3 +44,22 @@ the shared-rule simulator and offers a local summary of user verdicts.
 This first walkthrough covers explicit profile application, not sensor or
 clock injection, live actuation, or autonomous verification. Hardware
 validation and wider guided scenario coverage remain open.
+
+## Output feedback and automatic profile spacing (#45)
+
+Activity history shows a per-output summary of the last 20 completed or
+interrupted sequences in memory. Refresh history to update the snapshot.
+A sequence starts when LL begins applying a target. Its measured endpoint
+is the HA last_updated timestamp of the matching state seen by verification.
+That state can include later attribute updates. These times include fades
+and retries and cannot establish the physical response time of a bulb.
+Already matching states, invalid timestamps, cancellations, unavailable
+devices and failures do not contribute to the median. Reload clears history.
+
+Adaptive spacing is off by default. In the advanced reliability settings
+it applies only to automatic profile refreshes of already lit outputs.
+Three consecutive timed results exceeding the requested fade by more than
+one second add a 50 ms gap after that bulb. Each additional slow result
+adds 50 ms up to 250 ms. Each timely result removes 50 ms. The total
+extra wait is capped at one second per refresh. New commands interrupt
+the refresh. Target and supply states are checked again after waiting.

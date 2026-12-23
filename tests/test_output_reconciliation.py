@@ -120,3 +120,72 @@ class OutputReconciliationTests(IsolatedAsyncioTestCase):
                 self.assertIn('brightness_pct', first)
                 if strategy == 'software':
                     self.assertLess(first['brightness_pct'], 40)
+
+    async def test_confirmation_counted_once_with_both_verifiers(self):
+        from datetime import datetime, timezone
+        h, z = self.zone(verify_outputs=True)
+        async def acknowledge(*args, **kwargs):
+            h.states['light.a'].state = 'off'
+            h.states['light.a'].last_updated = datetime.now(timezone.utc)
+        h.services.async_call.side_effect = acknowledge
+        await z.async_turn_off()
+        await z._active_task
+        await self.check(z)
+        row = z.diagnostic_snapshot()['output_feedback']['light.a']
+        self.assertEqual((row['sequences'], row['samples'], row['retries']), (1, 1, 0))
+
+    async def test_stale_unavailable_and_replaced(self):
+        h, z = self.zone()
+        await z.async_turn_off()
+        await z._active_task
+        h.states['light.a'].state = 'unavailable'
+        await self.check(z)
+        z._begin_feedback('light.a', True, {}, z._generation)
+        z._cancel_pending_verification()
+        row = z._feedback.snapshot()['light.a']
+        self.assertEqual((row['unavailable'], row['cancelled'], row['median_ms']), (1, 1, None))
+
+    def test_feedback_window_and_time_bounds(self):
+        from datetime import datetime, timedelta, timezone
+        from lightlayer_runtime_test.verification import OutputFeedback
+        tracker = OutputFeedback()
+        now = datetime.now(timezone.utc)
+        state = SimpleNamespace(state='on')
+        for ms in range(22):
+            tracker.begin('a', ms, now, False)
+            state.last_updated = now + timedelta(milliseconds=ms)
+            tracker.finish('a', ms, 'confirmed', state, now + timedelta(seconds=1))
+        self.assertEqual(tracker.snapshot()['a']['median_ms'], 11.5)
+        for i, ms in enumerate((-5, 2000, 40)):
+            tracker.begin('b', i, now, i == 2)
+            tracker.finish('b', i-1, 'failed', state, now)
+            state.last_updated = now + timedelta(milliseconds=ms)
+            tracker.finish('b', i, 'confirmed', state, now + timedelta(seconds=1))
+        row = tracker.snapshot()['b']
+        self.assertEqual((row['untimed'], row['already_matched'], row['samples']), (2, 1, 0))
+
+    def test_spacing_excludes_fades_and_recovers(self):
+        from datetime import datetime, timedelta, timezone
+        from lightlayer_runtime_test.verification import OutputFeedback
+        tracker = OutputFeedback()
+        now = datetime.now(timezone.utc)
+        self.assertEqual(tracker.spacing_ms('a'), 0)
+        for i in range(13):
+            tracker.begin('a', i, now, False, 2 if i < 3 else 0)
+            end = now + timedelta(milliseconds=1800 if i < 12 else 50)
+            tracker.finish('a', i, 'confirmed', SimpleNamespace(last_updated=end), end)
+            self.assertEqual(tracker.spacing_ms('a'), min(250, max(0, i-4)*50) if i < 12 else 200)
+        self.assertEqual(tracker.spacing_ms('b'), 0)
+
+    async def test_spacing_rechecks_next_bulb_after_wait(self):
+        from unittest.mock import patch
+        h, z = self.zone(adaptive_profile_spacing=True)
+        h.states['light.b'] = SimpleNamespace(state='on', attributes=h.states['light.a'].attributes)
+        z._feedback.spacing_ms = Mock(return_value=250)
+        async def change(delay):
+            self.assertEqual(delay, .25)
+            h.states['light.b'].state = 'off'
+        with patch('asyncio.sleep', side_effect=change):
+            await z._apply_scheme_values(['light.a', 'light.b'], (75, 3000), z._generation)
+        h.services.async_call.assert_awaited_once()
+        self.assertEqual(h.services.async_call.await_args.args[2]['entity_id'], 'light.a')

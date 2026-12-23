@@ -44,7 +44,7 @@ def check(public=False):
     # Keep the entry file below the size of the known-working b43 panel.
     assert panel.stat().st_size < 490_014, 'Panel entry module exceeds the b43 compatibility budget; separate independent assets'
     source = panel.read_text()
-    for dependency in ('i18n.js', 'panel-styles.js', 'switch-catalog-view.js', 'light-wizard.js', 'entity-manager-view.js', 'panel-actions.js', 'panel-help.js', 'guided-view.js'):
+    for dependency in ('i18n.js', 'panel-styles.js', 'switch-catalog-view.js', 'light-wizard.js', 'entity-manager-view.js', 'panel-actions.js', 'panel-help.js', 'guided-view.js', 'connections-view.js'):
         assert (frontend/dependency).is_file()
         assert f"./{dependency}?v={manifest['version']}" in source, f'Unversioned or missing panel dependency: {dependency}'
     assert f"./i18n.js?v={manifest['version']}" in (frontend/'household-card.js').read_text(), 'Household card imports an outdated locale module'

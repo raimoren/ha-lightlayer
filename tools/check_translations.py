@@ -43,7 +43,7 @@ def validate():
     assert all(k == v for k, v in english.items()), 'English frontend keys must match the source messages'
     # Detect untranslated new static lookup keys. Dynamic enum lookups are documented
     # in the English catalog and validated by browser tests.
-    for file in ('panel.js','household-card.js','switch-catalog-view.js','panel-actions.js','light-wizard.js','entity-manager-view.js','panel-help.js', 'guided-view.js'):
+    for file in ('panel.js','household-card.js','switch-catalog-view.js','panel-actions.js','light-wizard.js','entity-manager-view.js','panel-help.js', 'guided-view.js', 'connections-view.js'):
         source = (FRONTEND.parent/file).read_text()
         for match in re.finditer(r'\._(?:t|html)\(\s*("(?:[^"\\]|\\.)*")',source):
             key = json.loads(match[1])

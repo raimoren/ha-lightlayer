@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
             }''', version)
             page.wait_for_function("document.querySelector('lightlayer-panel')._loaded")
             assert page.evaluate("document.querySelector('lightlayer-panel').shadowRoot.querySelector('style').textContent.includes('.inventory-grid')")
-            for fname, query in [('panel.js', 'build'), ('i18n.js', 'v'), ('panel-styles.js', 'v'), ('switch-catalog-view.js', 'v'), ('light-wizard.js', 'v'), ('entity-manager-view.js', 'v'), ('panel-actions.js', 'v'), ('panel-help.js', 'v'), ('guided-view.js', 'v')]:
+            for fname, query in [('panel.js', 'build'), ('i18n.js', 'v'), ('panel-styles.js', 'v'), ('switch-catalog-view.js', 'v'), ('light-wizard.js', 'v'), ('entity-manager-view.js', 'v'), ('panel-actions.js', 'v'), ('panel-help.js', 'v'), ('guided-view.js', 'v'), ('connections-view.js', 'v')]:
                 url = f'{base}/lightlayer_frontend/{fname}?{query}={version}'
                 status, mime = responses[url]
                 assert status == 200 and 'javascript' in mime, (url, status, mime)

@@ -869,7 +869,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='vis-discard'){this._visibilityDraft=null;this._visibilityDirty=false;this._render();return;}
     if(action==='vis-save'){if(this._busy)return;if(!window.confirm(this._t("Apply the visibility policy? Eligible entities set to Hide will be hidden again, including entities manually made visible in HA.")))return;this._busy=true;this._error='';this._message='';this._render();try{const result=await this._ws('save_visibility',{entry_id:this._entryId,policy:this._visibilityDraft,previous:this._visibilityPolicy(),revision:this._entry.revision});this._visibilityDirty=false;this._visibilityDraft=null;this._busy=false;await this._load();if(result.errors?.length)this._error=this._t("Settings saved, but some registry changes failed: ")+result.errors.join(', ');else this._message=this._t("Visibility policy applied. Check the actual registry states below. No light or relay commands were sent.");}catch(e){this._error=String(e.message||e);}finally{this._busy=false;this._render();}return;}
 
-    if(action==='map-clear'||action==='map-unfocus'){this._mapFocus='';if(action==='map-clear'){this._mapQuery='';this._mapArea='';}this._render();return;}
+    if(action==='map-clear'||action==='map-unfocus'){this._mapFocus='';if(action==='map-clear'){
+      this._mapQuery='';this._pathFilters={};this._groupPaths='';
+      try{localStorage.removeItem('lightlayer.map.'+this._entryId);}catch{}
+    }this._render();return;}
     if(action==='download-switch-library'){
       try{const data=await this._ws('switch_library');if(!data.available)throw new Error(this._t("Switch library unavailable."));const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='lightlayer-switch-library.json';a.click();URL.revokeObjectURL(url);}catch(e){this._error=String(e.message||e);this._render();}return;
     }

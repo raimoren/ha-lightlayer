@@ -10,7 +10,7 @@ def frontend_script(name='panel.js'):
     source=re.sub(r"^import .*;\n",'',source,flags=re.MULTILINE)
     modules = []
     if name == 'panel.js':
-        for filename in ('panel-styles.js', 'switch-catalog-view.js', 'light-wizard.js', 'entity-manager-view.js', 'panel-actions.js', 'panel-help.js', 'guided-view.js'):
+        for filename in ('panel-styles.js', 'switch-catalog-view.js', 'light-wizard.js', 'entity-manager-view.js', 'panel-actions.js', 'panel-help.js', 'guided-view.js', 'connections-view.js'):
             modules.append((FRONTEND/filename).read_text().replace('export const ','const ').replace('export function ','function '))
     return runtime+'\n'+'\n'.join(modules)+'\n'+source
 

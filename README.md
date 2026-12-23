@@ -1,5 +1,13 @@
 # LightLayer
 
+<!-- ha-marketplace:exclude-start -->
+**Install LightLayer** — start here if you have not installed it yet.
+
+[![Install LightLayer via Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration)
+
+[Installation and setup instructions](#installation)
+<!-- ha-marketplace:exclude-end -->
+
 **One managed light, one Home Assistant entity.**
 
 [Česky — instalace a rychlý start](docs/README.cs.md).
@@ -40,20 +48,25 @@ LightLayer does not require a separate cloud account. It does not flash relay fi
 
 ## Installation
 
-### Home Assistant Marketplace
-
-> **Does Marketplace say an older `master` build is up to date?** If the installed version is a number like `8231541`, back up Home Assistant and [open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). On the repository page, choose **⋮ → Install another version**. Leave **Pre-release** off and check that `v1.0.0` or a newer stable release is already selected. Choose **Update**, restart Home Assistant and keep your existing integration entry.
-
-[![Open LightLayer in Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration)
+<!-- ha-marketplace:exclude-start -->
+### 1. Install through Home Assistant Marketplace
 
 1. Back up Home Assistant. Before updating, export your LightLayer configuration too.
-2. Open LightLayer with the button above. If prompted, add `raimoren/ha-lightlayer` as a custom **Integration** repository.
-3. Leave **Pre-release** off for stable releases. Select **Install** or **Update**, restart Home Assistant and refresh your browser.
-4. For a new installation, add LightLayer under **Settings → Devices & services → Add integration** or use this button after the restart. For updates, keep your current integration entry.
+2. Use the install button at the top of this page to open the repository in your Home Assistant. If asked, confirm adding `raimoren/ha-lightlayer` as a custom **Integration** repository. You do not need to wait for inclusion in the default catalog. If the link does not work, open **Settings → Marketplace → Add from link**, paste `https://github.com/raimoren/ha-lightlayer`, and select **Integration** if prompted.
+3. Open the LightLayer repository page, leave **Pre-release** off to install the stable release, and select **Install** (or **Update** for an existing installation).
+<!-- ha-marketplace:exclude-end -->
 
-[![Set up LightLayer in Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer)
+### 2. Restart and configure LightLayer
+
+After the installation or update finishes, **restart Home Assistant** and refresh your browser.
+
+For a new installation only, go to **Settings → Devices & services → Add integration → LightLayer**, or use [Configure LightLayer (after installation and restart)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer). This configuration link does not download the integration and will show an error if LightLayer is not installed yet. For updates, keep your existing integration entry.
 
 Open LightLayer in the sidebar as an administrator. A new controller starts empty. See [gestures, actions and priorities](docs/CONTROLS.md).
+
+### Updating an existing installation
+
+> **Does Marketplace say an older `master` build is up to date?** If the installed version is a number like `8231541`, back up Home Assistant and [open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). On the repository page, choose **⋮ → Install another version**. Leave **Pre-release** off and check that `v1.0.0` or a newer stable release is already selected. Choose **Update**, restart Home Assistant and keep your existing integration entry.
 
 If the latest version still shows a short commit ID or you see a 404, choose **Refresh information** in the Marketplace repository menu. See the [upgrade guide](docs/UPGRADE.md).
 
@@ -61,7 +74,7 @@ If the latest version still shows a short commit ID or you see a 404, choose **R
 
 ### Manual installation
 
-Download [lightlayer_v1.0.0_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow step 4 above.
+Download [lightlayer_v1.0.0_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
 
 Marketplace downloads the separate `lightlayer.zip` package automatically. GitHub counts downloads of each release asset, including updates and retries. The integration sends no installation telemetry. See the [build instructions](docs/PUBLISHING.md#local-build).
 

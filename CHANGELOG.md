@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 — stable release
+
+- Promote 1.0.1 RC1 and RC2 to the stable channel: live wake-up tests, timed switch-off after HA actions, terminal bulb feedback and first-command profiles (#6, #7, #31, #32).
+- Update installation and rollback guides and frontend cache versions. No additional lighting behavior changes from RC2.
+
 ## 1.0.1rc2 — output feedback and first-command profiles
 
 - Monitor terminal bulb commands after settling, using state events and the existing minute watchdog. Retry mismatched feedback within the configured budget without cycling supply relays; yield to recognized external control in adopt mode.

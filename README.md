@@ -8,6 +8,8 @@
 [Installation and setup instructions](#installation)
 <!-- ha-marketplace:exclude-end -->
 
+[![Buy Me a Coffee — support LightLayer](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://buymeacoffee.com/raimoren)
+
 **One managed light, one Home Assistant entity.**
 
 [Česky — instalace a rychlý start](docs/README.cs.md).

@@ -148,3 +148,17 @@ Enable Restore previous light state on a playing or paused light action
 to return to the original values on stop, off or leaving the source.
 A matching stop or off action takes precedence. Manual holds, newer commands
 and changed light values prevent stale restoration. Unavailable is not off.
+
+## Inspect competing actions
+
+Settings → Configuration validation can follow enabled automations through
+scripts and scenes. A script or scene listed independently may be called
+manually. Its presence does not prove that it changed a light. Open a path
+to inspect the entities in Home Assistant. The scan marks dynamic targets,
+missing calls and cycles as uncertain. It stops after eight linked entities
+or when the scan budget is reached. The room warning compares known areas
+of scene members with the areas of managed outputs.
+
+Active Adaptive Lighting switches are checked when their light list is
+available. TraceLayer entity links appear only when present. Neither
+integration is required. The scan never executes actions or templates.

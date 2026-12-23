@@ -1,5 +1,24 @@
 /* A path is a display projection. Never expand one rule into an execution per action. */
 export function connectionsView(esc,fold){return {
+  _conflictPaths(data){
+    const paths=(data.paths||[]).filter(p=>p.reason!=='action'||p.path.length>1||!p.path[0].startsWith('automation.'));
+    const trace=data.trace_entities||[];
+    if(!paths.length&&!trace.length&&!data.truncated)return '';
+    const reasons={
+      action:this._t("Action target"),scene:this._t("Scene member"),
+      outside:this._t("Scene also affects a different room"),
+      dynamic:this._t("Uncertain dynamic target"),
+      unresolved:this._t("Target could not be resolved"),
+      cycle:this._t("Circular call"),depth:this._t("Call depth limit"),
+      adaptive:this._t("Adaptive Lighting active")
+    };
+    const link=id=>`<button class="quick-link" data-more-info="${esc(id)}" title="${this._html("Open HA entity details")}">${esc(id)} ↗</button>`;
+    return `<details class="card"><summary>${this._html("Related actions and possible conflicts")} (${paths.length})</summary>
+      ${data.truncated?`<p class="hint">${this._html("Scan limit reached. Some paths are missing.")}</p>`:''}
+      ${paths.map(p=>`<article class="rule-card"><b>${esc(reasons[p.reason]||p.reason)}</b>
+        <div>${[...p.path,p.target].filter(Boolean).map(link).join(' → ')}</div></article>`).join('')}
+      ${trace.length?`<h3>TraceLayer</h3>${trace.map(link).join(' ')}`:''}</details>`;
+  },
   _connectionPaths(){
     const paths=[],areas=this._entry?.entity_areas||{};
     const outputs=z=>[...(z.lights||[]),...(z.relay_outputs||[])];

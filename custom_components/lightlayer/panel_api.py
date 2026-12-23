@@ -39,7 +39,7 @@ from .light_capabilities import OVERRIDE_KEYS, describe_light, kelvin_bounds, ru
 from .runtime import home_mode, set_home_mode, journal
 from .input_testing import SESSIONS_KEY, TEST_SECONDS, test_scope
 from .debug_report import build_debug_report
-from .insights import sequence_plan, choose_rule, output_owners, static_action_targets, validate_tuning
+from .insights import sequence_plan, choose_rule, output_owners, validate_tuning
 from .shared_model import materialize_channels
 from .input_binding_validation import review_input_bindings, apply_shared_rebindings, require_valid_bindings, require_no_new_local_binding_issues
 from .visibility import (output_conflicts, visibility_policy, visibility_inventory,
@@ -3052,6 +3052,7 @@ async def ws_conflicts(hass, connection, msg):
         dev = devices.async_get(entity.device_id) if entity and entity.device_id else None
         metadata[eid] = (entity.device_id if entity else None, (entity.area_id if entity else None) or (dev.area_id if dev else None))
     status = 'available'
+    actions = {}
     try:
         from homeassistant.components import automation
         for eid, (device_id, area_id) in metadata.items():
@@ -3066,13 +3067,23 @@ async def ws_conflicts(hass, connection, msg):
         from homeassistant.components.automation.const import DATA_COMPONENT
         component = hass.data.get(DATA_COMPONENT)
         for item in (component.entities if component else []):
-            targets = static_action_targets(getattr(item, 'raw_config', None))
-            for eid, (device_id, area_id) in metadata.items():
-                if (eid in targets['entity_id'] or 'all' in targets['entity_id']
-                        or device_id in targets['device_id'] or area_id in targets['area_id']):
-                    add(item.entity_id,eid,'explicit action target')
+            config = getattr(item, 'raw_config', None)
+            if not isinstance(config, dict) or not hass.states.is_state(item.entity_id, 'on'):
+                continue
+            actions[item.entity_id] = config.get('actions', config.get('action', []))
     except Exception:
         status = 'partial'; _LOGGER.debug('Some automation references could not be inspected', exc_info=True)
+    context = {}
+    try:
+        from .conflict_scan import collect_context
+        context = collect_context(hass, registry, devices, metadata, actions)
+        for path in context['paths']:
+            root = path['path'][0]
+            if root.startswith('automation.') and path['target'] in own:
+                add(root, path['target'], ' → '.join(path['path'][1:]) or 'explicit action target')
+    except Exception:
+        status = 'partial'
+        _LOGGER.debug('Optional target inspection incomplete', exc_info=True)
     rows = []
     for aid, targets in sorted(matches.items()):
         state = hass.states.get(aid)
@@ -3080,7 +3091,7 @@ async def ws_conflicts(hass, connection, msg):
                      'targets': [{'entity':eid,'via':sorted(via),'zones':own[eid]} for eid, via in sorted(targets.items())]})
     collisions = [{'entity': eid, 'owners': links} for eid, links in own.items() if len(links)>1]
     unavailable = [eid for eid in own if (s := hass.states.get(eid)) is None or s.state in ('unknown','unavailable')]
-    connection.send_result(msg['id'], {'status':status,'automations':rows,'collisions':collisions,'unavailable':unavailable})
+    connection.send_result(msg['id'], {**context,'status':status,'automations':rows,'collisions':collisions,'unavailable':unavailable})
 
 
 @websocket_api.websocket_command({

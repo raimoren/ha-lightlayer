@@ -1,0 +1,80 @@
+"""Read-only indirect action diagnostics."""
+import unittest
+from types import SimpleNamespace as Obj
+from unittest.mock import Mock, patch
+import sys
+from test_runtime import FakeHA, ws_conflicts
+from lightlayer_runtime_test.conflict_scan import inspect_paths, collect_context
+
+
+class ConflictTests(unittest.TestCase):
+    def scan(self, actions, scripts=None, **kwargs):
+        return inspect_paths({'light.a':('device','office')},
+            {'light.a':'office','light.b':'hall'}, {'automation.watch':actions},
+            scripts or {}, {'scene.movie':['light.a','light.b']},
+            {'switch.adaptive':['light.a']}, **kwargs)
+
+    def test_paths_and_other_room(self):
+        paths=self.scan([{'choose':[{'sequence':[{'action':'script.start'}]}]}],
+            {'script.start':[{'service':'scene.turn_on','target':{'entity_id':'scene.movie'}}]})['paths']
+        chain=['automation.watch','script.start','scene.movie']
+        self.assertIn(dict(path=chain,reason='outside',target='light.b'),paths)
+        self.assertIn(dict(path=chain,reason='scene',target='light.a'),paths)
+        self.assertIn(dict(path=['switch.adaptive'],reason='adaptive',target='light.a'),paths)
+
+    def test_unresolved_templates_and_cycles(self):
+        paths=self.scan([{'action':'script.turn_on','target':{'entity_id':['script.test','script.missing']}},
+                         {'action':'light.turn_on','target':{'entity_id':'{{ private.value }}'}},
+                         {'action':'switch.turn_on','target':{'area_id':'office'}}],
+                        {'script.test':[{'action':'script.test'}]})['paths']
+        self.assertTrue({'cycle','dynamic','unresolved'} <= {p['reason'] for p in paths})
+        self.assertNotIn('private',repr(paths))
+        self.assertFalse(any(p['reason']=='action' for p in paths))
+
+    def test_bounds_and_disabled_actions(self):
+        scripts={f'script.s{i}':[{'action':f'script.s{i+1}'}] for i in range(12)}
+        result=self.scan([{'action':'script.s0'},{'enabled':False,'action':'light.toggle','entity_id':'light.a'}],scripts)
+        self.assertIn('depth',{p['reason'] for p in result['paths']})
+        self.assertFalse(any(p['reason']=='action' for p in result['paths']))
+        self.assertTrue(self.scan([{'action':'script.s0'}],scripts,limit=2)['truncated'])
+
+    def test_context_without_optional_components(self):
+        h=FakeHA()
+        h.states.async_all=lambda:[]
+        self.assertEqual(collect_context(h,Mock(),Mock(),{},{}),
+                         {'paths':[],'trace_entities':[],'truncated':False})
+        h.states.async_all=lambda:[Obj(entity_id='switch.adaptive',attributes={'configuration':{'lights':['light.a']}},state='on'),
+                                   Obj(entity_id='sensor.traces',attributes={},state='unknown')]
+        registry=Mock()
+        registry.async_get.side_effect=lambda eid:Obj(platform='tracelayer' if eid.startswith('sensor.') else 'adaptive_lighting')
+        result=collect_context(h,registry,Mock(),{'light.a':(None,None)},{})
+        self.assertEqual(result['trace_entities'],['sensor.traces'])
+        self.assertEqual(result['paths'][0]['reason'],'adaptive')
+        h.services.async_call.assert_not_called()
+
+
+class AutomationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_disabled_automation_is_excluded(self):
+        h=FakeHA()
+        h.entry.data={'managed_lights':[dict(key='a',name='Desk',lights=['light.a'])]}
+        h.states=Mock()
+        h.states.is_state.side_effect=lambda eid,state:eid=='automation.enabled'
+        h.states.async_all.return_value=[]
+        h.states.get.return_value=Obj(name='Room',state='on')
+        component=Obj(entities=[Obj(entity_id='automation.'+name,raw_config={'actions':[{'action':'script.room'}]})
+                                for name in ['enabled','disabled']])
+        h.data['test_component']=component
+        h.data['script']=Obj(entities=[Obj(entity_id='script.room',raw_config={'sequence':[{'action':'light.turn_on','entity_id':'light.a'}]})])
+        api=Mock()
+        api.automations_with_entity.return_value=[]
+        c=Mock()
+        with patch.dict(sys.modules,{'homeassistant.components.automation':api,
+                'homeassistant.components.automation.const':Obj(DATA_COMPONENT='test_component')}), \
+                patch.object(sys.modules['homeassistant.components'],'automation',api,create=True), \
+                patch('lightlayer_runtime_test.panel_api.er.async_get') as reg:
+            reg.return_value.async_get.return_value=None
+            await ws_conflicts(h,c,dict(entry_id='demo',id=1))
+        data=c.send_result.call_args.args[1]
+        self.assertEqual([x['automation'] for x in data['automations']],['automation.enabled'])
+        self.assertNotIn('automation.disabled',repr(data))
+        h.services.async_call.assert_not_called()

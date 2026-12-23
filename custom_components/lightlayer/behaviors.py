@@ -8,7 +8,7 @@ from .const import DEFAULTS
 
 MOTION_FIELDS = ('motion_entity', 'motion_mode', 'motion_timeout', 'motion_on_brightness',
                  'motion_on_transition', 'lux_entity', 'lux_threshold', 'manual_hold_minutes',
-                 'motion_adaptive', 'motion_max_timeout')
+                 'motion_adaptive', 'motion_on_limit', 'motion_max_timeout')
 
 
 def migrate_behaviors(zone):
@@ -78,6 +78,7 @@ def normalize_behaviors(items, zone):
             number('manual_hold_minutes',15,0,1440)
             flag('motion_adaptive',False)
             number('motion_max_timeout',600,0,7200)
+            number('motion_on_limit',0,0,1440)
             if b['motion_adaptive'] and b['motion_max_timeout'] < b['motion_timeout']:
                 raise ValueError('Adaptive maximum vacancy delay must be at least the base delay')
         elif kind=='wake_up':

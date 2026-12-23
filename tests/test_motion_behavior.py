@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase, IsolatedAsyncioTestCase
-from unittest.mock import Mock, AsyncMock
+from unittest.mock import Mock, AsyncMock, patch
 from test_runtime import FakeHA, SmartZone, DEFAULTS
 from lightlayer_runtime_test.behaviors import migrate_behaviors, normalize_behaviors, motion_runtime_settings, MOTION_FIELDS
 from lightlayer_runtime_test.panel_api import _normalized_zone
@@ -64,6 +64,61 @@ class MotionRuntimeTests(IsolatedAsyncioTestCase):
         settings=_normalized_zone(zone(behaviors=[motion(**kw)]),'zone')
         z=SmartZone(h,'demo',settings);z._needs_adopt=False;z._apply_outputs=AsyncMock()
         return h,z
+    async def test_stuck_sensor_and_rearm(self):
+        h,z=self.make_zone(motion_on_limit=2)
+        with patch('lightlayer_runtime_test.light.async_call_later') as later:
+            z._motion_changed(event('off','on'))
+            await z._active_task
+            self.assertAlmostEqual(later.call_args.args[1],120,delta=1)
+            expire=later.call_args.args[2]
+            z._motion_changed(event('on','off'))
+            z._motion_changed(event('off','on'))
+            await z._active_task
+            later.assert_called_once()
+            expire(None)
+            await z._active_task
+            self.assertFalse(z._desired_on)
+            self.assertTrue(any(x['event']=='occupancy_limit_reached' for x in z._events))
+            z._motion_changed(event('off','on'))
+            self.assertFalse(z._desired_on)
+            z._motion_changed(event('unavailable','off'))
+            z._motion_changed(event('off','on'))
+            await z._active_task
+            self.assertTrue(z._desired_on)
+            self.assertEqual(later.call_count,2)
+
+    async def test_limit_manual_and_restart(self):
+        h,z=self.make_zone(motion_on_limit=2)
+        with patch('lightlayer_runtime_test.light.async_call_later') as later:
+            z._motion_changed(event('off','on'))
+            await z._active_task
+            expire=later.call_args.args[2]
+            attrs=z._occupancy_status()
+            z._set_desired(True,reason='physical')
+            await z._active_task
+            expire(None)
+            self.assertTrue(z._desired_on)
+            self.assertIsNone(z._occupancy_started)
+            _,restarted=self.make_zone(motion_on_limit=2)
+            restarted._desired_on=True
+            attrs['occupancy_started']-=75
+            restarted._restore_occupancy_limit(attrs)
+            self.assertAlmostEqual(later.call_args.args[1],45,delta=1)
+            later.call_args.args[2](None)
+            await restarted._active_task
+            self.assertFalse(restarted._desired_on)
+            _,locked=self.make_zone(motion_on_limit=2)
+            locked._restore_occupancy_limit(restarted._occupancy_status())
+            self.assertTrue(locked._occupancy_locked)
+
+    async def test_default_and_preexisting_manual_on(self):
+        for minutes in (0,5):
+            _,z=self.make_zone(motion_on_limit=minutes)
+            z._desired_on=bool(minutes)
+            z._motion_changed(event('off','on'))
+            await z._active_task
+            self.assertIsNone(z._occupancy_started)
+
     async def test_presence_timeout_and_return(self):
         h,z=self.make_zone()
         self.assertEqual(z._behaviors.rules,[]) # never run through Wake up / While engine

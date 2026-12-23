@@ -162,3 +162,15 @@ of scene members with the areas of managed outputs.
 Active Adaptive Lighting switches are checked when their light list is
 available. TraceLayer entity links appear only when present. Neither
 integration is required. The scan never executes actions or templates.
+
+## Continuous lighting limit
+
+Expand **Continuous lighting limit** inside Motion & Presence. Zero disables
+the limit. A positive value counts minutes from a sensor turning an unlit
+light on. A brief absence followed by renewed motion keeps the original
+deadline. The ordinary vacancy delay can still switch the light off earlier.
+
+When the limit expires, Activity records why the light turned off. A sensor
+that remains active must clear before it can reactivate the light. Manual
+control cancels the limit. After a restart, the timer resumes from the saved
+start time only if Home Assistant restored that sensor's occupancy data.

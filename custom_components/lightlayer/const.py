@@ -22,7 +22,7 @@ DEFAULTS = {
     'motion_entity': '', 'motion_timeout': 120,
     'motion_mode': 'standard', 'motion_on_brightness': 0,
     'motion_on_transition': -1, 'lux_entity': '',
-    'motion_adaptive': False, 'motion_max_timeout': 600,
+    'motion_adaptive': False, 'motion_on_limit': 0, 'motion_max_timeout': 600,
     'lux_threshold': 40, 'manual_hold_minutes': 15, 'scene_entity': '',
     'double_action': 'ignore', 'long_action': 'ignore',
     'detect_double_press': False, 'double_press_window_ms': 650, 'double_press_debounce_ms': 50,

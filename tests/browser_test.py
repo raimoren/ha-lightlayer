@@ -188,6 +188,7 @@ with sync_playwright() as pw:
  page.locator('[data-graph-jump="lightlayer-behavior-0"]').first.click()
  assert page.locator('#lightlayer-behavior-0 [data-behavior-path="motion_entity"]').input_value()=='binary_sensor.presence'
  assert page.locator('#lightlayer-behavior-0 [data-behavior-path="motion_mode"]').input_value()=='presence'
+ assert page.locator('#lightlayer-behavior-0 [data-behavior-path="motion_on_limit"]').input_value()=='0'
  page.locator('[data-global="dashboard"]').click()
 
  open_settings(page);page.locator('[data-global="map"]').click();assert page.locator('.map-route').count()>=7

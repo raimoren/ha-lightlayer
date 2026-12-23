@@ -193,6 +193,9 @@ class SmartZone(LightEntity, RestoreEntity):
         self._rule_service_tasks: set[asyncio.Task] = set()
         self._pending_timed_off: object | None = None
         self._motion_task: asyncio.Task | None = None
+        self._occupancy_started = None
+        self._occupancy_cancel = None
+        self._occupancy_locked = False
         self._occupancy_suspended_until = 0.0
         self._motion_vacant_since = None
         self._motion_current_timeout = float(self._settings.get('motion_timeout',120))
@@ -221,6 +224,7 @@ class SmartZone(LightEntity, RestoreEntity):
             return
         self._settings['management_enabled'] = enabled
         if not enabled:
+            self._cancel_occupancy_limit()
             self._wake_test.interrupt()
             self._stop_hold_dim('management_disabled', clear=True)
             self._step_hold_sessions.clear()
@@ -444,6 +448,8 @@ class SmartZone(LightEntity, RestoreEntity):
         observed = self._observed_state()
         if observed == 'unknown':
             return False
+        if observed == STATE_OFF:
+            self._cancel_occupancy_limit()
         self._desired_on = observed == STATE_ON
         return True
 
@@ -705,6 +711,8 @@ class SmartZone(LightEntity, RestoreEntity):
         self._unsubscribe.append(self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._sleep_service_called))
         motion = self._settings.get('motion_entity')
         if motion:
+            if previous is not None:
+                self._restore_occupancy_limit(previous.attributes)
             self._unsubscribe.append(async_track_state_change_event(
                 self.hass, [motion], self._motion_changed))
             sensor = self.hass.states.get(motion)
@@ -726,6 +734,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 _LOGGER.warning('Could not apply managed output visibility', exc_info=True)
 
     def _stop_runtime(self) -> None:
+        self._cancel_occupancy_limit()
         self._wake_test.interrupt()
         self._stop_hold_dim('unload', clear=True)
         self._step_hold_sessions.clear()
@@ -795,6 +804,7 @@ class SmartZone(LightEntity, RestoreEntity):
     def _hold_scheme(self, attrs, reason):
         if not self._lights or not attrs:
             return
+        self._cancel_occupancy_limit()
         until = (time.monotonic() + self._settings['scheme_hold_minutes'] * 60
                  if self._settings['scheme_resume'] == 'timed' else float('inf'))
         for attr in attrs:
@@ -1616,13 +1626,59 @@ class SmartZone(LightEntity, RestoreEntity):
                           hold_off=action['type'] == 'delayed_off')
         return None
 
+    def _cancel_occupancy_limit(self):
+        if self._occupancy_cancel:
+            self._occupancy_cancel()
+        self._occupancy_cancel = self._occupancy_started = None
+
+    def _arm_occupancy_limit(self, started):
+        minutes = self._settings.get('motion_on_limit', 0)
+        if not minutes or self._occupancy_started is not None:
+            return
+        self._occupancy_started = started
+
+        @callback
+        def expire(_now):
+            if self._occupancy_started != started:
+                return
+            self._occupancy_cancel = self._occupancy_started = None
+            if (not self.management_enabled or not self._desired_on or self._behaviors.active
+                    or self._sleep_active or self._held_control or self._held_scheme_attributes()
+                    or time.monotonic() < max(self._manual_until, self._occupancy_suspended_until)):
+                return
+            sensor = self.hass.states.get(self._settings['motion_entity'])
+            self._occupancy_locked = sensor is None or sensor.state != STATE_OFF
+            if self._motion_task and not self._motion_task.done():
+                self._motion_task.cancel()
+            self._set_desired(False, reason='occupancy_limit')
+            self._record('occupancy_limit_reached', minutes=minutes)
+
+        remaining = max(0, min(minutes * 60, started + minutes * 60 - time.time()))
+        self._occupancy_cancel = async_call_later(self.hass, remaining, expire)
+
+    def _restore_occupancy_limit(self, attrs):
+        if (not self.management_enabled or not self._settings.get('motion_on_limit')
+                or attrs.get('occupancy_limit_sensor') != self._settings.get('motion_entity')):
+            return
+        sensor = self.hass.states.get(self._settings['motion_entity'])
+        self._occupancy_locked = (attrs.get('occupancy_limit_locked') is True
+                                  and (sensor is None or sensor.state != STATE_OFF))
+        started = attrs.get('occupancy_started')
+        if self._desired_on and not self._occupancy_locked and type(started) in (float, int) and started > 0:
+            self._arm_occupancy_limit(started)
+
     @callback
     def _occupancy_status(self):
-        return {'occupancy_suspended_seconds': max(0,round(self._occupancy_suspended_until-time.monotonic())),
+        return {**({'occupancy_started': self._occupancy_started,
+                    'occupancy_limit_locked': self._occupancy_locked,
+                    'occupancy_limit_sensor': self._settings.get('motion_entity')}
+                   if self._settings.get('motion_on_limit') else {}),
+                'occupancy_suspended_seconds': max(0,round(self._occupancy_suspended_until-time.monotonic())),
                 'occupancy_adaptive': bool(self._settings.get('motion_adaptive')),
                 'occupancy_current_timeout': round(self._motion_current_timeout)}
 
     def suspend_occupancy(self, minutes):
+        self._cancel_occupancy_limit()
         self._occupancy_suspended_until = time.monotonic()+minutes*60 if minutes else 0
         self._motion_vacant_since = None
         self._motion_recent_off = None
@@ -1645,10 +1701,15 @@ class SmartZone(LightEntity, RestoreEntity):
         if not self.management_enabled:
             return
         old, new = event.data.get('old_state'), event.data.get('new_state')
-        if old is None or new is None or not valid_transition(old.state, new.state):
-            return
         if input_test_active(self.hass, {'kind':'entity','entity_id':self._settings.get('motion_entity')}):
             self._record('input_test_suppressed', action='motion')
+            return
+        if self._occupancy_locked:
+            if new is not None and new.state == STATE_OFF:
+                self._occupancy_locked = False
+                self._record('occupancy_limit_rearmed')
+            return
+        if old is None or new is None or not valid_transition(old.state, new.state):
             return
         self._record('motion_state_changed', publish=False,
                      previous=old.state, state=new.state)
@@ -1861,6 +1922,11 @@ class SmartZone(LightEntity, RestoreEntity):
         self._brightness_pct = int(clamp(brightness_pct if brightness_pct is not None else profile_b, 1, 100))
         if apply_color_temperature is not False:
             self._kelvin = int(clamp(kelvin if kelvin is not None else profile_k, 1800, 10000))
+        if reason == 'motion' and desired_on:
+            if not self._desired_on:
+                self._arm_occupancy_limit(time.time())
+        elif not desired_on or reason != 'schedule':
+            self._cancel_occupancy_limit()
         self._desired_on = bool(desired_on or slow_off)
         if slow_off:
             self._sleep_sync_brightness()

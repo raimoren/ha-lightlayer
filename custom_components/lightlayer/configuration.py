@@ -12,7 +12,7 @@ REMOVED_FIELDS = frozenset({
     'source_kind', 'off_profile', 'double_action', 'long_action',
     'detect_double_press', 'double_fade_out_seconds', 'scene_entity',
     'motion_entity', 'motion_mode', 'motion_timeout', 'motion_on_brightness',
-    'motion_adaptive', 'motion_max_timeout',
+    'motion_adaptive', 'motion_on_limit', 'motion_max_timeout',
     'motion_on_transition', 'lux_entity', 'lux_threshold', 'manual_hold_minutes',
 } | {k for k in DEFAULTS if k.startswith(('wakeup_', 'alert_'))})
 PUBLIC_DEFAULTS = {k: deepcopy(v) for k, v in DEFAULTS.items() if k not in REMOVED_FIELDS}

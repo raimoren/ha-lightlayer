@@ -12,7 +12,7 @@ from uuid import uuid4
 from .const import HOME_MODES
 from .rule_conditions import normalize_conditions
 
-TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode'})
+TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode', 'media'})
 LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme'})
 TIMED_ACTIONS = frozenset({'slow_off', 'delayed_off'})
 _EXTRA_ACTIONS = LINKED_ACTIONS | TIMED_ACTIONS | {'scene'}
@@ -163,7 +163,21 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
         if tt not in TRIGGERS:
             raise ValueError('Unsupported rule trigger type')
         t = {'type': tt}
-        if tt == 'input':
+        if tt == 'media':
+            player = trigger.get('entity_id', '')
+            source = trigger.get('media_source', '')
+            playback = trigger.get('playback', 'playing')
+            restore = trigger.get('restore', False)
+            if (local or not isinstance(player, str) or len(player) > 255
+                    or player and not re.fullmatch(r'media_player[.][a-z0-9_]+', player)
+                    or not isinstance(source, str) or len(source) > 120
+                    or playback not in ('playing', 'paused', 'idle', 'off')
+                    or type(restore) is not bool):
+                raise ValueError('Invalid playback trigger')
+            t.update(entity_id=player, media_source=source.strip(), playback=playback,
+                     debounce=_decimal(trigger.get('debounce', 1), 0, 60, 'Playback delay'),
+                     restore=restore)
+        elif tt == 'input':
             signature = trigger.get('source')
             if not isinstance(signature, str) or signature not in valid_sources:
                 raise ValueError('Choose a learned input for this rule')
@@ -212,6 +226,8 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
                     raise ValueError('Invalid event field value')
                 t.update(field=key, equals=val)
         at = action.get('type', 'toggle')
+        if tt == 'media' and at in ('scene', 'relay_on', 'relay_off') and t['restore']:
+            raise ValueError('Only managed light actions support playback restoration')
         if not isinstance(at, str) or at not in ACTIONS or (not local and at in LINKED_ACTIONS | TIMED_ACTIONS | {'smart_hold'}):
             raise ValueError('Unsupported rule action')
         extras = item.get('extra_actions', [])

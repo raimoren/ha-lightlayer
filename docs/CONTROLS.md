@@ -134,3 +134,17 @@ scale replaces the role scale, giving that bulb 60% and still 2700 K.
 Clear an individual field to inherit it again. Unassigned bulbs keep their
 own adjustments. The preview shows each period before saving. Unsupported
 attributes are omitted and white temperature stays within device limits.
+
+## Media playback
+
+In Shared behaviors, choose Media playback and create one rule per playback
+state. Leave the player blank to watch all players or select a specific one.
+The source filter matches the exact source name. After the configured delay,
+playing wins over paused, then idle (stopped), then off. The first matching
+rule whose conditions pass runs. A brief pause can be ignored by setting
+the delay to one or two seconds.
+
+Enable Restore previous light state on a playing or paused light action
+to return to the original values on stop, off or leaving the source.
+A matching stop or off action takes precedence. Manual holds, newer commands
+and changed light values prevent stale restoration. Unavailable is not off.

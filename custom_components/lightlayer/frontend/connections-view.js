@@ -35,6 +35,7 @@ export function connectionsView(esc,fold){return {
         }else if(['set_home_mode','activate_behavior','cancel_behavior'].includes(key))kinds.push(key);
         else if(!standalone){kinds.push('light');ids.push(...outputs(z));}
       }
+      if(t.type==='media')source.name=[t.entity_id?source.name:this._t("Media playback"),t.playback,t.media_source].filter(Boolean).join(' · ');
       add(z,r.name,source,this._assignedAction(r),ids,index>=0?this._t("Shared behavior"):this._t("Local behavior"),
         {input,gesture:t.gesture,enabled:r.enabled!==false,index,kinds,standalone});
     };

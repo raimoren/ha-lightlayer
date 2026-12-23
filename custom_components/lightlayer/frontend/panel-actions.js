@@ -453,11 +453,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       this._draft[x.id.substring(4)]=x.value;this._dirty=true;this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-rule-field]').forEach(x=>x.addEventListener('change',()=>{
       const r=this._sharedRules[this._editRule];if(!r)return;const key=x.dataset.ruleField;if(key==='brightness_mode')return;
-      const v=['cooldown','threshold','brightness_pct','kelvin','transition','step_pct','step_kelvin'].includes(key)?num(x.value):x.value;
+      const v=['debounce','cooldown','threshold','brightness_pct','kelvin','transition','step_pct','step_kelvin'].includes(key)?num(x.value):x.value;
       if(key==='name')r.name=v;
       else if(key==='type'){
-        r.trigger= {type:v,...(v==='input'?this._newPhysicalTrigger(this._ruleSources.map(x=>x.source),true):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};this._render();
-      }else if(key==='action'){
+        r.trigger= {type:v,...(v==='media'?{entity_id:'',media_source:'',playback:'playing',debounce:1,restore:false}:v==='input'?this._newPhysicalTrigger(this._ruleSources.map(x=>x.source),true):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};this._render();
+      }else if(key==='restore'){r.trigger.restore=v==='true';}
+      else if(key==='playback'){r.trigger.playback=v;if(['idle','off'].includes(v))r.trigger.restore=false;this._render();}
+      else if(key==='action'){
+        if(r.trigger.type==='media'&&['scene','relay_on','relay_off'].includes(v))r.trigger.restore=false;
         if(['scene','relay_on','relay_off'].includes(v))delete r.all_lights;
         r.action={type:v,...(v==='profile'?{profile:'night',brightness_pct:0,kelvin:0,transition:-1}:v==='on'?{brightness_pct:0,kelvin:0,transition:-1}:v==='scene'?{scene_entity:''}:v.startsWith('relay_')?{relay_entity:''}:{})};this._render();
       }else if(['period','light_state','cooldown','home_mode'].includes(key))r.when[key]=v;

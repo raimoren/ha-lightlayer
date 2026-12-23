@@ -672,6 +672,18 @@ class SmartZone(LightEntity, RestoreEntity):
                 await self._listen_rule_trigger(('event', trig['event_type']),
                     lambda cb: self.hass.bus.async_listen(trig['event_type'], cb), on_rule_event)
 
+        media_rules = [r for r in self._rules if r.get('enabled', True) and r['trigger']['type'] == 'media']
+        if media_rules:
+            from .media import MediaSession
+            session = MediaSession(self, media_rules,
+                lambda delay, fn: async_call_later(self.hass, delay, callback(lambda now: fn(now))))
+            @callback
+            def media_changed(event):
+                session.change(event)
+            await self._listen_rule_trigger(('media',),
+                lambda cb: self.hass.bus.async_listen('state_changed', cb), media_changed)
+            self._unsubscribe.append(session.close)
+
         mode_rules = [r for r in self._rules if r.get('enabled', True)
                       and r['trigger']['type'] == 'home_mode']
         if mode_rules:

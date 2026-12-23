@@ -56,6 +56,7 @@ with sync_playwright() as pw:
     page.locator('[data-action="wizard-full-editor"]').click()
     page.wait_for_function("""()=>document.querySelector('lightlayer-panel').shadowRoot
         .querySelector('[data-tuning="light.rgb"][data-tune-key="kelvin_offset"]')?.disabled""")
+    assert page.evaluate("calls.filter(c=>c.type.endsWith('/light_capabilities')).length")==1
     assert page.locator('[data-tuning="light.white"][data-tune-key="kelvin_offset"]').is_enabled()
     page.evaluate("online=false;refreshBulbs()")
     page.wait_for_function("()=>panel.shadowRoot.querySelector('[data-output-capabilities]').textContent.includes('Unavailable')")

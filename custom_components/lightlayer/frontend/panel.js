@@ -1315,12 +1315,14 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
     }));
     const previous=this._outputDiscovery;
     if(previous?.box===box&&previous.signature===signature)return;
-    const request={box,signature};
+    const response=previous?.signature===signature?previous.response:
+      this._ws('light_capabilities',{entity_ids:[...ids]});
+    const request={box,signature,response};
     this._outputDiscovery=request;
     const controls=root.querySelectorAll('[data-tune-key="brightness_scale"],[data-tune-key="kelvin_offset"]');
     for(const input of controls)input.disabled=false;
     box.textContent=this._t("Reading light capabilities…");
-    this._ws('light_capabilities',{entity_ids:[...ids]}).then(({lights})=>{
+    response.then(({lights})=>{
       if(this._outputDiscovery!==request)return;
       if(!lights||!ids.every(id=>lights[id]))throw Error('Missing output metadata');
       box.textContent=this._t("Capabilities reported by Home Assistant")+'\n'+this._outputCapabilities(ids,lights);

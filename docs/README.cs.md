@@ -38,7 +38,7 @@ Pouze při první instalaci otevřete **Nastavení → Zařízení a služby →
 
 Pokud se u nejnovější verze stále zobrazuje krátký identifikátor commitu nebo narazíte na chybu 404, v nabídce repozitáře v Marketplace zvolte **Refresh information**. Podrobnosti najdete v [návodu k aktualizaci](UPGRADE.md).
 
-**Jak vyzkoušet 1.0.1 RC1.** Po záloze zapněte v Marketplace **Pre-release** a vyberte `v1.0.1rc1`. Nově můžete vyzkoušet probouzení přímo na světle a [zařadit zhasnutí za akci HA](CONTROLS.cs.md#zhasnutí-po-akci-ha). Před návratem na 1.0.0 odstraňte časované zhasnutí z dalších akcí pravidla nebo obnovte zálohu z doby před aktualizací. Stabilní verze tento zápis neumí přečíst.
+**Jak vyzkoušet 1.0.1 RC2.** Po záloze zapněte v Marketplace **Pre-release** a vyberte `v1.0.1rc2`. Nově můžete vyzkoušet probouzení přímo na světle a [zařadit zhasnutí za akci HA](CONTROLS.cs.md#zhasnutí-po-akci-ha). Před návratem na 1.0.0 odstraňte časované zhasnutí z dalších akcí pravidla nebo obnovte zálohu z doby před aktualizací. Stabilní verze tento zápis neumí přečíst.
 
 ### Ruční instalace
 

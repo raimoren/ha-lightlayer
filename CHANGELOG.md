@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1rc2 — output feedback and first-command profiles
+
+- Monitor terminal bulb commands after settling, using state events and the existing minute watchdog. Retry mismatched feedback within the configured budget without cycling supply relays; yield to recognized external control in adopt mode.
+- Apply the requested color temperature in the initial two-step turn-on command, alongside the intentional starting brightness.
+- Add regression tests for missing OFF feedback, retry bounds, recovery, external changes and first turn-on payloads.
+
 ## 1.0.1rc1 — live wake-up tests and timed switch-off sequences
 
 - Add a separate, administrator-confirmed 10-second test for saved wake-ups. Check each target before starting and yield to manual commands. Keep the on-screen simulation and the next alarm unchanged.

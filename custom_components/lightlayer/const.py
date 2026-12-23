@@ -32,7 +32,7 @@ DEFAULTS = {
     'relay_on_settle_ms': 500, 'relay_delay_ms': 0,
     'keep_relay_power': False, 'power_ready_timeout': 20,
     # Opt in per managed light, so an upgrade does not add traffic to existing devices.
-    'adaptive_profile_spacing': False,
+    'native_group_commands': False, 'adaptive_profile_spacing': False,
     'verify_outputs': False, 'verify_attempts': 2, 'verify_timeout': 3,
     'verify_brightness_tolerance': 5, 'verify_kelvin_tolerance': 200,
     'scheme_resume': 'next_on', 'scheme_hold_minutes': 30,

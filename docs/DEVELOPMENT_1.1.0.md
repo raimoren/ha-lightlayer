@@ -136,3 +136,14 @@ at local midnight. The chart uses elapsed seconds and both sides of each
 boundary, including days with a clock change. Solar offsets can move a start
 to another date. Fallback times and simultaneous shadowed periods are marked.
 The normal clock preview stays available while editing incomplete drafts.
+
+## Native group commands (#46)
+
+Advanced feedback settings for a multi-bulb light include an opt-in group
+command. The default is off. Hue v2 requires matching HA entities and bridge
+resource IDs. Zigbee2MQTT requires the default base topic, HA discovery
+membership and matching online bridge inventories with unambiguous endpoints.
+The optimization covers single-command ON and OFF sequences. Other sequences,
+mixed payloads, staggered starts and uncertain membership keep individual
+dispatch. Verification and bounded retries always use the physical outputs.
+A timeout can mean partial delivery, so the group command is never replayed.

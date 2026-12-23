@@ -49,6 +49,8 @@ from .rules import LINKED_ACTIONS, TIMED_ACTIONS, input_matches, entity_matches,
 from .rule_actions import recursive_action, run_rule_actions
 from .rule_conditions import condition_entity_ids, snapshot_conditions
 from .rule_dispatch import RuleDispatch
+from .native_groups import find_group, subscribe_inventory
+from .light_capabilities import reported_modes
 from .shared_model import materialize_channels, normalize_shared_profiles, normalize_shared_rules
 from .behaviors import normalize_behaviors, motion_runtime_settings
 from .behavior_runtime import BehaviorEngine
@@ -195,6 +197,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._motion_vacant_since = None
         self._motion_current_timeout = float(self._settings.get('motion_timeout',120))
         self._motion_recent_off = None
+        self._bridge_inventory = None
         self._unsubscribe: list = []
         self._tasmota_decoders = {}
         self._events: deque[dict] = deque(maxlen=20)
@@ -609,6 +612,11 @@ class SmartZone(LightEntity, RestoreEntity):
         await super().async_added_to_hass()
         self._is_added = True
         self._accept_inputs_after = time.monotonic() + float(self._settings.get('startup_ignore_seconds', 2))
+        if self._settings.get('native_group_commands') and len(self._lights) > 1:
+            try:
+                self._bridge_inventory = await subscribe_inventory(self.hass, self._lights, self._unsubscribe)
+            except Exception:
+                _LOGGER.debug('Group inventory unavailable', exc_info=True)
         previous = await self.async_get_last_state()
         if previous is not None and previous.state in (STATE_ON, STATE_OFF):
             self._desired_on = previous.state == STATE_ON
@@ -2074,12 +2082,134 @@ class SmartZone(LightEntity, RestoreEntity):
                              requested_state='on' if desired else 'off')
         return generation == self._generation
 
+    def _fade_plan(self, entity_id, state, tuning, desired, fade, slow_off):
+        dimmable, color_temp, transition = self._capabilities(entity_id)
+        strategy = tuning.get('fade_strategy', 'auto')
+        origin = 'individual light'
+        if strategy == 'auto':
+            strategy = self._settings.get('fade_strategy', 'auto')
+            origin = 'lighting scheme' if self._settings.get('active_lighting_scheme') else 'light default'
+        if strategy == 'auto':
+            strategy = 'native' if desired else 'hybrid'
+            origin += ' / automatic'
+        configured_fade = fade
+        if not slow_off:
+            if strategy == 'instant':
+                fade = 0
+            if not transition and strategy != 'software':
+                fade = 0
+        # Describe the branch actually taken, not the configured label.
+        if not desired and state.state == STATE_OFF:
+            method, explanation = 'already_off', 'Output already OFF'
+        elif slow_off:
+            stepped = not self._hold_off and dimmable and isinstance(state.attributes.get('brightness'), (int, float))
+            method = 'timed_steps' if stepped else 'delayed_off'
+            explanation = 'Timed OFF overrides normal fade method' if stepped or self._hold_off else 'No usable brightness for timed fade; wait then OFF'
+        elif strategy == 'software' and dimmable and fade > 0:
+            method, explanation = 'software', 'Software brightness steps'
+        elif fade <= 0 or not transition:
+            method = 'instant'
+            explanation = 'No native transition support' if not transition and configured_fade > 0 and strategy != 'instant' else 'Zero duration or instant setting' if fade <= 0 else 'Software steps require dimming'
+        elif desired and strategy == 'two_step' and dimmable and state.state == STATE_OFF:
+            method, explanation = 'two_step', 'Start at minimum brightness, then native fade'
+        elif not desired and strategy in ('hybrid', 'two_step') and dimmable:
+            method, explanation = 'hybrid', 'Dim to minimum, then OFF'
+        else:
+            method, explanation = 'native', 'Native transition command'
+        decision = {'at': dt_util.utcnow().isoformat(), 'direction': 'on' if desired else 'off',
+                    'method': method, 'strategy': strategy, 'origin': origin, 'reason': explanation,
+                    'seconds': 0 if method in ('instant', 'already_off') else fade}
+        return dimmable, color_temp, transition, strategy, fade, decision
+
+    def _on_payload(self, state, tuning, dimmable, color_temp, generation):
+        target_b, target_k = scaled_profile(self._brightness_pct, self._kelvin, tuning)
+        attrs = {'brightness_pct': target_b} if dimmable else {}
+        override = self._scheme_color_override
+        apply_color = (override[1] if override and override[0] == generation
+                       else self._settings.get('set_color_temperature', True))
+        if color_temp and apply_color:
+            attrs['color_temp_kelvin'] = int(clamp(target_k, *kelvin_bounds(state)))
+        return target_b, attrs
+
+    def _group_plan(self, targets, desired, fade, generation):
+        if (len(targets) < 2 or generation != self._generation
+                or self._sleep_active or generation == self._slow_off_generation
+                or self._hold_off or not self._is_added
+                or (desired and any(not self.hass.states.is_state(e, STATE_ON)
+                                    for e in self._relay_outputs))):
+            return None
+        group = find_group(self.hass, targets, self._bridge_inventory)
+        if not group:
+            return None
+        grouped = self.hass.states.get(group)
+        modes = reported_modes(grouped)
+        caps = runtime_capabilities(grouped)
+        if not modes or grouped.attributes.get('supported_features') is None:
+            return None
+        payload = None
+        decisions = {}
+        for eid in targets:
+            state = self.hass.states.get(eid)
+            tuning = self._settings.get('per_light', {}).get(eid, {})
+            if (not state or state.state not in (STATE_ON, STATE_OFF)
+                    or tuning.get('extra_delay_ms') or reported_modes(state) != modes
+                    or state.attributes.get('supported_features') is None
+                    or runtime_capabilities(state) != caps or self._capabilities(eid) != caps
+                    or (caps[1] and kelvin_bounds(state) != kelvin_bounds(grouped))):
+                return None
+            duration = fade_duration(self._settings, eid, desired, fade)
+            dim, temp, _, _, duration, decision = self._fade_plan(
+                eid, state, tuning, desired, duration, False)
+            if decision['method'] not in ('instant', 'native'):
+                return None
+            attrs = self._on_payload(state, tuning, dim, temp, generation)[1] if desired else {}
+            if duration > 0:
+                attrs['transition'] = duration
+            if payload is not None and attrs != payload:
+                return None
+            payload = attrs
+            decisions[eid] = decision
+        return group, payload, decisions
+
+    async def _apply_group(self, plan, desired, generation):
+        group, payload, decisions = plan
+        grace = payload.get('transition', 0)
+        attrs = {key: value for key, value in payload.items() if key != 'transition'}
+        self._last_fade_decisions.update(decisions)
+        for eid in decisions:
+            self._begin_feedback(eid, desired, attrs, generation, grace)
+            self._remember_output_intent(eid, desired, attrs, generation, grace)
+        try:
+            await self._service(group, 'turn_on' if desired else 'turn_off', **payload)
+            self._record('group_command_sent', light=group, count=len(decisions))
+        except Exception as exc:
+            # Delivery may be partial. Only retry unconfirmed members.
+            self._record('group_command_error', light=group, error=str(exc))
+
+        async def verify(eid):
+            if generation == self._generation and await self._verify_output(
+                    'light', eid, desired, attrs, generation, grace=grace):
+                self._report_success(eid)
+
+        async with asyncio.TaskGroup() as tasks:
+            for eid in decisions:
+                tasks.create_task(verify(eid))
+
     async def _apply_lights(self, desired: bool, fade: float, generation: int) -> None:
         targets = list(self._lights)
         if not desired and self._settings.get('reverse_off', True):
             targets.reverse()
         spacing = float(self._settings.get('delay_ms', 0)) / 1000
         try:
+            if not spacing and self._settings.get('native_group_commands'):
+                try:
+                    plan = self._group_plan(targets, desired, fade, generation)
+                except Exception:
+                    _LOGGER.debug('Cannot verify native group', exc_info=True)
+                    plan = None
+                if plan:
+                    await self._apply_group(plan, desired, generation)
+                    return
             async with asyncio.TaskGroup() as group:
                 for index, target in enumerate(targets):
                     group.create_task(self._apply_one(target, desired, fade,
@@ -2384,54 +2514,14 @@ class SmartZone(LightEntity, RestoreEntity):
                         'confirmed': False, 'attempts': 0, 'failed': False}
                 self._report_failure(entity_id, 'unavailable')
                 return
-            dimmable, color_temp, transition = self._capabilities(entity_id)
-            strategy = tuning.get('fade_strategy', 'auto')
-            origin = 'individual light'
-            if strategy == 'auto':
-                strategy = self._settings.get('fade_strategy', 'auto')
-                origin = 'lighting scheme' if self._settings.get('active_lighting_scheme') else 'light default'
-            if strategy == 'auto':
-                strategy = 'native' if desired else 'hybrid'
-                origin += ' / automatic'
-            configured_fade = fade
-            if not slow_off:
-                if strategy == 'instant':
-                    fade = 0
-                if not transition and strategy != 'software':
-                    fade = 0
-            # Describe the branch actually taken, not the configured label.
-            if not desired and state.state == STATE_OFF:
-                method, explanation = 'already_off', 'Output already OFF'
-            elif slow_off:
-                stepped = not self._hold_off and dimmable and isinstance(state.attributes.get('brightness'), (int, float))
-                method = 'timed_steps' if stepped else 'delayed_off'
-                explanation = 'Timed OFF overrides normal fade method' if stepped or self._hold_off else 'No usable brightness for timed fade; wait then OFF'
-            elif strategy == 'software' and dimmable and fade > 0:
-                method, explanation = 'software', 'Software brightness steps'
-            elif fade <= 0 or not transition:
-                method = 'instant'
-                explanation = 'No native transition support' if not transition and configured_fade > 0 and strategy != 'instant' else 'Zero duration or instant setting' if fade <= 0 else 'Software steps require dimming'
-            elif desired and strategy == 'two_step' and dimmable and state.state == STATE_OFF:
-                method, explanation = 'two_step', 'Start at minimum brightness, then native fade'
-            elif not desired and strategy in ('hybrid', 'two_step') and dimmable:
-                method, explanation = 'hybrid', 'Dim to minimum, then OFF'
-            else:
-                method, explanation = 'native', 'Native transition command'
-            decision = {'at': dt_util.utcnow().isoformat(), 'direction': 'on' if desired else 'off',
-                        'method': method, 'strategy': strategy, 'origin': origin, 'reason': explanation,
-                        'seconds': 0 if method in ('instant', 'already_off') else fade}
+            dimmable, color_temp, transition, strategy, fade, decision = self._fade_plan(
+                entity_id, state, tuning, desired, fade, slow_off)
             self._last_fade_decisions[entity_id] = decision
             self._record('fade_method_selected', light=entity_id, **{k:v for k,v in decision.items() if k != 'at'})
             verify_attrs = {}
             grace = 0
             if desired:
-                target_b, target_k = scaled_profile(self._brightness_pct, self._kelvin, tuning)
-                attrs = {'brightness_pct': target_b} if dimmable else {}
-                override = self._scheme_color_override
-                apply_color = (override[1] if override and override[0] == generation
-                               else self._settings.get('set_color_temperature', True))
-                if color_temp and apply_color:
-                    attrs['color_temp_kelvin'] = int(clamp(target_k, *kelvin_bounds(state)))
+                target_b, attrs = self._on_payload(state, tuning, dimmable, color_temp, generation)
                 verify_attrs = dict(attrs)
                 self._begin_feedback(entity_id, True, verify_attrs, generation, fade)
                 self._remember_output_intent(entity_id, True, verify_attrs, generation, fade)

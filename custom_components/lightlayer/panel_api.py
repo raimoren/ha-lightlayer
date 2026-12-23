@@ -1349,7 +1349,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
     for key, value in raw.items():
         if key in ALLOWED_SETTINGS:
             values[key] = deepcopy(value)
-    for field in ('hide_managed_lights', 'hide_managed_relays', 'default_when_enabled', 'keep_relay_power', 'adaptive_profile_spacing', 'external_notify', 'verify_outputs', 'management_enabled', 'expose_runtime'):
+    for field in ('hide_managed_lights', 'hide_managed_relays', 'default_when_enabled', 'keep_relay_power', 'native_group_commands', 'adaptive_profile_spacing', 'external_notify', 'verify_outputs', 'management_enabled', 'expose_runtime'):
         if type(values[field]) is not bool:
             raise ValueError(f'{field} must be true or false')
     key = existing_key or f'l_{uuid4().hex[:12]}'

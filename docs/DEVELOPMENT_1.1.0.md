@@ -169,3 +169,19 @@ hold starts after the final fade step and lasts 1–1440 minutes. Expiry either
 uses normal OFF handling or blends into the then-current profile over two
 seconds, skipping dark bulbs. A new light command cancels the hold or blend.
 Reloading the integration cancels pending actions instead of replaying them.
+
+## Light Library (#34)
+
+Open Light Library in the smart bulb section of the light editor. Choose an
+output to inspect HA capabilities and local converter data, or search for a
+manufacturer and model. Selecting a reference changes only the draft until
+the light is saved. See [catalog generation](CONVERTER_CATALOG.md) for
+coverage and matching limits.
+
+## Project tracking
+
+Move a card to In Progress when work starts and In Review for automated checks.
+Use Fixed after implementation and checks pass. Use Ready for Testing only
+when a release candidate contains the change. A failed hardware check goes
+to Reopened. User confirmation moves it to Verified. Move to Done only when
+the stable release ships, because this column closes the issue.

@@ -24,6 +24,96 @@ export function guidedView(esc){return {
       target.textContent=this._t("Cannot resolve this day. Check the schedule and retry.");
     }finally{button.disabled=false;}
   },
+  async _lightLibrary(){
+    if(!this._hass?.user?.is_admin||this.shadowRoot.querySelector('[data-light-library]'))return;
+    const draft=this._draft,ids=[...draft.lights],dialog=document.createElement('dialog');
+    dialog.className='import-dialog';dialog.dataset.lightLibrary='';
+    dialog.setAttribute('aria-labelledby','light-library-title');
+    dialog.innerHTML=`<header class="import-header"><h2 id="light-library-title">${this._html("Light Library")}</h2>
+      <p class="hint">${this._html("Home Assistant controls the light. Converter profiles are references only and never change commands or overrides.")}</p></header>
+      <div class="import-body" style="overflow-wrap:anywhere">${this._html("Reading light capabilities…")}</div>
+      <footer class="import-footer"><button type="button" class="btn" autofocus>${this._html("Close")}</button></footer>`;
+    this.shadowRoot.append(dialog);dialog.showModal();
+    const body=dialog.querySelector('.import-body');
+    dialog.onclose=()=>dialog.remove();dialog.querySelector('button').onclick=()=>dialog.close();
+    let data;
+    try{data=await this._ws('light_library',{entity_ids:ids});}
+    catch{body.textContent=this._t("Could not read capabilities.");return;}
+    if(!dialog.isConnected||draft!==this._draft)return;
+    const {models,groups,digests,installed,version}=data;
+    const labels={brightness:this._t("Dimming"),color_temperature:this._t("White temperature"),rgb_color:this._t("Color"),
+      kelvin:this._t("Temperature range"),identity:this._t("Device identity differs"),firmware:this._t("Firmware differs"),
+      endpoint:this._t("Endpoint uncertain"),ambiguous:this._t("Multiple model variants"),catalog:this._t("Bridge and catalog differ")};
+    const title=r=>[r.vendor,r.model,r.endpoint].filter(Boolean).join(' · ');
+    const featureList=rows=>rows.map(f=>{
+      const rights=[f.config?this._t("Configuration"):'',f.access&1?this._t("Reported"):'',
+        f.access&4?this._t("Readable"):'',f.access&2?this._t("Writable"):''].filter(Boolean).join(' · ');
+      const limits=[f.kelvin?f.kelvin.join('–')+' K':'',f.low!=null?f.low+'–'+f.high+' '+f.unit:'',f.values?.join(', ')].filter(Boolean).join(' · ');
+      return `<p><b>${esc(f.property)}${f.name!==f.property?' ('+esc(f.name)+')':''}</b> ${esc(limits)}<br><small>${esc(rights)}</small></p>`;
+    }).join('');
+    body.innerHTML=`<label class="field">${this._html("Output")}<select data-lib-output>${ids.map(id=>`<option value="${esc(id)}">${esc(this._entityName(id))} · ${esc(id)}</option>`).join('')}</select></label>
+      <section data-installed></section><h3>Zigbee2MQTT · ${esc(version||this._t("Unavailable"))}</h3>
+      <label class="field">${this._html("Search by manufacturer or model")}<input type="search" data-lib-search></label>
+      <label class="field"><span data-lib-count></span><select data-lib-model></select></label>
+      <section data-lib-detail></section>`;
+    const q=s=>body.querySelector(s),output=q('[data-lib-output]'),query=q('[data-lib-search]'),select=q('[data-lib-model]');
+    output.parentElement.hidden=!ids.length;
+    const pin=()=>draft.per_light?.[output.value]?.library_reference;
+    const change=ref=>{
+      if(draft!==this._draft||!draft.lights.includes(output.value))return;
+      if(pin()&&!window.confirm(this._t("Change the saved reference for this bulb? Manual settings stay unchanged.")))return;
+      const tuning=draft.per_light[output.value]??={};
+      if(ref)tuning.library_reference=ref;else delete tuning.library_reference;
+      if(!Object.keys(tuning).length)delete draft.per_light[output.value];
+      this._dirty=true;dialog.close();this._render();
+    };
+    const detail=()=>{
+      const box=q('[data-lib-detail]'),row=models[select.value];
+      if(!row){box.textContent=select.options.length?'':this._t("No matching profiles");return;}
+      const [vendor,model,endpoint,g]=row;
+      box.innerHTML=featureList(groups[g]);
+      if(output.value){
+        const button=document.createElement('button');button.className='btn';button.type='button';
+        button.textContent=this._t("Use as draft reference");
+        button.onclick=()=>change({vendor,model,endpoint,version,features:groups[g],digest:digests[g]});
+        box.append(button);
+      }
+    };
+    const search=(preferred=null)=>{
+      const words=query.value.trim().toLowerCase().split(/\s+/);
+      const hits=models.map(([vendor,model,ep],i)=>({i,label:[vendor,model,ep].filter(Boolean).join(' · ')}))
+        .filter(row=>words.every(w=>row.label.toLowerCase().includes(w)));
+      q('[data-lib-count]').textContent=this._t("Profiles ({0})",{0:hits.length});
+      select.replaceChildren(...hits.map(h=>new Option(h.label,h.i)));
+      if(preferred!=null&&hits.some(h=>h.i===preferred))select.value=String(preferred);
+      else if(hits.length>1){
+        select.prepend(new Option(this._t("Select a model"),''));
+        select.value='';
+      }
+      select.disabled=!hits.length;detail();
+    };
+    const show=()=>{
+      const r=installed[output.value],box=q('[data-installed]'),saved=pin();
+      box.replaceChildren();query.value='';
+      if(r){
+        const source=r.source==='bridge'?this._t("Local bridge"):r.source==='suggestion'?this._t("Possible catalog match"):this._t("No reliable converter match");
+        const ha=r.ha,range=ha.min_color_temp_kelvin&&ha.max_color_temp_kelvin?ha.min_color_temp_kelvin+'–'+ha.max_color_temp_kelvin+' K':'';
+        const changes=saved&&models.filter(([v,m,e])=>v===saved.vendor&&m===saved.model&&e===saved.endpoint);
+        box.innerHTML=`<h3>${esc(title(r)||output.value)}</h3>
+          <p>Home Assistant · ${esc(ha.color_modes.join(', ')||this._t("Unknown"))} ${esc(range)}</p>
+          <p>${esc(source)} ${r.firmware?' · '+esc(r.firmware):''}</p>
+          ${r.conflicts.length?`<p class="hint">${this._html("Review differences")} · ${esc(r.conflicts.map(k=>labels[k]).join(', '))}</p>`:''}
+          ${r.features.length?`<details class="minor-details"><summary>${this._html("Converter capabilities")}</summary>${featureList(r.features)}</details>`:''}
+          ${saved?`<details class="minor-details"><summary>${this._html("Saved reference")} · ${esc(title(saved))} · ${esc(saved.version)}</summary>${featureList(saved.features)}
+              <button type="button" class="btn" data-clear-reference>${this._html("Remove reference")}</button></details>
+              ${changes.length!==1||digests[changes[0][3]]!==saved.digest||version!==saved.version?`<p class="hint">${this._html("Catalog changed. Your saved reference is unchanged.")}</p>`:''}`:''}`;
+        if(saved)q('[data-clear-reference]').onclick=()=>change(null);
+        if(r.index!=null)query.value=r.model;
+      }
+      search(r?.index);
+    };
+    output.onchange=show;query.oninput=()=>search();select.onchange=detail;show();
+  },
   async _probeDialog(){
     if(!this._hass?.user?.is_admin||this._dirty||!this._zoneKey||this.shadowRoot.querySelector('[data-probe-dialog]'))return;
     const dialog=document.createElement('dialog'),entry_id=this._entryId,light_key=this._zoneKey;

@@ -28,3 +28,35 @@ includes this snapshot. This adoption is not a new verification or a new
 community recipe. If catalog coverage is lost or the recipe is relearned with
 different content, the local mapping remains active and a review is shown.
 Only explicit user choices change the preference.
+
+## Light profiles
+
+With Python 3 available, use the same locked npm installation to build both
+indexes in one pass. Run these commands from the repository root.
+
+```sh
+npm ci --prefix tools/converter-catalog-build --ignore-scripts
+node tools/generate_converter_catalog.cjs tools/converter-catalog-build custom_components/lightlayer/converter_catalog.json custom_components/lightlayer/light_catalog.json
+python tools/switch_catalog.py validate
+```
+
+Version 26.143.0 yields 2,187 light rows from 2,095 vendor/model pairs and
+250 distinct feature groups. Review the counts, fingerprints and changed
+ranges before accepting a new catalog. Identical feature sets share storage.
+A model can have multiple rows for endpoints or converter variants. Each
+row stores vendor, model, endpoint, feature group index and a list of
+[model ID, manufacturer, firmware] constraints. Unspecified fields are empty.
+Dummy device exposes can omit conditional features. Catalog data is advisory.
+
+Home Assistant remains authoritative for automatic control. The editor reads
+the retained bridge/devices metadata only on opening the library for MQTT
+lights with a known IEEE address. Direct matching currently requires the
+default Zigbee2MQTT base topic and a recognizable discovery unique ID.
+An ambiguous endpoint, missing bridge or firmware mismatch can prevent an
+automatic match. Search the offline catalog to inspect other variants.
+Configuration ranges describe legal settings, not measured physical limits.
+
+A saved reference freezes the version and descriptive features in per-light
+settings and travels in the standard backup. New catalog versions never
+replace it automatically. User capability overrides and calibration remain
+independent. No converter code runs in Home Assistant.

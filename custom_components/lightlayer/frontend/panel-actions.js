@@ -1111,6 +1111,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(entity&&!this._draft.sources.some(s=>s.entity_id===entity)){
         this._draft.sources.push({kind:entity.startsWith('event.')?'event':'entity',entity_id:entity});this._dirty=true;this._render();}
       return;}
+    if(action==='light-library'){await this._lightLibrary();return;}
     if(action==='probe-bulb'){await this._probeDialog();return;}
     if(action==='guided-profiles'){await this._guidedProfiles();return;}
     if(action==='reset-capabilities'){
@@ -1119,7 +1120,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(!Object.keys(t).length)delete this._draft.per_light[id];
       this._dirty=true;this._render();return;
     }
-    if(action==='reset-light-tuning'){delete this._draft.per_light[button.dataset.entity];this._dirty=true;this._render();return;}
+    if(action==='reset-light-tuning'){
+      const id=button.dataset.entity,ref=this._draft.per_light[id]?.library_reference;
+      if(ref)this._draft.per_light[id]={library_reference:ref};else delete this._draft.per_light[id];this._dirty=true;this._render();return;}
     if(action==='remove-source'){this._unlinkSource(Number(button.dataset.index));return;}
     if(action==='remove-control'){this._unlinkControl(button.dataset.group);return;}
     if(action==='refresh-control-events'){await this._refreshControlEvents(button.dataset.group);return;}

@@ -17,6 +17,52 @@ DEFAULT_PRIORITY = {'motion': 20, 'wake_up': 50, 'while': 80}
 TIMED_OFF_PRIORITY = 40
 
 
+def read_alarm(hass, r) -> tuple[datetime | None, str | None]:
+    source=hass.states.get('sun.sun' if r['trigger'] in ('sunrise','sunset') else r['entity_id'])
+    if not source or source.state in ('unknown', 'unavailable'):
+        return None, 'source_unavailable'
+    value=source.attributes.get('next_rising' if r['trigger']=='sunrise' else 'next_setting') if r['trigger'] in ('sunrise','sunset') else source.state
+    tz=getattr(getattr(hass,'config',None),'time_zone','UTC')
+    if isinstance(value,str) and re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?',value):
+        local=datetime.now(ZoneInfo(tz)); parts=list(map(int,value.split(':')))
+        target=local.replace(hour=parts[0],minute=parts[1],second=parts[2] if len(parts)>2 else 0,microsecond=0)
+        if target<=local: target+=timedelta(days=1)
+        return target.astimezone(timezone.utc), None
+    alarm = parse_alarm(value, timezone_name=tz)
+    return alarm, None if alarm else 'invalid_alarm'
+
+
+def profile_at(hass, settings, alarm):
+    """Use the end instant in the HA time zone, including future solar boundaries."""
+    from .schedule import ha_solar, resolve_schedule
+    local = alarm.astimezone(ZoneInfo(getattr(getattr(hass, 'config', None), 'time_zone', 'UTC')))
+    solar = lambda anchor, date: ha_solar(hass, anchor, date)
+    above = None
+    if not settings.get('schedule_periods') and settings.get('schedule_mode') in ('sun', 'sun_binary'):
+        dawn, dusk = (solar(anchor, local.date()) for anchor in ('sunrise', 'sunset'))
+        if dawn and dusk:
+            above = dawn <= alarm < dusk if dawn < dusk else alarm >= dawn or alarm < dusk
+        elif (sun := hass.states.get('sun.sun')) and sun.state in ('above_horizon', 'below_horizon'):
+            above = sun.state == 'above_horizon'
+    return resolve_schedule(settings, local, sun_above=above, solar=solar)
+
+
+def wake_target(hass, settings, rule, alarm=None):
+    """Return a copy for a profile target. Saved alarm and fixed values stay intact."""
+    if rule.get('wake_target') != 'profile':
+        return rule
+    if alarm is None:
+        if rule['trigger'] in ('event', 'state'):
+            alarm = datetime.now(timezone.utc) + timedelta(minutes=rule['duration_minutes'])
+        else:
+            alarm, error = read_alarm(hass, rule)
+            if error:
+                raise ValueError('Wake-up time unavailable')
+    target = profile_at(hass, settings, alarm)
+    return {**rule, 'end_brightness': target.brightness, 'end_kelvin': target.kelvin,
+            'change_color_temp': rule['change_color_temp'] and settings.get('set_color_temperature', True)}
+
+
 class BehaviorEngine:
     def __init__(self, zone, rules):
         self.z=zone; self.h=zone.hass; self.rules=[r for r in rules if r['enabled'] and r['type'] in ('wake_up','while')]
@@ -31,11 +77,15 @@ class BehaviorEngine:
         self._blocked_while = None
         self._alarm_errors = {}
         self._wake_results = {}
+        self.hold_expected = {}
+        self.holding = False
 
     def _rank(self, rule):
         return (rule.get('priority', DEFAULT_PRIORITY[rule['type']]), -self.order.get(rule['id'], 0))
 
     def _blocked(self, rule):
+        if self.holding:
+            return False
         if self.active:
             return self.restoring or self._rank(self.active) >= self._rank(rule)
         return self.z._sleep_active and self._rank(rule)[0] <= TIMED_OFF_PRIORITY
@@ -102,7 +152,7 @@ class BehaviorEngine:
                         new=event.data.get('new_state'); old=event.data.get('old_state')
                         if new and (not old or old.state!=new.state) and new.attributes.get('event_type') in ('skip_next','alert_dismiss','snooze_clicked'):
                             rid = item['id']
-                            if self.active == item:
+                            if self.active == item and not self.holding:
                                 self.interrupt('alarm_cancelled')
                             elif rid in self.timers:
                                 self.attempted[rid] = self.keys[rid]
@@ -131,19 +181,8 @@ class BehaviorEngine:
         self.interrupt('unload')
         self.cancel_detached_restore()
 
-    def _read_alarm(self, r) -> tuple[datetime | None, str | None]:
-        source=self.h.states.get('sun.sun' if r['trigger'] in ('sunrise','sunset') else r['entity_id'])
-        if not source or source.state in ('unknown', 'unavailable'):
-            return None, 'source_unavailable'
-        value=source.attributes.get('next_rising' if r['trigger']=='sunrise' else 'next_setting') if r['trigger'] in ('sunrise','sunset') else source.state
-        tz=getattr(getattr(self.h,'config',None),'time_zone','UTC')
-        if isinstance(value,str) and re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?',value):
-            local=datetime.now(ZoneInfo(tz)); parts=list(map(int,value.split(':')))
-            target=local.replace(hour=parts[0],minute=parts[1],second=parts[2] if len(parts)>2 else 0,microsecond=0)
-            if target<=local: target+=timedelta(days=1)
-            return target.astimezone(timezone.utc), None
-        alarm = parse_alarm(value, timezone_name=tz)
-        return alarm, None if alarm else 'invalid_alarm'
+    def _read_alarm(self, r):
+        return read_alarm(self.h, r)
 
     def alarm(self, r) -> datetime | None:
         return self._read_alarm(r)[0]
@@ -157,7 +196,12 @@ class BehaviorEngine:
             return
         self.z._wake_test.stop()
         self.cancel_timer(rid)
-        if self.active==r and r['trigger']=='timestamp' and source_changed: self.interrupt('alarm_changed')
+        # Many alarm sensors advance to tomorrow as the alarm rings. Let the
+        # final output settle even when that report beats the last fade step.
+        if (self.active == r and not self.holding and r['trigger'] == 'timestamp'
+                and source_changed and self._running_alarm
+                and datetime.now(timezone.utc) < datetime.fromisoformat(self._running_alarm)):
+            self.interrupt('alarm_changed')
         self.keys[rid]=key
         if alarm is None:
             self._alarm_errors[rid] = error
@@ -256,7 +300,9 @@ class BehaviorEngine:
                 code = reason
             else:
                 code = 'interrupted'
-            self._wake_result(r, 'cancelled', code)
+            if not self.holding:
+                self._wake_result(r, 'cancelled', code)
+            self.holding = False
             self._running_alarm = None
         self.active=None; self.snapshots={}; self.restoring=False
         task=self.task; self.task=None
@@ -302,6 +348,9 @@ class BehaviorEngine:
         reason = None
         if self.closed or not self.z.management_enabled:
             status, alarm = 'disabled', None
+        elif self.active == rule and self.holding:
+            status = 'holding'
+            alarm = alarm if rid in self.timers else None
         elif self.active == rule:
             status, alarm = 'running', self._running_alarm
         elif rid in self.timers:
@@ -354,6 +403,9 @@ class BehaviorEngine:
                 data.pop('color_temp_kelvin',None)
             if fade: data['transition']=transition
             if attrs: data.update(attrs)
+        if self.active and self.active['type'] == 'wake_up':
+            self.hold_expected[eid] = {k: v for k, v in data.items()
+                                       if k in ('brightness_pct', 'color_temp_kelvin')}
         context=Context(); self.contexts.append(context.id)
         await self.h.services.async_call(domain,'turn_on' if on else 'turn_off',{'entity_id':eid,**data},blocking=True,context=context)
         return True
@@ -459,13 +511,89 @@ class BehaviorEngine:
             self._wake_result(r, 'skipped', reason)
             self.z._record('behavior_wakeup_skipped',rule=r['name'],reason=reason); return
         self.begin(r)
+        self.hold_expected.clear()
         self._running_alarm = alarm.isoformat()
         self.task=self.h.async_create_task(self.run_wake(r,alarm))
+
+    def check_hold_change(self, eid, before, after):
+        # Devices without context may echo the final values after a service returns.
+        if not self.holding or eid not in self.targets(self.active):
+            return
+        if after is None or after.state != 'on':
+            self.manual('external_service_state')
+            return
+        if before is None or before.state != 'on':
+            return
+        for key, command, factor in (('brightness', 'brightness_pct', 2.55),
+                                     ('color_temp_kelvin', 'color_temp_kelvin', 1)):
+            value = after.attributes.get(key)
+            if value is None or value == before.attributes.get(key):
+                continue
+            expected = self.hold_expected.get(eid, {}).get(command)
+            if (not isinstance(value, (int, float)) or expected is None
+                    or abs(value - expected * factor) > (3 if key == 'brightness' else 100)):
+                self.manual('external_service_state')
+                return
+
+    async def _hold_target(self, rule, generation):
+        """Keep the original task as owner so interruption cancels the entire handoff."""
+        self.holding = True
+        self.z._scheme_resume_pending = False
+        self._running_alarm = None
+        self.publish()
+        if rule['hold_mode'] == 'until_action':
+            await asyncio.Future()  # cancelled by manual control, preemption or unload
+            return
+        await asyncio.sleep(rule['hold_minutes'] * 60)
+        z = self.z
+
+        def owns():
+            return (self.active is rule and self.task is asyncio.current_task()
+                    and not self.closed and z.management_enabled and z._generation == generation)
+
+        if not owns():
+            return
+        if rule['after_hold'] == 'off':
+            self.interrupt('wake_hold_expired')
+            z._set_desired(False, reason='wake_hold_expired')
+            return
+        # Short software steps are interruptible even on bulbs without native fades.
+        target = profile_at(self.h, z._settings, datetime.now(timezone.utc))
+        start_b, start_k = z._brightness_pct, z._kelvin
+        color = z._settings.get('set_color_temperature', True)
+        for step in range(1, 9):
+            await asyncio.sleep(.25)
+            if not owns():
+                return
+            b, k = sunrise_values(step / 8, start_b, target.brightness, start_k, target.kelvin)
+            for eid in z._lights:
+                if not owns():
+                    return
+                if not self.h.states.is_state(eid, 'on') or not z._capabilities(eid)[0]:
+                    continue
+                lb, lk = scaled_profile(b, k, z._settings.get('per_light', {}).get(eid, {}))
+                previous = self.hold_expected.get(eid, {})
+                if (previous.get('brightness_pct') == lb
+                        and (not color or not z._capabilities(eid)[1]
+                             or previous.get('color_temp_kelvin') == int(clamp(
+                                 lk, *kelvin_bounds(self.h.states.get(eid)))))):
+                    continue
+                await self.send(eid, True, lb, lk if color else None)
+            if not owns():
+                return
+            z._brightness_pct = b
+            if color:
+                z._kelvin = k
+        z._clear_scheme_hold('wake_hold_expired')
+        z._scheme_last_values = (target.brightness, target.kelvin if color else None)
+        z._profile = target.category
 
     async def run_wake(self,r,alarm):
         start = alarm_start(alarm, r['duration_minutes'])
         failure = 'output_failed'
+        generation = self.z._generation
         try:
+            target = wake_target(self.h, self.z._settings, r, alarm)
             if self.z._relay_outputs and not await self.z._ensure_power(self.z._generation):
                 failure = 'power_not_ready'
                 raise RuntimeError('Supply relay not ready for wake-up')
@@ -474,21 +602,34 @@ class BehaviorEngine:
                 raise RuntimeError('No available dimmable light')
             while self.active==r:
                 now=datetime.now(timezone.utc); remaining=(alarm-now).total_seconds()
-                b,k=sunrise_values(sunrise_progress(now,start,alarm,r['curve']),r['start_brightness'],r['end_brightness'],r['start_kelvin'],r['end_kelvin'])
+                b,k=sunrise_values(sunrise_progress(now,start,alarm,r['curve']),r['start_brightness'],target['end_brightness'],r['start_kelvin'],target['end_kelvin'])
                 sent = False
                 for eid in self.z._lights:
                     if not self.z._capabilities(eid)[0]: continue
                     lb,lk=scaled_profile(b,k,self.z._settings.get('per_light',{}).get(eid,{}))
-                    if await self.send(eid, True, lb, lk if r['change_color_temp'] else None,
+                    if await self.send(eid, True, lb, lk if target['change_color_temp'] else None,
                                        min(5, max(0, remaining))):
                         sent = True
                 if not sent:
                     failure = 'output_unavailable'
                     raise RuntimeError('No available wake-up output')
-                self.z._desired_on=True; self.z._brightness_pct=b; self.z._kelvin=k; self.publish()
+                if self.active is not r or generation != self.z._generation:
+                    return
+                self.z._desired_on = True
+                self.z._brightness_pct = b
+                if target['change_color_temp']:
+                    self.z._kelvin = k
+                self.publish()
                 if remaining<=0:
                     self._wake_result(r, 'completed')
                     self.z._record('behavior_wakeup_completed',rule=r['name'])
+                    if r.get('wake_target') == 'profile':
+                        self.z._scheme_resume_pending = False
+                        self.z._clear_scheme_hold('wake_profile')
+                        self.z._scheme_last_values = (b, k if target['change_color_temp'] else None)
+                        self.z._profile = self.z._current_profile()
+                    elif r.get('hold_mode') in ('timed', 'until_action'):
+                        await self._hold_target(r, generation)
                     break
                 await asyncio.sleep(min(r['step_seconds'],remaining))
         except asyncio.CancelledError: raise
@@ -498,6 +639,7 @@ class BehaviorEngine:
         finally:
             if self.active==r and self.task is asyncio.current_task():
                 self._running_alarm = None
+                self.holding = False
                 self.active = None
                 self.task = None
                 self.publish()

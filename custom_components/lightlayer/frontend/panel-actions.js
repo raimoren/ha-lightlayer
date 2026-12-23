@@ -430,7 +430,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       link.policy=x.value;this._dirty=true;this._updateSave();
     }));
     this.shadowRoot.querySelectorAll('[data-press-edge]').forEach(x=>x.addEventListener('change',()=>{this._draft.sources[Number(x.dataset.pressEdge)].press_edge=x.value;this._dirty=true;this._updateSave();}));
-    this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action=this._newLocalAction(x.value);}if(path[0]==='extra_actions'&&key==='type')r.extra_actions[path[1]]=this._newLocalAction(x.value);this._dirty=true;if(path[0]==='extra_actions'||['automation_entity','scene_entity','script_entity','behavior_id'].includes(key)||['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','color_mode','lux_entity','target','motion_adaptive'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action=this._newLocalAction(x.value);}if(path[0]==='extra_actions'&&key==='type')r.extra_actions[path[1]]=this._newLocalAction(x.value);this._dirty=true;if(path[0]==='extra_actions'||['automation_entity','scene_entity','script_entity','behavior_id'].includes(key)||['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','wake_target','hold_mode','color_mode','lux_entity','target','motion_adaptive'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-cap-id]').forEach(x=>x.onchange=()=>{
       const id=x.dataset.capId,key=x.dataset.capKey,t=this._draft.per_light[id]??={};
       if(x.value==='auto')delete t[key];else t[key]=x.value==='yes';
@@ -515,7 +515,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   },
   _wakeStatus(b,rule){
     const labels={
-      scheduled:this._t("Scheduled"), running:this._t("Running now"), waiting:this._t("Waiting for trigger"),
+      holding:this._t("Holding wake-up values"), scheduled:this._t("Scheduled"), running:this._t("Running now"), waiting:this._t("Waiting for trigger"),
       disabled:this._t("Disabled"), unavailable:this._t("Unavailable"), missed:this._t("Missed"),
       skipped:this._t("Skipped"), completed:this._t("Completed"), cancelled:this._t("Cancelled"), failed:this._t("Failed"),
       invalid_alarm:this._t("Invalid alarm time"), source_unavailable:this._t("Trigger source unavailable"),
@@ -577,6 +577,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       <header class="import-header"><h2 id="wake-test-title">${this._html("Test on real lights")}</h2>
         <p class="hint">${esc(this._draft.name)} · ${esc(rule.name)}</p></header>
       <div class="import-body">
+        <p class="hint">${rule.wake_target==='profile'?this._html("Profile at the end of the fade"):this._html("Fixed values")}</p>
         <div data-wake-plan></div>
         <p data-wake-result role="status">${this._html("Checking lights…")}</p>
       </div>
@@ -688,8 +689,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       }
     };
   },
-  _previewWake(button){
-    const rule=this._draft?.behaviors?.[Number(button.dataset.index)];
+  async _previewWake(button){
+    let rule=this._draft?.behaviors?.[Number(button.dataset.index)];
     if(rule?.type!=='wake_up'||this._busy||this.shadowRoot.querySelector('.wake-preview'))return;
     const inputs=button.closest('.behavior-card').querySelectorAll('input[type=number][data-behavior-path]');
     for(const input of inputs){
@@ -699,7 +700,20 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         return;
       }
     }
-    // Read a draft snapshot only. This preview never calls HA or touches the runtime timer.
+    rule={...rule};
+    if(rule.wake_target==='profile'){
+      const {settings}=this._effectiveFadeSettings(this._draft);
+      const schedule=Object.fromEntries(Object.entries(settings).filter(([k])=>/^(schedule_|day_|evening_|night_|set_color_temperature$)/.test(k)));
+      button.disabled=true;
+      try{
+        const resolved=await this._ws('wake_target',{entry_id:this._entryId,rule,schedule});
+        if(!button.isConnected)return;
+        Object.assign(rule,resolved);
+      }catch{
+        this._error=this._t("Cannot resolve the wake-up target. Check the alarm and lighting profile.");
+        this._render();return;
+      }finally{button.disabled=false;}
+    }
     const duration=rule.duration_minutes*60;
     const targets=(this._draft.lights||[]).map(id=>this._entityName(id)).join(', ');
     const dialog=document.createElement('dialog');
@@ -707,7 +721,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     dialog.setAttribute('aria-labelledby','wake-preview-title');
     dialog.innerHTML=`
       <div class="import-header"><h2 id="wake-preview-title">${this._html("Wake-up simulation")}</h2>
-        <p class="hint">${esc(rule.name)} · ${esc(targets||this._t("No outputs"))}</p></div>
+        <p class="hint">${esc(rule.name)} · ${esc(targets||this._t("No outputs"))} · ${rule.wake_target==='profile'?this._html("Profile at the end of the fade"):this._html("Fixed values")}</p></div>
       <div class="import-body">
         <p class="hint">${this._html("The draft fade plays in 10 seconds. Values are shown before per-light adjustments. Lights and alarms stay unchanged.")}</p>
         <div class="inline"><b class="grow">${this._html("Brightness")}</b><strong data-wake-values></strong></div>

@@ -397,7 +397,7 @@ class SmartZone(LightEntity, RestoreEntity):
         engine = self._behaviors
         active = engine.active
         wakeups = [r for r in engine.rules if r['type'] == 'wake_up']
-        status = ('running' if active and active['type'] == 'wake_up'
+        status = ('holding' if engine.holding else 'running' if active and active['type'] == 'wake_up'
                   else 'scheduled' if engine.timers else 'ready' if wakeups else 'disabled')
         return {'wake_up_status': status,
                 'wake_up_next_alarm': min((engine.keys[rid] for rid in engine.timers
@@ -870,6 +870,8 @@ class SmartZone(LightEntity, RestoreEntity):
         self.cancel_sleep_fade('user_cancel')
 
     def resume_scheme(self):
+        if self._behaviors.holding:
+            self._behaviors.interrupt('user_resume')
         self._clear_scheme_hold('user_resume')
         self._scheme_last_values = None
         self._scheme_resume_pending = self._observed_state()==STATE_ON
@@ -1106,6 +1108,8 @@ class SmartZone(LightEntity, RestoreEntity):
         eid = event.data.get('entity_id') or getattr(after or before,'entity_id','')
         context = getattr(after,'context',None)
         own = getattr(context,'id',None) in self._own_output_contexts or getattr(context,'parent_id',None) in self._own_output_contexts
+        if self._behaviors.holding and not own and not self._behaviors.own(context):
+            self._behaviors.check_hold_change(eid, before, after)
         if self._wake_test.running and not self._wake_test.owns(eid, after):
             self._wake_test.interrupt()
         # A physical adjustment can arrive without a service call, including

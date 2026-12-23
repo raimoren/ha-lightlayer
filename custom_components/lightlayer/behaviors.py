@@ -89,6 +89,11 @@ def normalize_behaviors(items, zone):
             if not isinstance(event_type,str) or len(event_type)>120: raise ValueError('Invalid event type')
             b['event_type']=event_type
             number('duration_minutes',30,1,180); number('step_seconds',10,5,180)
+            choice('wake_target','fixed',('fixed','profile'))
+            # Missing fields keep the previous immediate handoff to normal control.
+            choice('hold_mode','resume',('resume','timed','until_action'))
+            number('hold_minutes',20,1,1440)
+            choice('after_hold','profile',('off','profile'))
             number('start_brightness',1,1,100); number('end_brightness',100,1,100)
             number('start_kelvin',1800,1800,10000); number('end_kelvin',4000,1800,10000)
             choice('curve','ease_in',('ease_in','linear')); flag('only_if_off',True); flag('change_color_temp',True)

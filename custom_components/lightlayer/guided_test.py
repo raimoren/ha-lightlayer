@@ -208,6 +208,10 @@ def scenarios(settings, states):
     steps = []
     if enabled:
         r = enabled
+        if r.get('wake_target') == 'profile':
+            # This isolated scenario simulates an alarm at the day boundary.
+            r = {**r, 'end_brightness': day_b, 'end_kelvin': day_k,
+                 'change_color_temp': r['change_color_temp'] and settings.get('set_color_temperature', True)}
         commands = []
         for fraction in (0, .5, 1):
             progress = fraction ** 1.5 if r['curve'] == 'ease_in' else fraction

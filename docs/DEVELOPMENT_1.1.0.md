@@ -156,3 +156,16 @@ Existing explicit selections keep their original scope. Scene and direct
 relay actions still require one explicit target. Full restores retain dynamic
 membership. Partial restores skip incoming dynamic rules and preserve existing
 ones to avoid changing behavior outside the selection.
+
+## Wake-up targets (#27)
+
+The profile option resolves the assigned schedule at the end of the fade in
+Home Assistant local time. The editor uses the draft schedule. The ten-second
+live test uses the saved settings and never starts a hold or consumes an alarm.
+
+New fixed wake-ups keep their target until the next action by default. Existing
+wake-ups without a hold setting retain the previous immediate handoff. A timed
+hold starts after the final fade step and lasts 1–1440 minutes. Expiry either
+uses normal OFF handling or blends into the then-current profile over two
+seconds, skipping dark bulbs. A new light command cancels the hold or blend.
+Reloading the integration cancels pending actions instead of replaying them.

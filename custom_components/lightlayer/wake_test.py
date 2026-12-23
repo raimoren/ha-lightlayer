@@ -161,6 +161,9 @@ class WakeTest:
             zone = self.zone
             rule = next((r for r in zone._behaviors.rules if r['type'] == 'wake_up'
                          and r['id'] == msg['behavior_id']), None)
+            if rule and rule.get('wake_target') == 'profile':
+                from .behavior_runtime import wake_target
+                rule = wake_target(zone.hass, zone._settings, rule)
             plan = self._preview(rule)
             if action == 'preview':
                 plan_id = uuid4().hex if plan['ready'] else None

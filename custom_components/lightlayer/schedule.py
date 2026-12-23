@@ -66,7 +66,7 @@ def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=Non
     b,k=p['brightness'],p['kelvin']
     if settings.get('schedule_interpolation')=='linear':
         f=max(0,min(1,(t-start)/(end-start)))
-        b=round(b+(q['brightness']-b)*f); k=round(k+(q['kelvin']-k)*f/25)*25
+        b=round(b+(q['brightness']-b)*f); k=round((k+(q['kelvin']-k)*f)/25)*25
         note=note or next_note
     return Resolved(p['name'],p['category'],b,k,note)
 

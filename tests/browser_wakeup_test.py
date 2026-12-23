@@ -226,6 +226,33 @@ def exercise(browser, lang, width):
     assert before == page.evaluate('JSON.stringify(panel._draft)')
     assert page.evaluate('panel._dirty && calls.every(c=>c==="lightlayer/area_assignments")')
     assert not page.evaluate('live.calls.length')
+    mode = row.locator('[data-behavior-path=wake_target]')
+    hold = row.locator('[data-behavior-path=hold_mode]')
+    expiry = row.locator('[data-behavior-path=after_hold]')
+    assert mode.input_value() == 'fixed' and not expiry.count()
+    hold.select_option('timed')
+    expiry.select_option('off')
+    assert row.locator('[data-behavior-path=hold_minutes]').input_value() == '20'
+    mode.select_option('profile')
+    assert not hold.count() and not expiry.count()
+    assert not row.locator('[data-behavior-path=end_brightness]').count()
+    assert not row.locator('[data-behavior-path=end_kelvin]').count()
+    assert row.locator('[data-behavior-path=start_brightness]').count()
+    page.evaluate('''()=>{
+      const old=panel._hass.callWS;
+      panel._hass.callWS=async m=>m.type==='lightlayer/wake_target'?
+        {end_brightness:65,end_kelvin:3100,change_color_temp:true}:old(m);
+    }''')
+    test.click()
+    dialog.wait_for(state='visible')
+    slider.evaluate(seek, 1800)
+    assert dialog.locator('[data-wake-values]').inner_text() == '65% · 3100 K'
+    dialog.locator('[data-wake-close]').click()
+    dialog.wait_for(state='detached')
+    mode.select_option('fixed')
+    assert expiry.input_value() == 'off'
+    hold.select_option('until_action')
+    assert not expiry.count()
     page.evaluate('panel._hass.user.is_admin=false;panel._render()')
     assert not row.locator('[data-action=live-wake]').count()
     assert not errors, errors

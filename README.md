@@ -70,7 +70,7 @@ Open LightLayer in the sidebar as an administrator. A new controller starts empt
 
 If the latest version still shows a short commit ID or you see a 404, choose **Refresh information** in the Marketplace repository menu. See the [upgrade guide](docs/UPGRADE.md).
 
-**Testing 1.0.1 RC1.** Enable **Pre-release** in Marketplace and select `v1.0.1rc1` to try the [live wake-up test](docs/USER_GUIDE.md#test-a-saved-wake-up-on-real-lights) and [timed switch-off after an HA action](docs/CONTROLS.md#start-a-timer-after-an-ha-action). Export your settings first. See the [upgrade and rollback guide](docs/UPGRADE.md). Leave **Pre-release** off to stay on the stable channel.
+**Testing 1.0.1 RC2.** Enable **Pre-release** in Marketplace and select `v1.0.1rc2` to try the [live wake-up test](docs/USER_GUIDE.md#test-a-saved-wake-up-on-real-lights) and [timed switch-off after an HA action](docs/CONTROLS.md#start-a-timer-after-an-ha-action). Export your settings first. See the [upgrade and rollback guide](docs/UPGRADE.md). Leave **Pre-release** off to stay on the stable channel.
 
 ### Manual installation
 

@@ -1,6 +1,12 @@
-# LightLayer 1.0.1 RC1
+# LightLayer 1.0.1 RC2
 
 This prerelease is for Home Assistant **2026.12.0 or newer**. Leave **Pre-release** off in Marketplace to stay on the stable channel.
+
+## New in RC2: output feedback and lighting profiles
+
+- Check managed bulb feedback after transitions and periodically. A missed terminal OFF or unexpected brightness/color is retried using the configured retry budget; unavailable bulbs are not blindly commanded. Explicit external control is respected in adopt mode. Supply relays are never cycled to repair a bulb.
+- Two-step turn-on now includes the profile color temperature in the first command, together with the starting brightness. Physical power-on behavior before a bulb becomes reachable remains device-dependent.
+- Test on real lights: try hybrid fade-out, rapid ON/OFF commands, mixed bulb groups, temporary unavailability and two-step turn-on with contrasting color temperatures. Check Activity and output feedback if the result differs.
 
 ## Try a wake-up on a real light
 
@@ -15,11 +21,11 @@ In a local **When** rule, choose **Trigger automation**, then **+ Add action →
 ## Install and test
 
 1. Back up HA and export LightLayer settings. Keep the existing integration entry.
-2. [Open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration), enable **Pre-release** and choose `v1.0.1rc1`. If needed, use **⋮ → Refresh information** and **Install another version**.
+2. [Open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration), enable **Pre-release** and choose `v1.0.1rc2`. If needed, use **⋮ → Refresh information** and **Install another version**.
 3. Restart HA and refresh your browser. For a new installation, [add the integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=lightlayer).
 
-Marketplace uses `lightlayer.zip`. For manual installation, use `lightlayer_v1.0.1rc1_install.zip`. Each archive has its own SHA-256 checksum. Before returning to v1.0.0, remove timers added as secondary actions or restore your pre-RC backup.
+Marketplace uses `lightlayer.zip`. For manual installation, use `lightlayer_v1.0.1rc2_install.zip`. Each archive has its own SHA-256 checksum. Before returning to v1.0.0, remove timers added as secondary actions or restore your pre-RC backup.
 
-Local tests use simulated devices. Feedback from real installations is welcome on [wake-up testing #6](https://github.com/raimoren/ha-lightlayer/issues/6) and [timed actions #7](https://github.com/raimoren/ha-lightlayer/issues/7).
+Local tests use simulated devices. Feedback on RC2 is welcome on [output feedback #31](https://github.com/raimoren/ha-lightlayer/issues/31) and [first-command profile #32](https://github.com/raimoren/ha-lightlayer/issues/32). RC1 feedback is welcome on [wake-up testing #6](https://github.com/raimoren/ha-lightlayer/issues/6) and [timed actions #7](https://github.com/raimoren/ha-lightlayer/issues/7).
 
-[Controls guide](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1rc1/docs/CONTROLS.md) · [Český návod](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1rc1/docs/README.cs.md)
+[Controls guide](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1rc2/docs/CONTROLS.md) · [Český návod](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1rc2/docs/README.cs.md)

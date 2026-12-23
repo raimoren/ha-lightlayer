@@ -20,7 +20,7 @@ The first eligible gesture rule wins. Put actions that should run together in th
 
 ## Start a timer after an HA action
 
-In **1.0.1 RC1**, a local **When** rule can run an automation and then start a timer. For example, have a double press start an evening routine and leave the hallway light on for another 30 seconds.
+In **1.0.1**, a local **When** rule can run an automation and then start a timer. For example, have a double press start an evening routine and leave the hallway light on for another 30 seconds.
 
 1. Choose **Trigger automation** and select the routine.
 2. Select **+ Add action → Turn off after delay**, enter 30 seconds and choose **In order**. For a fade, select **Gradual switch-off** instead. The allowed duration is 5 to 3,600 seconds.
@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.0.0`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.0.1`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 

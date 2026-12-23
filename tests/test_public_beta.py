@@ -52,7 +52,7 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
 
     def test_release_version_consistent(self):
         self.assertEqual(json.loads((COMPONENT/'manifest.json').read_text())['version'], VERSION)
-        self.assertEqual(VERSION, '1.0.1rc2')
+        self.assertEqual(VERSION, '1.0.1')
 
     async def test_generated_output_guard_save_import_and_startup(self):
         h = FakeHA()

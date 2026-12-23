@@ -20,7 +20,7 @@ Pro stejné gesto se vždy použije první vyhovující pravidlo. Pokud se mají
 
 ## Zhasnutí po akci HA
 
-Od **1.0.1 RC1** můžeš třeba dvojklikem spustit večerní automatizaci a nechat na chodbě ještě 30 sekund svítit.
+Od **1.0.1** můžeš třeba dvojklikem spustit večerní automatizaci a nechat na chodbě ještě 30 sekund svítit.
 
 1. V místním pravidle **Když** vyber **Spustit automatizaci** a zvol večerní automatizaci.
 2. Přes **+ Přidat akci** vyber **Vypnout po prodlevě**, nastav 30 sekund a zvol **Postupně**. Pro stmívání použij **Postupné zhasnutí**. Doba může být 5 až 3 600 sekund.

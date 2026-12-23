@@ -16,7 +16,7 @@
 
 Combine smart bulbs, relays, switches and sensors into a consistent lighting control layer, configured from a single sidebar panel. Use generated `light.*` entities in your dashboards and automations instead of maintaining separate device-control automations for each physical light.
 
-> **[LightLayer 1.0.0](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.0) is the first stable release.** This community integration requires Home Assistant 2026.12.0 or later. Back up HA and start with one non-critical light. Hardware combinations vary, so test your own setup before adding more lights.
+> **[LightLayer 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) is the latest stable release.** This community integration requires Home Assistant 2026.12.0 or later. Back up HA and start with one non-critical light. Hardware combinations vary, so test your own setup before adding more lights.
 
 
 LightLayer includes Motion & Presence controls and administrator-only configuration APIs. See the [security review](docs/SECURITY_REVIEW.md) and [security policy](SECURITY.md) for the scope of testing and known limitations.
@@ -72,11 +72,11 @@ Open LightLayer in the sidebar as an administrator. A new controller starts empt
 
 If the latest version still shows a short commit ID or you see a 404, choose **Refresh information** in the Marketplace repository menu. See the [upgrade guide](docs/UPGRADE.md).
 
-**Testing 1.0.1 RC2.** Enable **Pre-release** in Marketplace and select `v1.0.1rc2` to try the [live wake-up test](docs/USER_GUIDE.md#test-a-saved-wake-up-on-real-lights) and [timed switch-off after an HA action](docs/CONTROLS.md#start-a-timer-after-an-ha-action). Export your settings first. See the [upgrade and rollback guide](docs/UPGRADE.md). Leave **Pre-release** off to stay on the stable channel.
+**New in 1.0.1.** Try the [live wake-up test](docs/USER_GUIDE.md#test-a-saved-wake-up-on-real-lights), [timed switch-off after an HA action](docs/CONTROLS.md#start-a-timer-after-an-ha-action), improved bulb feedback and first-command lighting profiles. See the [upgrade and rollback guide](docs/UPGRADE.md).
 
 ### Manual installation
 
-Download [lightlayer_v1.0.0_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.0/lightlayer_v1.0.0_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
+Download [lightlayer_v1.0.1_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.1/lightlayer_v1.0.1_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.1/lightlayer_v1.0.1_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
 
 Marketplace downloads the separate `lightlayer.zip` package automatically. GitHub counts downloads of each release asset, including updates and retries. The integration sends no installation telemetry. See the [build instructions](docs/PUBLISHING.md#local-build).
 

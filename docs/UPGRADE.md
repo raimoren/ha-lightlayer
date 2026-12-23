@@ -1,10 +1,10 @@
 # Installation migration and upgrades
 
-## Test 1.0.1 RC2
+## Upgrade to LightLayer 1.0.1
 
-Export your LightLayer settings and make a full HA backup before upgrading. Keep your existing integration entry. In Marketplace enable **Pre-release**, choose `v1.0.1rc2`, install it and restart HA. For a manual installation use `lightlayer_v1.0.1rc2_install.zip` from the [RC1 release](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1rc2). Replace only the component folder. If you use the household card, change its resource URL to `/lightlayer_frontend/household-card.js?v=1.0.1rc2`. Refresh the browser.
+Export your LightLayer settings and make a full HA backup before upgrading. Keep your existing integration entry. In Marketplace turn off **Pre-release**, choose Update to `v1.0.1` and restart HA. For a manual installation use `lightlayer_v1.0.1_install.zip` from the [release](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1). Replace only the component folder. If you use the household card, change its resource URL to `/lightlayer_frontend/household-card.js?v=1.0.1`. Refresh the browser.
 
-**Returning to v1.0.0.** While still running RC1, remove any gradual or delayed switch-off that you added as a secondary action. Version 1.0.0 only understands these timers as primary actions. Disable **Pre-release**, choose v1.0.0 under **Install another version**, restart HA and restore the stable card URL below. You can also restore the full pre-upgrade backup.
+**Returning to v1.0.0.** While still running 1.0.1, remove any gradual or delayed switch-off that you added as a secondary action. Version 1.0.0 only understands these timers as primary actions. Disable **Pre-release**, choose v1.0.0 under **Install another version**, restart HA and restore the old card URL below. You can also restore the full pre-upgrade backup.
 
 ## Upgrade to LightLayer 1.0.0
 

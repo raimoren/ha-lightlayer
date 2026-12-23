@@ -82,3 +82,13 @@ result per output and field. Context-linked service calls are distinguished
 from unknown reports. Optional persistent notifications are rate limited.
 An administrator can pause corrections until the next command, resume them,
 or accept a reported state without saving it to a profile.
+
+## Editor conventions
+
+Keep everyday controls in the ordinary light editor. Put specialist options
+under the existing collapsed Advanced section in short, named groups.
+Use a summary to identify custom settings. Reveal dependent controls only
+when their feature or output type is relevant. Hiding controls must preserve
+saved values. Keep active warnings visible in the overview and put detail
+and recovery actions in Activity. Check the narrow mobile layout and that
+a field change preserves the open section.

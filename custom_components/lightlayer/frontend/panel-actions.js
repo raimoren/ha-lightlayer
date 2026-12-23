@@ -1,15 +1,31 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _externalModes(){
+    const d=this._draft;
+    return ['on','off','brightness','temperature'].map(k=>{
+      const override=d['external_'+k];
+      return !override||override==='inherit'?d.external_policy||'adopt':override;
+    });
+  },
   _externalOptions(){
-    const choices=[['inherit',this._t("Use light default")],...SELECTS.external_policy.map(([v,n])=>[v,this._t(n)])];
+    const d=this._draft,modes=this._externalModes();
+    const available=SELECTS.external_policy.filter(([v])=>d.lights.length||v!=='enforce');
+    const choices=available.map(([v,n])=>[v,this._t(n)]);
     const fields=[['on',this._t("External ON")],['off',this._t("External OFF")],['brightness',this._t("Brightness")],['temperature',this._t("White temperature")]];
-    return `<details class="minor-details" id="external-policies"><summary>${this._html("Rules for external changes")}</summary>
-      <p class="hint">${this._html("Follow accepts changes. Independent keeps the requested value and warns. Restore corrects a confirmed target after a delay and can turn bulbs back on.")}</p>
-      <div class="grid">${fields.map(([k,n])=>this._field('external_'+k,n,'select',{choices})).join('')}
-      ${this._field('external_limit',this._t("Suspend after conflicts"),'number',{min:2,max:50})}
-      ${this._field('external_window',this._t("Conflict window (minutes)"),'number',{min:1,max:60})}</div>
-      ${this._field('external_notify',this._t("Notify in HA about persistent or repeated differences"),'check')}
-      <p class="hint">${this._html("Corrections use the verification retry limit. RGB restoration is unavailable.")}</p></details>`;
+    const overrides=fields.some(([k])=>d['external_'+k]&&d['external_'+k]!=='inherit');
+    const status=overrides?this._t("Custom rules"):choices.find(([v])=>v===d.external_policy)?.[1];
+    return `<details class="minor-details" id="external-policies"><summary>${this._html("External state changes")} · ${esc(status||choices[0][1])}</summary>
+      ${this._field('external_policy',this._t("External state changes"),'select',{choices})}
+      ${d.lights.length?`<p class="hint">${this._html("Follow accepts changes. Independent keeps the requested value and warns. Restore corrects a confirmed target after a delay and can turn bulbs back on.")}</p>
+      <details class="minor-details" id="external-overrides" ${overrides?'open':''}><summary>${this._html("Rules for external changes")}</summary>
+        <div class="grid">${fields.map(([k,n])=>this._field('external_'+k,n,'select',{choices:[['inherit',this._t("Use light default")],...choices]})).join('')}</div>
+      </details>
+      ${modes.includes('enforce')?`<div class="grid">
+        ${this._field('external_limit',this._t("Suspend after conflicts"),'number',{min:2,max:50})}
+        ${this._field('external_window',this._t("Conflict window (minutes)"),'number',{min:1,max:60})}</div>
+        <p class="hint">${this._html("Corrections use the verification retry limit. RGB restoration is unavailable.")}</p>`:''}
+      ${modes.some(m=>m!=='adopt')?this._field('external_notify',this._t("Notify in HA about persistent or repeated differences"),'check'):''}`:''}
+    </details>`;
   },
   _outputFeedback(zones){
     const rows=(zones||[]).flatMap(zone=>Object.entries(zone.output_feedback||{}).map(([id,f])=>{
@@ -399,7 +415,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
       if(x.dataset.field==='area_id')this._setAreaSelection(x.value);
       else this._draft[x.dataset.field]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
-      if(x.dataset.field==='lighting_type')this._error='';this._dirty=true;if(['area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume'].includes(x.dataset.field))this._render();else this._updateSave();}));
+      if(x.dataset.field==='lighting_type')this._error='';this._dirty=true;if(['area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume','external_policy','external_on','external_off','external_brightness','external_temperature'].includes(x.dataset.field))this._render();else this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-recipe-policy]').forEach(x=>x.addEventListener('change',()=>{
       const link=(this._draft.recipe_links||[]).find(l=>l.group===x.dataset.recipePolicy);if(!link)return;
       if(x.value==='auto'&&!window.confirm(this._t("Automatically apply compatible library mapping updates when the overview or switch library is opened? The controller may reload and active timers may stop."))){x.value=link.policy;return;}

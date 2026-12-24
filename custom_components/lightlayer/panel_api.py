@@ -72,7 +72,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_panel_data, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -276,6 +276,8 @@ async def ws_panel_data(hass, connection, msg):
                      'entity_areas': {zone.get('key', 'l1'): _zone_entity_area(
                          hass, entry.entry_id, zone.get('key', 'l1'))
                          for zone in _channels(entry)},
+                     'room_scenes': _data(entry).get('room_scenes', []),
+                     'scene_version': _data(entry).get('scene_version',''),
                      'initial_setup': _data(entry).get('initial_setup'),
                      'visibility_policy': visibility_policy(entry),
                      'visibility_entities': visibility_inventory(entry, entities),
@@ -1601,6 +1603,12 @@ async def _apply_options(hass, entry, updates, *, behavior_toggle=False):
         channels = current.get('managed_lights', [])
         controls = _normalized_controls(current.get('standalone_controls', []), channels)
         shared = current.get('shared_behaviors', [])
+        scene_ids = {scene['id'] for scene in current.get('room_scenes', [])}
+        for zone in channels:
+            for rule in zone.get('rules', []):
+                for action in (rule['action'], *rule.get('extra_actions', [])):
+                    if action.get('type')=='room_scene' and action.get('room_scene_id') not in scene_ids:
+                        raise ValueError('Selected LightLayer scene no longer exists')
         _validate_direct_trigger_feedback(hass, entry, channels, shared)
         from .control_validation import validate_control_routes
         validate_control_routes(current, channels + controls, er.async_get(hass))
@@ -3584,3 +3592,50 @@ async def ws_dashboard_view(hass, connection, msg):
     except Exception:
         _LOGGER.exception('Dashboard operation failed')
         connection.send_error(msg['id'], 'dashboard_error', 'Check storage dashboard access and configuration.')
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/room_scene',
+    vol.Required('entry_id'): str, vol.Required('operation'): str,
+    vol.Required('version'): str, vol.Optional('scene_id'): str,
+    vol.Optional('scene'): dict, vol.Optional('room'): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_room_scene(hass, connection, msg):
+    from .room_scenes import activate, edit_scenes, preview, normalize_scene
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        data = _data(entry)
+        if entry.entry_id in hass.data.get(DOMAIN,{}).get('pending_options_reloads', ()):
+            raise ValueError('Controller is reloading')
+        if data.get('scene_version','') != msg['version']:
+            raise ValueError('Scenes changed. Refresh first.')
+        op, sid = msg['operation'], msg.get('scene_id','')
+        if op in ('save','delete'):
+            scenes = edit_scenes(data,op,sid,msg.get('scene',{}))
+            result = dict(room_scenes=scenes,scene_version=uuid4().hex)
+            hass.config_entries.async_update_entry(entry,options={**entry.options,**result})
+        elif op in ('preview','apply'):
+            scene = (normalize_scene(msg.get('scene',{}),sid) if op=='preview' else
+                     next((s for s in data.get('room_scenes',[]) if s['id']==sid),None))
+            if not scene or not msg.get('room'):
+                raise ValueError('Select a scene and a room')
+            rows, skipped = [], []
+            for zone in hass.data.get(DOMAIN,{}).get(entry.entry_id,[]):
+                key = zone._settings['key']
+                area = _zone_entity_area(hass,entry.entry_id,key)
+                if (f'area:{area}' if area else f'zone:{key}') != msg['room']:
+                    continue
+                if not zone.management_enabled or not zone._lights or (
+                        op=='apply' and activate(zone,scene,'virtual_light')):
+                    skipped.append(zone._settings['name'])
+                    continue
+                rows.extend(preview(zone,scene))
+            result = dict(rows=rows, skipped=skipped, missing=sorted(set(scene['roles'])-{r['role'] for r in rows}))
+        else:
+            raise ValueError('Unknown scene operation')
+    except (ValueError,TypeError,KeyError) as exc:
+        connection.send_error(msg['id'],'invalid_config',str(exc))
+        return
+    connection.send_result(msg['id'],result)

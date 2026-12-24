@@ -15,7 +15,7 @@ data={'entries':[entry],'areas':[{'id':'k','name':'Kitchen'},{'id':'r','name':'L
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.environ.get('LIGHTLAYER_CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox']);page=browser.new_page(viewport={'width':1440,'height':900});page.set_default_timeout(10000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content('<lightlayer-panel style="height:100vh"></lightlayer-panel>');page.add_script_tag(content=frontend_script())
-    page.evaluate('''([data,states])=>{window.el=document.querySelector('lightlayer-panel');window.calls=[];window.services=[];window.allowRemove=false;window.confirm=()=>window.allowRemove;el.hass={states,callService:async(...a)=>services.push(a),callWS:async m=>{calls.push(structuredClone(m));if(m.type.endsWith('/manage_lights')){const e=data.entries[0];if(m.preview)return {changed:m.light_keys.length,rows:e.managed_lights.filter(z=>m.light_keys.includes(z.key)).map(z=>({name:z.name,status:m.operation}))};if(m.operation==='remove')e.managed_lights=e.managed_lights.filter(z=>!m.light_keys.includes(z.key));else for(const z of e.managed_lights)if(m.light_keys.includes(z.key))z.management_enabled=m.operation==='enable';e.revision='r2';return {changed:m.light_keys.length,token:"batch",keys:m.light_keys};}return structuredClone(data);}};}''',[data,states])
+    page.evaluate('''([data,states])=>{window.el=document.querySelector('lightlayer-panel');window.calls=[];window.services=[];window.allowRemove=false;window.confirm=()=>window.allowRemove;el.hass={states,callService:async(...a)=>services.push(a),callWS:async m=>{calls.push(structuredClone(m));if(m.type.endsWith('/room_scene')){if(m.operation==='save')return {room_scenes:[{...m.scene,id:'one'}],scene_version:'1'};return {rows:[],missing:['accent'],skipped:[]};}if(m.type.endsWith('/manage_lights')){const e=data.entries[0];if(m.preview)return {changed:m.light_keys.length,rows:e.managed_lights.filter(z=>m.light_keys.includes(z.key)).map(z=>({name:z.name,status:m.operation}))};if(m.operation==='remove')e.managed_lights=e.managed_lights.filter(z=>!m.light_keys.includes(z.key));else for(const z of e.managed_lights)if(m.light_keys.includes(z.key))z.management_enabled=m.operation==='enable';e.revision='r2';return {changed:m.light_keys.length,token:"batch",keys:m.light_keys};}return structuredClone(data);}};}''',[data,states])
     page.get_by_role('heading',name='Lighting overview').wait_for();assert page.locator('.sidebar [data-zone]').count()==0;assert page.locator('[data-light-row]').count()==0
     assert page.locator('.zone-card').count()==3;assert page.locator('[data-live-control]').count()==3;assert page.locator('[data-bulk-toolbar]').count()==0
     # Hold the HA service promise, then emulate the asynchronous hardware sequence.
@@ -50,6 +50,16 @@ with sync_playwright() as pw:
     page.locator('[data-live-filter=all]').click();assert page.locator('[data-live-key=b]').is_visible()
     open_lights(page);assert page.locator('[data-light-row]').count()==3
     toolbar=page.locator('[data-bulk-toolbar]');assert toolbar.is_hidden()
+    page.locator('[data-room-scenes] summary').click()
+    page.locator('[data-scene-op=new]').click()
+    page.locator('[data-scene-name]').fill('Film')
+    page.locator('[data-scene-favorite]').check()
+    page.locator('[data-scene-op=preview]').click()
+    assert 'accent' in page.locator('[data-scene-result]').inner_text()
+    page.locator('[data-scene-op=save]').click()
+    page.get_by_text('★ Film',exact=True).click()
+    assert page.evaluate("calls.at(-1).operation==='apply'&&calls.at(-1).scene_id==='one'")
+    page.locator('[data-room-scenes] summary').click()
     row=lambda k:page.locator(f'[data-light-row="{k}"]')
     assert row('b').locator('.control-brightness').is_hidden();assert row('a').locator('[data-control-brightness]').is_visible();assert row('a').locator('[role=switch]').get_attribute('aria-checked')=='true';assert row('c').locator('[role=switch]').is_enabled()
     stable_control(row('a'),'power')
@@ -58,7 +68,7 @@ with sync_playwright() as pw:
     page.locator('[data-select-area=k]').check();assert toolbar.is_visible();assert '2 selected' in toolbar.inner_text();assert toolbar.locator('[data-bulk-operation]').evaluate_all('xs=>xs.map(x=>x.dataset.bulkOperation)')==['on','off','enable','disable','remove']
     page.locator('[data-bulk-operation=disable]').click()
     assert 'Enabled → paused' in page.locator('[data-batch-summary]').inner_text()
-    assert page.evaluate("!calls.some(x=>x.operation&&!x.preview)")
+    assert page.evaluate("!calls.some(x=>x.type.endsWith('/manage_lights')&&!x.preview)")
     page.locator('[data-batch-apply]').click();page.wait_for_function("calls.some(x=>x.type.endsWith('/manage_lights')&&x.operation==='disable')");page.wait_for_function("el._zones.filter(z=>z.management_enabled===false).length===3");assert row('a').locator('[role=switch]').is_enabled();assert page.evaluate("calls.find(x=>x.operation==='disable').light_keys.sort()") == ['a','b']
     assert page.locator('[data-batch-undo]').is_visible()
     page.locator('[data-bulk-operation=remove]').click();page.locator('[data-batch-cancel]').click()

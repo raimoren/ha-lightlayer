@@ -13,7 +13,7 @@ from .const import HOME_MODES
 from .rule_conditions import normalize_conditions
 
 TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode', 'media'})
-LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme'})
+LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme', 'room_scene'})
 TIMED_ACTIONS = frozenset({'slow_off', 'delayed_off'})
 _EXTRA_ACTIONS = LINKED_ACTIONS | TIMED_ACTIONS | {'scene'}
 ACTIONS = _EXTRA_ACTIONS | {'toggle', 'on', 'off', 'profile', 'relay_on', 'relay_off', 'brightness_step', 'color_temp_step', 'smart_hold'}
@@ -53,7 +53,7 @@ def normalize_linked_action(action: object) -> dict:
             raise ValueError('Select a home mode')
         result['home_mode'] = action['home_mode']
     else:
-        field = 'scheme_id' if kind == 'apply_scheme' else 'behavior_id'
+        field = 'room_scene_id' if kind == 'room_scene' else 'scheme_id' if kind == 'apply_scheme' else 'behavior_id'
         target = action.get(field)
         if not isinstance(target, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,60}', target):
             raise ValueError(f'Choose a valid {field}')

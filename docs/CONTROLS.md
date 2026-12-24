@@ -185,3 +185,14 @@ manual installation or register the Household card module and confirm Add
 view on an existing storage dashboard. Automatic or YAML dashboards cannot
 be written here. Undo applies only to the last view created by this controller
 and refuses to remove a view edited in Home Assistant.
+
+### LightLayer scenes
+
+Open Lights → LightLayer scenes. Select a room or an unassigned managed light.
+Set default brightness and white temperature, then override any named output
+roles. Zero brightness turns that output off. Preview lists missing roles,
+unavailable bulbs and unsupported values without sending commands.
+A favorite appears as a shortcut for the selected room. Applying a room scene
+skips paused and relay-only lights. A local When action applies the same
+portable scene only to its managed light. Remove those assignments before
+deleting the scene. Home Assistant scene actions keep their own entity picker.

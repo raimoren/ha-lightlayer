@@ -1,5 +1,73 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _roomScenes(){
+    if(!this._entry||!this._zones.length)return '';
+    const rooms=new Map(),roles=new Set(),scenes=this._entry.room_scenes||[];
+    for(const z of this._zones){
+      const id=this._entry.entity_areas?.[z.key];
+      rooms.set(id?'area:'+id:'zone:'+z.key,id?this._areas.find(a=>a.id===id)?.name||id:z.name);
+      Object.keys(z.output_roles||{}).forEach(r=>roles.add(r));
+    }
+    if(this._sceneController!==this._entryId){
+      this._sceneController=this._entryId;this._sceneEdit=null;this._sceneResult=null;this._sceneOpen=false;
+    }
+    if(!rooms.has(this._sceneRoom))this._sceneRoom=rooms.keys().next().value;
+    const room=this._sceneRoom,d=this._sceneEdit,res=this._sceneResult;
+    Object.keys(d?.roles||{}).forEach(r=>roles.add(r));
+    const numbers=(v,r='')=>['brightness','kelvin'].map(k=>`<label class="field">${k==='brightness'?this._html("Brightness (%)"):this._html("Temperature (K)")}<input type="number" data-scene-value="${k}" data-scene-role="${esc(r)}" min="${k==='brightness'?0:1800}" max="${k==='brightness'?100:10000}" value="${esc(v[k])}"></label>`).join('');
+    const button=(op,label,id='')=>`<button class="btn" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
+    return `<details class="card" data-room-scenes ${this._sceneOpen?'open':''}><summary>${this._html("LightLayer scenes")}</summary>
+      <label class="field">${this._html("Room")}<select data-scene-room>${[...rooms].map(([id,name])=>`<option value="${esc(id)}" ${room===id?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
+      ${d?`<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
+      <p class="hint">${this._html("Default for all bulbs. Set brightness to 0 for OFF. Role values override these defaults.")}</p>
+      <div class="grid">${numbers(d)}</div>
+      ${[...roles].map(r=>`<label class="zone-check"><input type="checkbox" data-use-role="${esc(r)}" ${d.roles[r]?'checked':''}>${esc(r)}</label>${d.roles[r]?`<div class="grid">${numbers(d.roles[r],r)}</div>`:''}`).join('')}
+      <label class="zone-check"><input type="checkbox" data-scene-favorite ${d.favorites.includes(room)?'checked':''}>${this._html("Favorite in this room")}</label>
+      <div class="inline">${button('preview',this._t("Preview"))}${button('save',this._t("Save"))}${button('cancel',this._t("Cancel"))}${d.id?button('delete',this._t("Delete")):''}</div>`:
+      `<div class="inline">${scenes.filter(s=>s.favorites.includes(room)).map(s=>button('apply','★ '+s.name,s.id)).join('')}${button('new',this._t("New scene"))}</div>
+      ${scenes.map(s=>`<div class="inline"><b>${esc(s.name)}</b>${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}${button('edit',this._t("Edit"),s.id)}</div>`).join('')}` }
+      ${res?`<div data-scene-result><p>${this._html("Output plan · unsupported values appear as —")}</p>
+      ${res.rows.map(x=>`<p>${esc(x.entity)} · ${esc(x.role||'')} · ${!x.available?this._html("Unavailable"):x.brightness===0?'OFF':(x.brightness??'—')+' % / '+(x.kelvin??'—')+' K'}</p>`).join('')}
+      <p>${this._html("Missing roles")} · ${esc(res.missing.join(', ')||'—')}</p><p>${this._html("Skipped")} · ${esc(res.skipped.join(', ')||'—')}</p></div>`:''}</details>`;
+  },
+  _bindRoomScenes(){
+    const root=this.shadowRoot.querySelector('[data-room-scenes]');if(!root)return;
+    const d=this._sceneEdit;
+    root.ontoggle=()=>{if(root.isConnected)this._sceneOpen=root.open;};
+    root.oninput=e=>{
+      const x=e.target,k=x.dataset.sceneValue,r=x.dataset.sceneRole;
+      if(k)(r?d.roles[r]:d)[k]=x.value===''?null:Number(x.value);
+      if(x.hasAttribute('data-scene-name'))d.name=x.value;
+      if(k||x.hasAttribute('data-scene-name')){this._sceneResult=null;root.querySelector('[data-scene-result]')?.remove();}
+    };
+    root.onchange=e=>{
+      const x=e.target,r=x.dataset.useRole;
+      if(x.hasAttribute('data-scene-room'))this._sceneRoom=x.value;
+      else if(r){if(x.checked)d.roles[r]={brightness:d.brightness,kelvin:d.kelvin};else delete d.roles[r];}
+      else if(x.hasAttribute('data-scene-favorite'))d.favorites=x.checked?[...d.favorites,this._sceneRoom]:d.favorites.filter(a=>a!==this._sceneRoom);
+      else return;
+      this._sceneResult=null;this._sceneOpen=true;this._render();
+    };
+    for(const b of root.querySelectorAll('[data-scene-op]'))b.onclick=async()=>{
+      if(this._busy)return;
+      const op=b.dataset.sceneOp,id=b.dataset.id,entry=this._entry,scene=entry.room_scenes?.find(s=>s.id===id);
+      this._sceneOpen=true;this._sceneResult=null;this._message='';this._error='';
+      if(op==='new')this._sceneEdit={name:'',brightness:60,kelvin:3000,roles:{},favorites:[]};
+      else if(op==='edit')this._sceneEdit=this._clone(scene);
+      else if(op==='cancel')this._sceneEdit=null;
+      else{
+        if(op==='delete'&&!window.confirm(this._t("Delete this LightLayer scene?")))return;
+        this._busy=true;
+        try{
+          const result=await this._ws('room_scene',{entry_id:entry.id,version:entry.scene_version||'',operation:op,scene_id:id||d?.id||'',room:this._sceneRoom,scene:d||scene||{}});
+          if(result.room_scenes){Object.assign(entry,result);this._sceneEdit=null;}
+          else this._sceneResult=result;
+        }catch(e){this._error=String(e.message||e);}
+        finally{this._busy=false;}
+      }
+      this._render();
+    };
+  },
   _externalModes(){
     const d=this._draft;
     return ['on','off','brightness','temperature'].map(k=>{
@@ -292,14 +360,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const fixed={
       automation:{automation_entity:'',skip_condition:false}, script:{script_entity:''}, scene:{scene_entity:''},
       slow_off:{duration_seconds:300}, delayed_off:{duration_seconds:300},
-      set_home_mode:{home_mode:'home'}, activate_behavior:{behavior_id:''}, cancel_behavior:{behavior_id:''}, apply_scheme:{scheme_id:''}
+      set_home_mode:{home_mode:'home'}, activate_behavior:{behavior_id:''}, cancel_behavior:{behavior_id:''}, room_scene:{room_scene_id:''}, apply_scheme:{scheme_id:''}
     };
     return {type,...(fixed[type]||{brightness_pct:0,kelvin:0,transition:-1,profile:'night',scene_entity:'',relay_entity:'',step_pct:5,step_kelvin:200})};
   },
   _linkedActionNames(){
     return {
       automation:this._t("Trigger automation"), script:this._t("Run script"), set_home_mode:this._t("Set home mode"),
-      activate_behavior:this._t("Start behavior"), cancel_behavior:this._t("Stop behavior"), apply_scheme:this._t("Apply scheme once")
+      activate_behavior:this._t("Start behavior"), cancel_behavior:this._t("Stop behavior"), room_scene:this._t("LightLayer scene"), apply_scheme:this._t("Apply scheme once")
     };
   },
   _timedOffAction(rule){
@@ -338,6 +406,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         +(kind==='automation'?f(path+'.skip_condition',this._t("Skip automation conditions"),!!action.skip_condition,null,'check'):'');
     }
     if(kind==='set_home_mode')return f(path+'.home_mode',this._t("Home mode"),action.home_mode||'home',this._modeChoices());
+    if(kind==='room_scene')return field('room_scene_id',this._t("LightLayer scene"),(this._entry?.room_scenes||[]).map(s=>[s.id,s.name]));
     if(kind==='apply_scheme'){
       const schemes=(this._sharedProfiles||[]).filter(s=>s.id);
       return field('scheme_id',this._t("Lighting scheme"),schemes.map(s=>[s.id,s.name]))

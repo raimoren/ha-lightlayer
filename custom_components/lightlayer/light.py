@@ -1882,7 +1882,7 @@ class SmartZone(LightEntity, RestoreEntity):
 
     def _set_desired(self, desired_on: bool, *, brightness_pct: int | None = None,
                      kelvin: int | None = None, transition: float | None = None,
-                     apply_color_temperature: bool | None = None,
+                     apply_color_temperature: bool | None = None, scene_outputs=None,
                      reason: str = 'virtual_light', avoid_startup: bool = False,
                      slow_off: bool = False, hold_off: bool = False, relative_step: bool = False, hold_step: bool = False) -> None:
         if not self.management_enabled and reason != 'virtual_light':
@@ -1943,6 +1943,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._output_intents.clear()
         if self._output_repair_task and not self._output_repair_task.done():
             self._output_repair_task.cancel()
+        self._scene_outputs = scene_outputs or {}
         self._scheme_color_override = ((self._generation, apply_color_temperature)
                                        if apply_color_temperature is not None else None)
         self._cancel_pending_verification()
@@ -2204,8 +2205,10 @@ class SmartZone(LightEntity, RestoreEntity):
                     'seconds': 0 if method in ('instant', 'already_off') else fade}
         return dimmable, color_temp, transition, strategy, fade, decision
 
-    def _on_payload(self, state, tuning, dimmable, color_temp, generation):
-        target_b, target_k = scaled_profile(self._brightness_pct, self._kelvin, tuning)
+    def _on_payload(self, state, tuning, dimmable, color_temp, generation, entity_id=None):
+        value = getattr(self,'_scene_outputs',{}).get(entity_id,{})
+        target_b, target_k = scaled_profile(value.get('brightness',self._brightness_pct),
+                                            value.get('kelvin',self._kelvin), tuning)
         attrs = {'brightness_pct': target_b} if dimmable else {}
         override = self._scheme_color_override
         apply_color = (override[1] if override and override[0] == generation
@@ -2284,7 +2287,7 @@ class SmartZone(LightEntity, RestoreEntity):
             targets.reverse()
         spacing = float(self._settings.get('delay_ms', 0)) / 1000
         try:
-            if not spacing and self._settings.get('native_group_commands'):
+            if not spacing and not getattr(self,'_scene_outputs',None) and self._settings.get('native_group_commands'):
                 try:
                     plan = self._group_plan(targets, desired, fade, generation)
                 except Exception:
@@ -2295,7 +2298,9 @@ class SmartZone(LightEntity, RestoreEntity):
                     return
             async with asyncio.TaskGroup() as group:
                 for index, target in enumerate(targets):
-                    group.create_task(self._apply_one(target, desired, fade,
+                    scene = getattr(self,'_scene_outputs',{}).get(target)
+                    on = desired and (not scene or bool(scene['brightness']))
+                    group.create_task(self._apply_one(target, on, fade,
                                                        index * spacing, generation))
         except asyncio.CancelledError:
             raise
@@ -2604,7 +2609,7 @@ class SmartZone(LightEntity, RestoreEntity):
             verify_attrs = {}
             grace = 0
             if desired:
-                target_b, attrs = self._on_payload(state, tuning, dimmable, color_temp, generation)
+                target_b, attrs = self._on_payload(state, tuning, dimmable, color_temp, generation, entity_id)
                 verify_attrs = dict(attrs)
                 self._begin_feedback(entity_id, True, verify_attrs, generation, fade)
                 self._remember_output_intent(entity_id, True, verify_attrs, generation, fade)

@@ -121,6 +121,7 @@ async def async_remove_entry(hass, entry):
         await async_sync_visibility(hass, exclude=entry.entry_id)
     except Exception:
         _LOGGER.warning("Could not restore managed entity visibility", exc_info=True)
+    hass.data.get(DOMAIN, {}).get('management_undo', {}).pop(entry.entry_id, None)
     activity = ActivityJournal(hass, entry.entry_id)
     try:
         await activity.store.async_remove()

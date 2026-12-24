@@ -2778,7 +2778,7 @@ async def ws_import_backup(hass, connection, msg):
                                        'visibility_warnings': visibility_warnings, 'rename_warnings': rename_warnings,'area_warnings':area_warnings})
 
 
-async def _remove_zones(hass, entry, channels, keys):
+def _removal_options(entry, channels, keys):
     remain = [z for z in channels if z.get('key') not in keys]
     data = _data(entry)
     rules = []
@@ -2790,7 +2790,11 @@ async def _remove_zones(hass, entry, channels, keys):
                 for profile in data.get('lighting_schemes', [])]
     normalize_shared_rules(rules, remain)
     normalize_shared_profiles(profiles, remain, DEFAULTS)
-    await _apply_options(hass, entry, dict(managed_lights=remain, shared_behaviors=rules, lighting_schemes=profiles))
+    return dict(managed_lights=remain, shared_behaviors=rules, lighting_schemes=profiles)
+
+
+async def _remove_zones(hass, entry, channels, keys):
+    await _apply_options(hass, entry, _removal_options(entry, channels, keys))
 
 
 @websocket_api.websocket_command({
@@ -2824,9 +2828,59 @@ async def ws_delete_zone(hass, connection, msg):
     connection.send_result(msg['id'], {'deleted': True})
 
 
+def _restore_removed(hass, entry, channels, receipt):
+    """Restore removed rows only if all affected memberships still match."""
+    data = _data(entry)
+    restored = list(channels)
+    if any(z['key'] in receipt['keys'] for z in restored):
+        raise ValueError('A removed light has been recreated. Cannot undo.')
+    for index, zone in receipt['removed']:
+        restored.insert(index, zone)
+    if len(restored) > 40 or validate_channel_targets(restored) or managed_output_conflicts(
+            restored, er.async_get(hass).async_get) or output_conflicts(
+                hass.config_entries.async_entries(DOMAIN), entry.entry_id, restored):
+        raise ValueError('Restored lights conflict with current outputs.')
+    updates = {'managed_lights': restored}
+    for field in ('shared_behaviors', 'lighting_schemes'):
+        current = data.get(field, [])
+        if current != receipt['after'][field]:
+            raise ValueError('Shared settings changed since removal. Cannot undo.')
+        updates[field] = receipt['before'][field]
+    normalize_shared_rules(updates['shared_behaviors'], restored)
+    normalize_shared_profiles(updates['lighting_schemes'], restored, DEFAULTS)
+    return updates
+
+
+def _apply_management(hass, entry, channels, changes, runtime, enabled):
+    """Apply one synchronous batch. Roll back flags if a runtime rejects it."""
+    if not changes:
+        return
+    previous = dict(entry.options)
+    for z in changes:
+        z['management_enabled'] = enabled
+    hass.config_entries.async_update_entry(entry, options={**previous, 'managed_lights': channels})
+    attempted = []
+    try:
+        for zone in changes:
+            target = runtime[zone['key']]
+            attempted.append(target)
+            target.set_management_enabled(enabled)
+    except Exception:
+        hass.config_entries.async_update_entry(entry, options=previous)
+        for target in reversed(attempted):
+            try:
+                target.set_management_enabled(not enabled)
+            except Exception:
+                _LOGGER.exception('Could not roll back light management state')
+        raise
+
+
+
 @websocket_api.websocket_command({
     vol.Required('type'): f'{DOMAIN}/manage_lights',
     vol.Required('entry_id'): str,
+    vol.Optional('preview'): bool,
+    vol.Optional('token'): str,
     vol.Required('light_keys'): list,
     vol.Required('operation'): str,
     vol.Required('revision'): str,
@@ -2845,29 +2899,76 @@ async def ws_manage_lights(hass, connection, msg):
         if not isinstance(keys, list) or not 1 <= len(keys) <= 40 or any(not isinstance(k, str) or not k for k in keys) or len(set(keys)) != len(keys):
             raise ValueError('Select valid managed lights')
         keys = set(keys)
-        if not keys <= {z.get('key') for z in channels}:
-            raise ValueError('Selected light no longer exists')
         operation = msg['operation']
-        if operation == 'remove':
-            await _remove_zones(hass, entry, channels, keys)
+        store = hass.data.setdefault(DOMAIN, {})
+        if entry.entry_id in store.get('pending_options_reloads', ()):
+            raise ValueError('Configuration is still reloading. Refresh and retry.')
+        receipts = store.setdefault('management_undo', {})
+        undo = operation == 'undo'
+        preview = msg.get('preview', False)
+        receipt = receipts.get(entry.entry_id) if undo else {'keys':keys, 'operation':operation}
+        if undo:
+            if not receipt or receipt['token'] != msg.get('token') or keys != receipt['keys']:
+                raise ValueError('The last batch is no longer available.')
+            operation = receipt['operation']
+        rows = []
+        if operation == 'remove' and undo:
+            updates = _restore_removed(hass, entry, channels, receipt)
+            rows = [{'name':z['name'], 'status':'restore'} for _, z in receipt['removed']]
+            if not preview:
+                await _apply_options(hass, entry, updates)
+            count = len(rows)
+        elif not keys <= {z.get('key') for z in channels}:
+            raise ValueError('Selected light no longer exists')
+        elif operation == 'remove':
+            removed = [(i,z) for i,z in enumerate(channels) if z['key'] in keys]
+            rows = [{'name':z['name'], 'status':'remove'} for _,z in removed]
+            updates = _removal_options(entry, channels, keys)
+            if not preview:
+                receipt.update(removed=removed, before={k:data.get(k, []) for k in
+                    ('shared_behaviors','lighting_schemes')}, after=updates)
+                await _apply_options(hass, entry, updates)
             count = len(keys)
         elif operation in ('enable', 'disable'):
-            enabled = operation == 'enable'
-            changes = [z for z in channels if z['key'] in keys and z.get('management_enabled', True) != enabled]
-            runtime = {z._settings['key']: z for z in hass.data.get(DOMAIN, {}).get(entry.entry_id, [])}
-            if any(z['key'] not in runtime for z in changes):
-                raise ValueError('Selected light runtime is unavailable; reload and try again.')
-            for z in changes:
-                z['management_enabled'] = enabled
-            if changes:
-                # HA's options write is synchronous. No await separates the revision check,
-                # saved flag and affected runtime updates; unrelated timers are untouched.
-                hass.config_entries.async_update_entry(entry, options={**entry.options, 'managed_lights': channels})
-                for z in changes:
-                    runtime[z['key']].set_management_enabled(enabled)
+            enabled = (operation == 'enable') != undo
+            runtime = {z._settings['key']: z for z in store.get(entry.entry_id, [])}
+            changes = []
+            for z in channels:
+                if z['key'] not in keys:
+                    continue
+                status = 'skip'
+                outputs = (z.get('lights', []), z.get('relay_outputs', []))
+                if undo and outputs != receipt['outputs'][z['key']]:
+                    rows.append({'name':z['name'], 'status':'conflict'})
+                    continue
+                if z.get('management_enabled', True) != enabled:
+                    if z['key'] not in runtime:
+                        status = 'unavailable'
+                    else:
+                        status = 'enable' if enabled else 'disable'
+                        changes.append(z)
+                rows.append({'name':z['name'], 'status':status})
             count = len(changes)
+            if not preview:
+                if any(row['status']=='unavailable' for row in rows):
+                    raise ValueError('Selected light runtime is unavailable; reload and try again.')
+                _apply_management(hass, entry, channels, changes, runtime, enabled)
+                if not undo:
+                    receipt['keys'] = {z['key'] for z in changes}
+                    receipt['outputs'] = {z['key']:(z.get('lights', []), z.get('relay_outputs', []))
+                                          for z in changes}
         else:
             raise ValueError('Invalid light management operation')
+        if preview:
+            connection.send_result(msg['id'], {'rows':rows, 'changed':count})
+            return
+        result = {'changed':count, 'operation':msg['operation']}
+        if undo:
+            receipts.pop(entry.entry_id, None)
+        elif count:
+            receipt['token'] = uuid4().hex
+            receipts[entry.entry_id] = receipt
+            result.update(token=receipt['token'], keys=sorted(receipt['keys']))
     except (ValueError, TypeError, KeyError) as exc:
         connection.send_error(msg['id'], 'invalid_config', str(exc))
         return
@@ -2875,7 +2976,7 @@ async def ws_manage_lights(hass, connection, msg):
         _LOGGER.exception('Unable to manage selected LightLayer lights')
         connection.send_error(msg['id'], 'management_failed', 'Could not apply selected light changes. Refresh and check HA logs.')
         return
-    connection.send_result(msg['id'], {'changed': count, 'operation': operation})
+    connection.send_result(msg['id'], result)
 
 
 @websocket_api.websocket_command({

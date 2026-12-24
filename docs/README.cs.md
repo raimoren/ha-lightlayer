@@ -14,6 +14,8 @@ LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovlád
 
 **[LightLayer 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) je nejnovější stabilní verze.** Tato komunitní integrace vyžaduje Home Assistant 2026.12.0 nebo novější. Než přidáte další světla, vyzkoušejte si ovládání jednoho z nich se svými zařízeními. Projekt používá licenci [Apache 2.0](../LICENSE). Viz [NOTICE](../NOTICE) a [informace o licencích a závislostech](LICENSING.md).
 
+**1.1.0 RC1** je dostupná jako [předběžná verze](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc1).
+
 ![Přehled osvětlení — simulovaná data](screenshots/overview-cs.webp)
 
 [Tmavý motiv](screenshots/overview-dark-cs.webp) · [Mobilní (světlý motiv)](screenshots/overview-mobile-cs.webp) · [Mobilní (tmavý motiv)](screenshots/overview-dark-mobile-cs.webp)
@@ -71,6 +73,12 @@ Test nemění příští budík ani výsledek posledního probouzení. Nevytvá�
 - Začněte jedním nekritickým světlem. Tlačítko **Přidat světlo** otevře šest kroků průvodce: název a místnost, výstupy, volitelný vypínač, světelné schéma, chování a kontrolu před uložením. Úplný editor lze kdykoli otevřít bez ztráty rozepsaného nastavení.
 - Uložte konfiguraci a otestujte ON/OFF, případně jas a chování při ztrátě dostupnosti. Zkontrolujte konfliktní automatizace.
 - Pro kartu domácnosti použijte [návod ke kartě domácnosti](FEATURES.md). Správa z přehledu je popsána v [návodu k přehledu](OVERVIEW.md).
+
+## Schopnosti žárovek a kontrola profilů
+
+V úplném editoru rozbalte u žárovky **Schopnosti žárovky**. Volba **Automaticky** sleduje údaje z Home Assistantu. Stmívání, teplotu bílé a nativní přechody můžete nastavit jednotlivě. Zapínejte jen funkce, které žárovka skutečně podporuje. **Obnovit automatickou detekci** zachová vlastní korekce i nastavení přechodů. Změny potvrďte uložením světla.
+
+U uloženého a povoleného světla otevřete jako správce **Chytré žárovky → Diagnostika → Průvodce kontrolou profilů**. Projděte plánované povely pro den, večer, noc a zhasnutí. Průvodce vychází ze stavu výstupů při spuštění a z prvního pojmenovaného období každé kategorie nebo z jejích výchozích hodnot. Nemění čas, nespouští automatizace ani neovládá hardware. Skutečnou reakci žárovky proto neověří. Výsledky si před zavřením zkopírujte, nikam se neodesílají.
 
 ## Podpora a bezpečnost
 

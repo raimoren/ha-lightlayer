@@ -1,0 +1,186 @@
+"""Read-only, bounded inspection of literal HA action paths.
+
+The panel gets only entity IDs and reason codes. Templates are never evaluated
+and configuration, service data and trace payloads never leave the backend.
+"""
+from collections.abc import Mapping
+import re
+
+_ENTITY = re.compile(r'[a-z_]+\.[a-z0-9_]+')
+_BRANCHES = ('sequence', 'parallel', 'choose', 'default', 'then', 'else', 'repeat')
+
+
+def inspect_paths(owned, areas, automations, scripts, scenes, adaptive, *, limit=20000):
+    """Expand enabled roots. Keep independently callable scripts and scenes visible."""
+    results = {}
+    uncertain = {}
+    truncated = False
+
+    def report(chain, reason, target=''):
+        nonlocal truncated
+        rows = results if target else uncertain
+        if len(rows) >= (300 if target else 60):
+            truncated = True
+            return
+        rows[chain, reason, target] = {'path': list(chain), 'reason': reason, 'target': target}
+
+    def targets(node, field, chain):
+        for part in (node, node.get('target'), node.get('data'), node.get('service_data')):
+            if part is None:
+                continue
+            if not isinstance(part, Mapping):
+                report(chain, 'dynamic')
+                continue
+            if 'label_id' in part or 'floor_id' in part:
+                report(chain, 'dynamic')
+            raw = part.get(field, [])
+            if isinstance(raw, str):
+                raw = raw.split(',')
+            if not isinstance(raw, (tuple, list, set)):
+                report(chain, 'dynamic')
+                continue
+            for value in raw:
+                if not isinstance(value, str) or '{' in value or '}' in value:
+                    report(chain, 'dynamic')
+                elif value.strip():
+                    yield value.strip()
+
+    def follow(eid, chain):
+        nonlocal limit, truncated
+        limit -= 1
+        if limit < 0:
+            truncated = True
+            return
+        if not isinstance(eid, str) or not _ENTITY.fullmatch(eid):
+            report(chain, 'dynamic')
+            return
+        if eid in chain or len(chain) >= 8:
+            report(chain+(eid,), 'cycle' if eid in chain else 'depth')
+            return
+        path = chain+(eid,)
+        if eid in scripts:
+            walk(scripts[eid], path, 0)
+        elif eid in scenes:
+            members = scenes[eid]
+            if not members:
+                if chain:
+                    report(path, 'unresolved')
+                return
+            rooms = {areas.get(x) for x in members if x in owned} - {None, ''}
+            for member in members:
+                limit -= 1
+                if limit < 0:
+                    truncated = True
+                    return
+                if member in owned:
+                    report(path, 'scene', member)
+                if rooms and areas.get(member) and any(room != areas[member] for room in rooms):
+                    report(path, 'outside', member)
+        else:
+            report(path, 'unresolved')
+
+    def walk(node, chain, level):
+        nonlocal limit, truncated
+        limit -= 1
+        if limit < 0 or level > 32:
+            truncated = True
+            return
+        if isinstance(node, (list, tuple)):
+            for child in node:
+                if limit < 0:
+                    break
+                walk(child, chain, level+1)
+            return
+        if not isinstance(node, Mapping) or node.get('enabled') is False:
+            return
+        service = node.get('action', node.get('service', ''))
+        if not isinstance(service, str) or '{' in service:
+            report(chain, 'dynamic')
+        elif service.startswith('script.') and service not in ('script.turn_on', 'script.turn_off',
+                                                                'script.toggle', 'script.reload'):
+            follow(service, chain)
+        elif service in ('script.turn_on', 'script.toggle', 'scene.turn_on', 'scene.toggle',
+                         'homeassistant.turn_on', 'homeassistant.toggle', 'homeassistant.turn_off',
+                         'scene.apply') or service.startswith(('light.', 'switch.')) or (
+                node.get('domain') in ('light', 'switch') and node.get('type') in ('turn_on','turn_off','toggle')):
+            entities = set(targets(node, 'entity_id', chain))
+            if service == 'scene.apply':
+                data = node.get('data')
+                inline = data.get('entities') if isinstance(data, Mapping) else None
+                if isinstance(inline, Mapping):
+                    entities.update(k for k in inline if isinstance(k,str))
+                else:
+                    report(chain, 'dynamic')
+            devices = set(targets(node, 'device_id', chain))
+            rooms = set(targets(node, 'area_id', chain))
+            if not entities and not devices and not rooms:
+                report(chain, 'dynamic')
+            for eid in sorted(entities):
+                if eid.startswith(('script.', 'scene.')) and service != 'homeassistant.turn_off':
+                    follow(eid, chain)
+            if service.startswith(('script.', 'scene.')) and service != 'scene.apply':
+                return
+            for eid, (device, room) in owned.items():
+                if service.startswith(('light.', 'switch.')) and eid.partition('.')[0] != service.partition('.')[0]:
+                    continue
+                if eid in entities or 'all' in entities or device in devices or room in rooms:
+                    report(chain, 'action', eid)
+        for key in _BRANCHES:
+            if key in node:
+                walk(node[key], chain, level+1)
+
+    for eid, config in automations.items():
+        walk(config, (eid,), 0)
+    for eid in (*scripts, *scenes):
+        if limit < 0:
+            break
+        follow(eid, ())
+    for switch, members in adaptive.items():
+        for eid in members:
+            if eid in owned:
+                report((switch,), 'adaptive', eid)
+    return {'paths': [*results.values(), *uncertain.values()], 'truncated': truncated}
+
+
+def collect_context(hass, registry, devices, metadata, automations):
+    """Read loaded components only. Missing optional integrations are harmless."""
+    scripts = {}
+    for item in getattr(hass.data.get('script'), 'entities', ()):
+        config = getattr(item, 'raw_config', None)
+        if isinstance(config, Mapping) and 'sequence' in config:
+            scripts[item.entity_id] = config['sequence']
+    scenes, adaptive, areas, trace = {}, {}, {}, []
+    try:
+        from homeassistant.components.homeassistant.scene import entities_in_scene
+    except ImportError:
+        entities_in_scene = None
+    for state in hass.states.async_all():
+        eid = state.entity_id
+        if eid.startswith('scene.'):
+            members = state.attributes.get('entity_id')
+            if not members and entities_in_scene:
+                try:
+                    members = entities_in_scene(hass, eid)
+                except (KeyError, AttributeError, TypeError):
+                    members = []
+            if isinstance(members, str):
+                members = [members]
+            scenes[eid] = [x for x in (members or []) if isinstance(x,str) and _ENTITY.fullmatch(x)]
+            for member in scenes[eid]:
+                entity = registry.async_get(member)
+                if entity:
+                    device = devices.async_get(entity.device_id) if entity.device_id else None
+                    areas[member] = entity.area_id or getattr(device, 'area_id', None)
+        if not eid.startswith(('switch.', 'sensor.', 'binary_sensor.')):
+            continue
+        entity = registry.async_get(eid)
+        platform = getattr(entity, 'platform', None)
+        if platform == 'tracelayer':
+            trace.append(eid)
+        if platform == 'adaptive_lighting' and state.state == 'on':
+            config = state.attributes.get('configuration')
+            lights = state.attributes.get('lights') or (config.get('lights') if isinstance(config, Mapping) else None)
+            if isinstance(lights, (list, tuple, set)):
+                adaptive[eid] = [x for x in lights if isinstance(x, str)]
+    return {**inspect_paths(metadata, areas, automations, scripts, scenes, adaptive),
+            'trace_entities': sorted(trace)[:10]}

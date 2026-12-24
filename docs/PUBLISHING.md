@@ -19,6 +19,14 @@ The first candidate is a single initial commit on `master`. Start `develop` at t
 
 Create short-lived branches only when needed. Use squash merges for feature/fix PRs, and keep the release commit synchronized between master and develop. Never rewrite shared history after the initial baseline. Protect master and develop against accidental direct updates, force pushes and deletion where the GitHub plan supports branch protections; require a pull request and successful regression/Hassfest/package checks. Public Marketplace validation is required once public. Keep release publication manual.
 
+## Release notes
+
+Keep `docs/RELEASE_NOTES.md` limited to user-facing changes since the previous
+release and, optionally, known unresolved bugs. Omit the known issues section
+when there are no confirmed bugs to list. Keep installation, upgrade and
+rollback instructions in the guides. Keep test scenarios, validation results,
+feedback requests and support buttons out of release notes.
+
 ## Publishing checklist
 
 - [x] Repository name, description, topics, issues, manifest, Marketplace metadata, brand icons and maintainer attribution prepared. English and Czech onboarding and upgrade guides included.

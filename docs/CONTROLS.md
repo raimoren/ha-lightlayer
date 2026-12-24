@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.0.1`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc1`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 
@@ -121,3 +121,105 @@ Motion therefore leaves a wake-up running by default. A scheduled alarm skipped 
 In the light's advanced settings, enable **Expose behavior status in Home Assistant**. The optional sensor reports `idle`, `wake_up`, `while`, `slow_off` or `delayed_off`. It includes active behavior, manual hold, occupancy suspension, scheme and period, scheme overrides, timed switch-off and the next scheduled alarm. Remaining seconds are sampled on minute ticks. Use `sleep_fade_ends_at` for a precise countdown.
 
 Use the separate effects event entity to listen for `completed`, `cancelled`, `skipped` or `failed`. To react only to a successful wake-up, filter for `completed` and the attribute `effect: wake_up`. Completion means the command sequence finished. Check the physical light's state if the automation needs confirmation from the bulb. Pausing management makes status unavailable. Reloading does not publish an outcome for the interrupted run.
+
+## Output roles
+
+Open the full light editor and expand **Output roles** under Smart bulbs.
+Assign Main, Accent, Ambient, Orientation or a custom name to one or more
+bulbs. Roles belong to this managed light. A supply relay has no dimming role.
+
+For example, set Ambient to 50% scale and −300 K. A profile requesting
+80% and 3000 K now gives those bulbs 40% and 2700 K. An individual 75%
+scale replaces the role scale, giving that bulb 60% and still 2700 K.
+Clear an individual field to inherit it again. Unassigned bulbs keep their
+own adjustments. The preview shows each period before saving. Unsupported
+attributes are omitted and white temperature stays within device limits.
+
+## Media playback
+
+In Shared behaviors, choose Media playback and create one rule per playback
+state. Leave the player blank to watch all players or select a specific one.
+The source filter matches the exact source name. After the configured delay,
+playing wins over paused, then idle (stopped), then off. The first matching
+rule whose conditions pass runs. A brief pause can be ignored by setting
+the delay to one or two seconds.
+
+Enable Restore previous light state on a playing or paused light action
+to return to the original values on stop, off or leaving the source.
+A matching stop or off action takes precedence. Manual holds, newer commands
+and changed light values prevent stale restoration. Unavailable is not off.
+
+## Inspect competing actions
+
+Settings → Configuration validation can follow enabled automations through
+scripts and scenes. A script or scene listed independently may be called
+manually. Its presence does not prove that it changed a light. Open a path
+to inspect the entities in Home Assistant. The scan marks dynamic targets,
+missing calls and cycles as uncertain. It stops after eight linked entities
+or when the scan budget is reached. The room warning compares known areas
+of scene members with the areas of managed outputs.
+
+Active Adaptive Lighting switches are checked when their light list is
+available. TraceLayer entity links appear only when present. Neither
+integration is required. The scan never executes actions or templates.
+
+## Continuous lighting limit
+
+Expand **Continuous lighting limit** inside Motion & Presence. Zero disables
+the limit. A positive value counts minutes from a sensor turning an unlit
+light on. A brief absence followed by renewed motion keeps the original
+deadline. The ordinary vacancy delay can still switch the light off earlier.
+
+When the limit expires, Activity records why the light turned off. A sensor
+that remains active must clear before it can reactivate the light. Manual
+control cancels the limit. After a restart, the timer resumes from the saved
+start time only if Home Assistant restored that sensor's occupancy data.
+
+## Build a dashboard view
+
+Open Settings → Dashboard builder. Choose all current and future lights
+on this controller or select up to 40 registered lights. Compact mode hides
+sliders and status details. Enter an optional local FloorLayer view path.
+Previewing the Household card does not send commands. Download YAML for
+manual installation or register the Household card module and confirm Add
+view on an existing storage dashboard. Automatic or YAML dashboards cannot
+be written here. Undo applies only to the last view created by this controller
+and refuses to remove a view edited in Home Assistant.
+
+### LightLayer scenes
+
+Open Lights → LightLayer scenes. Select a room or an unassigned managed light.
+Set default brightness and white temperature, then override any named output
+roles. Zero brightness turns that output off. Preview lists missing roles,
+unavailable bulbs and unsupported values without sending commands.
+A favorite appears as a shortcut for the selected room. Applying a room scene
+skips paused and relay-only lights. A local When action applies the same
+portable scene only to its managed light. Remove those assignments before
+deleting the scene. Home Assistant scene actions keep their own entity picker.
+
+### Color effects
+
+In a local When rule select Color effect and one assigned color bulb. Choose
+Rainbow or Aurora, brightness (1–100%) and duration (5–300 seconds).
+
+- **Start** turns the selected bulb on by default. Choose Only if already on to
+  skip a dark bulb. Unavailable bulbs are skipped. The effect never switches
+  a supply relay or other bulbs in the room.
+- **Finish** restores the original state by default, including OFF. You can
+  instead apply the profile in effect at the end, switch off, or keep the last
+  color and brightness. The profile uses the bulb's own tuning and limits.
+- A manual change, OFF, pause, unload or a replacement light command cancels
+  the finish action.
+
+Rainbow prefers a native loop with a stop option. Keep last color and
+brightness uses software steps so the last color stays fixed. Software
+effects send at most one animation frame every two seconds. Only one effect
+runs per managed light.
+
+## Physical outputs and lighting schemes
+
+In the light editor, open **Light**. Select an entity ID to open its Home Assistant details. **Replace this bulb** or **Replace this relay** lets you compare a replacement before confirming. The virtual light and scheme stay in place. Check any external automations referencing the old physical entity separately.
+
+For smart bulbs with a supply relay, turning the light on restores the supply first. **Power settings** controls whether the relay stays on when the bulbs turn off. Device visibility lists defaults and individual exceptions. Hidden outputs still work in LightLayer.
+
+**Lighting scheme** lists limitations per bulb. A mixed group keeps settings that at least one bulb can use. An unsupported setting is disabled without clearing the saved value. If native transitions are unavailable on a dimmable bulb, select Software steps to enable fade durations.

@@ -102,7 +102,7 @@ def _claimed(shared):
 
 
 def _shared_problem(rule, channels, sources, event_types, *, suggestions=False, source_index=None):
-    targets = [z for z in channels if z.get('key') in rule.get('targets', [])]
+    targets = [z for z in channels if rule.get('all_lights') or z.get('key') in rule.get('targets', [])]
     for zone in targets or [{}]:
         problem = _supports(rule, zone, sources, local=False, event_types=event_types,
                             claimed=set(), suggestions=suggestions, source_index=source_index)

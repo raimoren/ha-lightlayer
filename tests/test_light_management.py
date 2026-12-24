@@ -84,3 +84,58 @@ class LightManagementTests(unittest.IsolatedAsyncioTestCase):
         await cmd(h,c,{'id':1,'entry_id':'demo','light_keys':['a','c'],'operation':'remove','revision':_revision(h.entry.data['managed_lights'])})
         c.send_error.assert_not_called(); self.assertEqual([z['key'] for z in h.entry.options['managed_lights']],['b'])
         h.config_entries.async_reload.assert_awaited_once(); h.services.async_call.assert_not_called()
+
+    async def test_batch_preview_undo_keeps_newer_settings(self):
+        h=FakeHA()
+        lights=[settings('a'),settings('b',management_enabled=False),settings('c')]
+        h.entry.data={'managed_lights':lights}
+        h.data[DOMAIN]['demo']=[SmartZone(h,'demo',deepcopy(z)) for z in lights]
+        c=Mock()
+        args=dict(id=1,entry_id='demo',light_keys=['a','b','c'],operation='disable',revision=_revision(lights))
+        await panel_api.ws_manage_lights(h,c,dict(args,preview=True))
+        self.assertEqual([x['status'] for x in c.send_result.call_args.args[1]['rows']],['disable','skip','disable'])
+        self.assertFalse(h.entry.options)
+        await panel_api.ws_manage_lights(h,c,args)
+        result=c.send_result.call_args.args[1]
+        self.assertEqual(result['keys'],['a','c'])
+        saved=h.entry.options['managed_lights']
+        saved[0]['name']='Updated'
+        saved[2]['management_enabled']=True
+        undo=dict(args,light_keys=result['keys'],token=result['token'],operation='undo',revision=_revision(saved))
+        await panel_api.ws_manage_lights(h,c,undo)
+        c.send_error.assert_not_called()
+        self.assertEqual(c.send_result.call_args.args[1]['changed'],1)
+        self.assertEqual(h.entry.options['managed_lights'][0]['name'],'Updated')
+        self.assertFalse(h.entry.options['managed_lights'][1]['management_enabled'])
+        await panel_api.ws_manage_lights(h,c,dict(undo,revision=_revision(h.entry.options['managed_lights'])))
+        c.send_error.assert_called_once()
+
+    async def test_remove_undo_preserves_other_light(self):
+        h=FakeHA()
+        lights=[settings('a'),settings('b')]
+        h.entry.data={'managed_lights':lights}
+        h.config_entries.async_reload=AsyncMock(return_value=True)
+        args=dict(id=1,entry_id='demo',light_keys=['a'],operation='remove',revision=_revision(lights))
+        c=Mock()
+        await panel_api.ws_manage_lights(h,c,args)
+        saved=h.entry.options['managed_lights']
+        saved[0]['name']='Other'
+        await panel_api.ws_manage_lights(h,c,dict(args,token=c.send_result.call_args.args[1]['token'],
+            operation='undo',revision=_revision(saved)))
+        c.send_error.assert_not_called()
+        self.assertEqual([z['name'] for z in h.entry.options['managed_lights']],['a','Other'])
+
+    async def test_runtime_failure_rolls_back_batch(self):
+        h=FakeHA()
+        lights=[settings('a'),settings('b')]
+        h.entry.data={'managed_lights':lights}
+        a,b=[SmartZone(h,'demo',deepcopy(z)) for z in lights]
+        h.data[DOMAIN]['demo']=[a,b]
+        b.set_management_enabled=Mock(side_effect=[RuntimeError('failed'),None])
+        c=Mock()
+        with self.assertLogs(panel_api._LOGGER,level='ERROR'):
+            await panel_api.ws_manage_lights(h,c,dict(id=1,entry_id='demo',light_keys=['a','b'],
+                operation='disable',revision=_revision(lights)))
+        c.send_error.assert_called_once()
+        self.assertTrue(a.management_enabled)
+        self.assertFalse(h.entry.options)

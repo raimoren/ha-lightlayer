@@ -84,7 +84,7 @@ function conditionalExposes(d){
   if(!relayModes(output,true).length)throw Error('Conditional relay probe changed: '+d.model);
   return output;
 }
-const fields = new Map(), failures=[];
+const fields = new Map(), failures=[], lights=[];
 let relayDefinitions=0, conditionalDefinitions=0;
 for(const base of definitions){
   try{
@@ -96,6 +96,12 @@ for(const base of definitions){
     if(modes.length)relayDefinitions++;
     if(extra.length)conditionalDefinitions++;
     const identities=[{vendor:d.vendor,model:d.model},...(d.whiteLabel||[]).map(x=>({vendor:x.vendor,model:x.model}))];
+    if(process.argv[4] && exposed.some(e=>e.type==='light')){
+      const fingerprints=(d.fingerprint||[]).filter(f=>clean(f.modelID)).map(f=>[
+        f.modelID,clean(f.manufacturerName)?f.manufacturerName:'',clean(f.softwareBuildID)?f.softwareBuildID:'']);
+      for(const model of d.zigbeeModel||[])if(clean(model))fingerprints.push([model,'','']);
+      lights.push({models:identities.map(x=>[x.vendor,x.model]),fingerprints,exposes:exposed});
+    }
     const unique=new Set();
     for(const id of identities){
       if(!clean(id.vendor)||!clean(id.model))continue;
@@ -126,3 +132,10 @@ const result={schema_version:2,converter_version:version,definitions_examined:de
 const out=process.argv[3]||path.join(__dirname,'../custom_components/lightlayer/converter_catalog.json');
 fs.writeFileSync(out,JSON.stringify(result)+'\n');
 console.log(JSON.stringify({version,examined:definitions.length,models:models.length,relayDefinitions,conditionalDefinitions,relayModels:models.filter(m=>m.relay_modes.length).length,failures,firmware_rules:firmware.length}));
+
+if(process.argv[4]){
+  if(failures.length)throw Error('Review converter failures before updating lights');
+  const result=require('node:child_process').spawnSync('python3',[path.join(__dirname,'pack_lights.py'),process.argv[4]],
+    {input:JSON.stringify({version,lights}),stdio:['pipe','inherit','inherit']});
+  if(result.status!==0)throw Error('Light catalog validation failed');
+}

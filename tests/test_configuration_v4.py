@@ -99,6 +99,8 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_preview_export_restores_all_v4_sections_with_new_domain(self):
         h=FakeHA()
         backup=convert_v3(previous(),_normalized_zone)
+        tuning={'light.original':{'cap_brightness':True,'cap_transition':False,'kelvin_offset':100}}
+        backup['managed_lights'][0]['per_light']=tuning
         h.entry.data={'schema_version':4,'managed_lights':[],'shared_behaviors':[],
                       'lighting_schemes':[],'visibility_policy':{'default':'visible','overrides':{}}}
         h.config_entries.async_reload=AsyncMock(return_value=True)
@@ -106,6 +108,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         await ws_import_backup(h,c,{'id':1,'entry_id':'demo','backup':backup,'revision':'',
                                     'import_profiles':True,'import_rules':True,'import_visibility':True})
         c.send_error.assert_not_called()
+        self.assertEqual(h.entry.options['managed_lights'][0]['per_light'],tuning)
         self.assertEqual(h.entry.options['managed_lights'][0]['key'],'z_old')
         self.assertEqual(h.entry.options['managed_lights'][0]['lights'],['light.original'])
         self.assertEqual(h.entry.options['lighting_schemes'][0]['id'],'p_main')

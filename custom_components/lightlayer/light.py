@@ -6,13 +6,14 @@ One in-flight generation owns the output sequence; a new event cancels it.
 """
 from __future__ import annotations
 
+from .color_effect import ColorEffect
+
 import asyncio
 from inspect import isawaitable
 from collections import deque
 from datetime import datetime, timedelta
 from functools import partial
 import logging
-import math
 import time
 import traceback
 from typing import Any, Callable
@@ -34,10 +35,13 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULTS, DOMAIN, MODE_EVENT
+from .light_capabilities import kelvin_bounds, reported_modes, runtime_capabilities
 from .insights import condition_failure, fade_duration
 from .runtime import home_mode, journal
 from .runtime_entities import notify_runtime
 from .input_testing import input_test_active, matches_test_scope
+from .verification import OutputFeedback
+from .external import ExternalChanges, ATTRS, differences, policy
 from .privacy import public_activity, public_verification
 from .discovery import source_identity, gesture_source_key
 from .gesture_events import exposed_gestures, publish_gesture, register_gesture_inputs
@@ -47,10 +51,12 @@ from .rules import LINKED_ACTIONS, TIMED_ACTIONS, input_matches, entity_matches,
 from .rule_actions import recursive_action, run_rule_actions
 from .rule_conditions import condition_entity_ids, snapshot_conditions
 from .rule_dispatch import RuleDispatch
+from .native_groups import find_group, subscribe_inventory
+from .light_capabilities import reported_modes
 from .shared_model import materialize_channels, normalize_shared_profiles, normalize_shared_rules
 from .behaviors import normalize_behaviors, motion_runtime_settings
 from .behavior_runtime import BehaviorEngine
-from .wake_test import WakeTest
+from .guided_test import GuidedTest
 from .logic import (
     action_intent, clamp, debounce_accept,
     independent_sources, light_command, scaled_profile, valid_transition,
@@ -155,6 +161,8 @@ class SmartZone(LightEntity, RestoreEntity):
         self._schedule_cache = None
         self._scheme_resume_pending = False
         self._own_output_contexts: deque[str] = deque(maxlen=256)
+        self._feedback = OutputFeedback()
+        self._external = ExternalChanges(self)
         self._verification: dict[str, dict] = {}
         self._profile_refresh_generation = -1
         self._last_event: dict[str, float] = {}
@@ -187,10 +195,14 @@ class SmartZone(LightEntity, RestoreEntity):
         self._rule_service_tasks: set[asyncio.Task] = set()
         self._pending_timed_off: object | None = None
         self._motion_task: asyncio.Task | None = None
+        self._occupancy_started = None
+        self._occupancy_cancel = None
+        self._occupancy_locked = False
         self._occupancy_suspended_until = 0.0
         self._motion_vacant_since = None
         self._motion_current_timeout = float(self._settings.get('motion_timeout',120))
         self._motion_recent_off = None
+        self._bridge_inventory = None
         self._unsubscribe: list = []
         self._tasmota_decoders = {}
         self._events: deque[dict] = deque(maxlen=20)
@@ -199,7 +211,8 @@ class SmartZone(LightEntity, RestoreEntity):
         self._last_input_at: str | None = None
         self._is_added = False
         self._behaviors = BehaviorEngine(self, settings.get('behaviors', []))
-        self._wake_test = WakeTest(self)
+        self._color_effect = ColorEffect(self)
+        self._wake_test = GuidedTest(self)
         self._hold_dim = None
         self._held_control = None
 
@@ -214,7 +227,9 @@ class SmartZone(LightEntity, RestoreEntity):
             return
         self._settings['management_enabled'] = enabled
         if not enabled:
+            self._cancel_occupancy_limit()
             self._wake_test.interrupt()
+            self._color_effect.stop('paused')
             self._stop_hold_dim('management_disabled', clear=True)
             self._step_hold_sessions.clear()
             self._cancel_pending_presses('management_disabled')
@@ -253,7 +268,7 @@ class SmartZone(LightEntity, RestoreEntity):
     @property
     def is_on(self) -> bool:
         # The command intent is separate from the reported physical state.
-        if self._is_added and self._settings.get('external_policy', 'adopt') == 'adopt':
+        if self._is_added and self._follow_power():
             return self._observed_state() == STATE_ON
         return self._desired_on
 
@@ -280,17 +295,25 @@ class SmartZone(LightEntity, RestoreEntity):
     @staticmethod
     def _reported_modes(state) -> set[str]:
         """Use explicit HA capabilities, not the mere presence of a null attribute."""
-        raw = state.attributes.get('supported_color_modes', []) if state else []
-        if not isinstance(raw, (list, tuple, set, frozenset)):
-            return set()
-        return {str(mode) for mode in raw if str(mode) in
-                ('onoff', 'brightness', 'color_temp', 'hs', 'xy', 'rgb', 'rgbw', 'rgbww', 'white')}
+        return reported_modes(state)
 
     @property
     def supported_color_modes(self) -> set[ColorMode]:
         if not self._lights:
             return {ColorMode.ONOFF}
-        known = [self._reported_modes(self.hass.states.get(eid)) for eid in self._lights]
+        known = []
+        for eid in self._lights:
+            modes = self._reported_modes(self.hass.states.get(eid))
+            tuning = self._settings.get('per_light', {}).get(eid, {})
+            if 'cap_brightness' in tuning or 'cap_temperature' in tuning:
+                dim, temp, _ = self._capabilities(eid)
+                if temp:
+                    modes = {'color_temp'}
+                elif dim:
+                    modes = {'brightness'}
+                elif modes or 'cap_brightness' in tuning:
+                    modes = {'onoff'}
+            known.append(modes)
         known = [modes for modes in known if modes]
         color_enabled = self._settings.get('set_color_temperature', True)
         if known:
@@ -326,6 +349,7 @@ class SmartZone(LightEntity, RestoreEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
             'management_enabled': self.management_enabled,
+            'lightlayer_controller': self._entry_id,
             'desired_state': 'on' if self._desired_on else 'off',
             'observed_state': self._observed_state(),
             'keep_relay_power': self._keep_relay_power(),
@@ -352,6 +376,7 @@ class SmartZone(LightEntity, RestoreEntity):
             'output_sequence_running': bool(self._active_task and not self._active_task.done()),
             'manual_override_active': time.monotonic() < self._manual_until or bool(self._held_scheme_attributes()),
             **self._scheme_status(), 'output_verification': public_verification(self._verification),
+            'external_warning': self._external.warning(),
             'channel': self._settings.get('key', 'l1'),
             **self._behavior_summary(),
             'occupancy_mode': self._settings.get('motion_mode', 'standard'),
@@ -365,6 +390,8 @@ class SmartZone(LightEntity, RestoreEntity):
                 **self._sleep_snapshot(),
                 'profile': self._profile, 'targets': self._lights,
                 **self._scheme_status(), **self._occupancy_status(), 'output_verification': dict(self._verification),
+                'output_feedback': self._feedback.snapshot(),
+                'external_changes': self._external.snapshot(),
                 'relay_outputs': self._relay_outputs,
                 'relay_states': {relay: (state.state if (state := self.hass.states.get(relay)) else 'missing')
                                  for relay in self._relay_outputs},
@@ -379,7 +406,7 @@ class SmartZone(LightEntity, RestoreEntity):
         engine = self._behaviors
         active = engine.active
         wakeups = [r for r in engine.rules if r['type'] == 'wake_up']
-        status = ('running' if active and active['type'] == 'wake_up'
+        status = ('holding' if engine.holding else 'running' if active and active['type'] == 'wake_up'
                   else 'scheduled' if engine.timers else 'ready' if wakeups else 'disabled')
         return {'wake_up_status': status,
                 'wake_up_next_alarm': min((engine.keys[rid] for rid in engine.timers
@@ -419,15 +446,20 @@ class SmartZone(LightEntity, RestoreEntity):
         state = self.hass.states.get(light)
         return state is None or state.state not in (STATE_ON, STATE_OFF)
 
+    def _follow_power(self):
+        return policy(self._settings, self._observed_state()) == 'adopt'
+
     def _sync_from_targets(self) -> bool:
         observed = self._observed_state()
         if observed == 'unknown':
             return False
+        if observed == STATE_OFF:
+            self._cancel_occupancy_limit()
         self._desired_on = observed == STATE_ON
         return True
 
     def _reconcile_idle(self, *, force=False) -> None:
-        if (self._settings.get('external_policy', 'adopt') != 'adopt'
+        if (not self._follow_power()
                 or self._hold_dim or self._sleep_active or self._behaviors.active or self._behaviors.restoring
                 or (self._active_task and not self._active_task.done())):
             return
@@ -460,12 +492,12 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._check_output_intents()
                 self._reconcile_idle(force=True)
                 # Recheck even the last retry after its feedback window.
-                if any(i['generation'] == generation and not i['confirmed']
+                if any(i['generation'] == generation and (not i['confirmed'] or i.get('settling'))
                        and i['ready'] > time.monotonic() for i in self._output_intents.values()):
                     self._schedule_state_reconcile()
         now = time.monotonic()
         ready = min((i['ready'] for i in self._output_intents.values()
-                     if i['generation'] == generation and not i['confirmed'] and i['ready'] > now),
+                     if i['generation'] == generation and (not i['confirmed'] or i.get('settling')) and i['ready'] > now),
                     default=now)
         self._state_reconcile_cancel = async_call_later(
             self.hass, max(0, max(self._suppress_target_until, ready) - now), reconcile)
@@ -591,6 +623,11 @@ class SmartZone(LightEntity, RestoreEntity):
         await super().async_added_to_hass()
         self._is_added = True
         self._accept_inputs_after = time.monotonic() + float(self._settings.get('startup_ignore_seconds', 2))
+        if self._settings.get('native_group_commands') and len(self._lights) > 1:
+            try:
+                self._bridge_inventory = await subscribe_inventory(self.hass, self._lights, self._unsubscribe)
+            except Exception:
+                _LOGGER.debug('Group inventory unavailable', exc_info=True)
         previous = await self.async_get_last_state()
         if previous is not None and previous.state in (STATE_ON, STATE_OFF):
             self._desired_on = previous.state == STATE_ON
@@ -646,6 +683,18 @@ class SmartZone(LightEntity, RestoreEntity):
                 await self._listen_rule_trigger(('event', trig['event_type']),
                     lambda cb: self.hass.bus.async_listen(trig['event_type'], cb), on_rule_event)
 
+        media_rules = [r for r in self._rules if r.get('enabled', True) and r['trigger']['type'] == 'media']
+        if media_rules:
+            from .media import MediaSession
+            session = MediaSession(self, media_rules,
+                lambda delay, fn: async_call_later(self.hass, delay, callback(lambda now: fn(now))))
+            @callback
+            def media_changed(event):
+                session.change(event)
+            await self._listen_rule_trigger(('media',),
+                lambda cb: self.hass.bus.async_listen('state_changed', cb), media_changed)
+            self._unsubscribe.append(session.close)
+
         mode_rules = [r for r in self._rules if r.get('enabled', True)
                       and r['trigger']['type'] == 'home_mode']
         if mode_rules:
@@ -667,6 +716,8 @@ class SmartZone(LightEntity, RestoreEntity):
         self._unsubscribe.append(self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._sleep_service_called))
         motion = self._settings.get('motion_entity')
         if motion:
+            if previous is not None:
+                self._restore_occupancy_limit(previous.attributes)
             self._unsubscribe.append(async_track_state_change_event(
                 self.hass, [motion], self._motion_changed))
             sensor = self.hass.states.get(motion)
@@ -688,7 +739,9 @@ class SmartZone(LightEntity, RestoreEntity):
                 _LOGGER.warning('Could not apply managed output visibility', exc_info=True)
 
     def _stop_runtime(self) -> None:
+        self._cancel_occupancy_limit()
         self._wake_test.interrupt()
+        self._color_effect.stop('unload')
         self._stop_hold_dim('unload', clear=True)
         self._step_hold_sessions.clear()
         self._behaviors.close()
@@ -713,6 +766,8 @@ class SmartZone(LightEntity, RestoreEntity):
 
     async def async_will_remove_from_hass(self) -> None:
         self._stop_runtime()
+        if self._color_effect.task:
+            await asyncio.gather(self._color_effect.task,return_exceptions=True)
         await super().async_will_remove_from_hass()
 
     def _sun_above(self) -> bool | None:
@@ -750,9 +805,14 @@ class SmartZone(LightEntity, RestoreEntity):
                 'scheme_period': active.name, 'scheme_brightness': active.brightness,
                 'scheme_kelvin': active.kelvin, 'scheme_schedule_note': active.note}
 
+    def _external_hold(self, attrs, reason):
+        self._hold_scheme({a for a in attrs if policy(self._settings,
+            'temperature' if a == 'color' else a) == 'adopt'}, reason)
+
     def _hold_scheme(self, attrs, reason):
         if not self._lights or not attrs:
             return
+        self._cancel_occupancy_limit()
         until = (time.monotonic() + self._settings['scheme_hold_minutes'] * 60
                  if self._settings['scheme_resume'] == 'timed' else float('inf'))
         for attr in attrs:
@@ -767,6 +827,8 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('scheme_override_resumed', reason=reason)
 
     def _refresh_scheme(self, *, force=False):
+        if self._color_effect.task:
+            return False
         if not self.management_enabled or self._wake_test.running:
             return False
         # Never turn on a dark output, restore a cut supply, or interrupt an effect.
@@ -787,33 +849,54 @@ class SmartZone(LightEntity, RestoreEntity):
         self._scheme_last_values = values
         self._generation += 1
         gen = self._generation
+        self._cancel_pending_verification()
         self._profile_refresh_generation = gen
         self._active_reason = "schedule"
         self._active_task = self.hass.async_create_task(self._apply_scheme_values(targets, values, gen))
         self._active_task.add_done_callback(self._publish_sequence_done)
         return True
 
+    def _scheme_payload(self, eid, state, values):
+        """Use the same per-bulb tuning for profile updates and effect completion."""
+        b,k = scaled_profile(values[0] or self._brightness_pct, values[1] or self._kelvin,
+                             self._settings.get('per_light',{}).get(eid,{}))
+        dim, color, native = self._capabilities(eid)
+        attrs = {}
+        if dim and values[0] is not None: attrs['brightness_pct'] = b
+        if color and values[1] is not None:
+            attrs['color_temp_kelvin'] = int(clamp(k, *kelvin_bounds(state)))
+        if attrs and native: attrs['transition'] = min(10,float(self._settings['fade_in']))
+        return attrs
+
     async def _apply_scheme_values(self, targets, values, generation):
+        budget = 1000 if self._settings.get('adaptive_profile_spacing') else 0
+        previous = None
         for eid in targets:
             if generation != self._generation: return
+            if previous and budget:
+                delay = min(budget, self._feedback.spacing_ms(previous))
+                previous = None
+                if delay:
+                    budget -= delay
+                    await asyncio.sleep(delay / 1000)
+                    if generation != self._generation: return
+                    if self._hold_dim or self._sleep_active or self._wake_test.running or self._behaviors.active or self._behaviors.restoring:
+                        return
             if not self.hass.states.is_state(eid, STATE_ON): continue
             if self._relay_outputs and not all(self.hass.states.is_state(r,STATE_ON) for r in self._relay_outputs): return
             state = self.hass.states.get(eid)
-            b,k = scaled_profile(values[0] or self._brightness_pct, values[1] or self._kelvin,
-                                 self._settings.get('per_light',{}).get(eid,{}))
-            dim, color, native = self._capabilities(eid)
-            attrs = {}
-            if dim and values[0] is not None: attrs['brightness_pct'] = b
-            if color and values[1] is not None:
-                attrs['color_temp_kelvin'] = int(clamp(k,state.attributes.get('min_color_temp_kelvin') or 1800,state.attributes.get('max_color_temp_kelvin') or 10000))
+            attrs = self._scheme_payload(eid, state, values)
             if not attrs: continue
-            if native: attrs['transition'] = min(10,float(self._settings['fade_in']))
             try:
+                previous = eid
+                self._begin_feedback(eid, True, attrs, generation, attrs.get('transition', 0))
                 await self._service(eid,'turn_on',**attrs)
                 if await self._verify_output('light',eid,True,attrs,generation,grace=attrs.get('transition',0)):
                     self._report_success(eid)
             except asyncio.CancelledError: raise
-            except Exception as exc: self._report_failure(eid,str(exc))
+            except Exception as exc:
+                self._finish_feedback(eid, generation, 'failed')
+                self._report_failure(eid,str(exc))
         if generation == self._generation:
             self._record('scheme_refresh_finished', brightness=values[0], kelvin=values[1])
 
@@ -824,6 +907,8 @@ class SmartZone(LightEntity, RestoreEntity):
         self.cancel_sleep_fade('user_cancel')
 
     def resume_scheme(self):
+        if self._behaviors.holding:
+            self._behaviors.interrupt('user_resume')
         self._clear_scheme_hold('user_resume')
         self._scheme_last_values = None
         self._scheme_resume_pending = self._observed_state()==STATE_ON
@@ -975,9 +1060,16 @@ class SmartZone(LightEntity, RestoreEntity):
             if domain=='scene' and service=='apply': affected.update(set(data.get('entities',{})) & set(self._lights+self._relay_outputs))
             if affected and not (self._behaviors.own(context) or self._sleep_own_context(context)):
                 self._wake_test.interrupt()
-                if self._settings.get("external_policy", "adopt") == "adopt":
-                    for eid in affected:
+                if self._color_effect.target in affected:
+                    self._color_effect.stop('off' if service=='turn_off' else 'manual')
+                for eid in affected:
+                    self._external.service(eid, context, service + (
+                        ' · brightness' if any(k.startswith('brightness') for k in data) else '') + (
+                        ' · color' if any('color' in k or k == 'kelvin' for k in data) else ''))
+                    intent = self._output_intents.get(eid)
+                    if intent and not intent['confirmed'] and self._settings.get('external_policy') == 'adopt':
                         self._output_intents.pop(eid, None)
+                        self._feedback.cancel(eid)
                 self._pending_timed_off = None
                 if not self._sleep_active and not self._behaviors.active and self._active_task and not self._active_task.done():
                     self._generation += 1
@@ -989,7 +1081,8 @@ class SmartZone(LightEntity, RestoreEntity):
                 color = any(k in data for k in ('color_temp','color_temp_kelvin','kelvin','hs_color','rgb_color','xy_color','rgbw_color','rgbww_color','color_name','effect'))
                 attrs = ({'brightness'} if brightness else set()) | ({'color'} if color else set())
                 if domain=='scene' or (service in ('turn_on','toggle') and not attrs): attrs = {'brightness','color'}
-                if service != 'turn_off': self._hold_scheme(attrs,'external_service')
+                if service != 'turn_off':
+                    self._external_hold(attrs, 'external_service')
         if (self._behaviors.active or self._behaviors.detached_targets) and not self._behaviors.own(getattr(event,'context',None)):
             domain, service = event.data.get('domain'), event.data.get('service')
             if domain in ('light','switch','homeassistant','scene') and service in ('turn_on','turn_off','toggle','apply'):
@@ -1054,6 +1147,16 @@ class SmartZone(LightEntity, RestoreEntity):
         eid = event.data.get('entity_id') or getattr(after or before,'entity_id','')
         context = getattr(after,'context',None)
         own = getattr(context,'id',None) in self._own_output_contexts or getattr(context,'parent_id',None) in self._own_output_contexts
+        if self._color_effect.target==eid:
+            if not own:
+                self._color_effect.changed(eid,before,after)
+            if not self._color_effect.reason:
+                if changed:
+                    self._sync_from_targets()
+                self._publish_runtime_status()
+                return
+        if self._behaviors.holding and not own and not self._behaviors.own(context):
+            self._behaviors.check_hold_change(eid, before, after)
         if self._wake_test.running and not self._wake_test.owns(eid, after):
             self._wake_test.interrupt()
         # A physical adjustment can arrive without a service call, including
@@ -1082,21 +1185,27 @@ class SmartZone(LightEntity, RestoreEntity):
             self._cancel_pending_verification()
             self._sync_from_targets()
             self._record('output_interrupted_external_state', light=eid)
-        if not own and not pending and time.monotonic() >= self._suppress_target_until and eid in self._lights and before is not None and after is not None and after.state == STATE_ON:
-            attrs = set()
-            if before.state == STATE_OFF or before.attributes.get('brightness') != after.attributes.get('brightness'): attrs.add('brightness')
-            if before.state == STATE_OFF or any(before.attributes.get(k)!=after.attributes.get(k) for k in ('color_temp_kelvin','hs_color','rgb_color','xy_color','effect')): attrs.add('color')
-            self._hold_scheme(attrs,'external_report')
         intent = self._output_intents.get(eid)
-        if (intent and intent['generation'] == self._generation and intent['confirmed']
-                and not own and not pending and after is not None
-                and after.state in (STATE_ON, STATE_OFF)
-                and before is not None and before.state in (STATE_ON, STATE_OFF)
-                and self._settings.get('external_policy', 'adopt') == 'adopt'
-                and time.monotonic() >= self._suppress_target_until):
-            # A settled, externally changed output belongs to the external user.
-            if not self._intent_matches(eid, intent)[0]:
-                self._output_intents.pop(eid, None)
+        settled = intent and intent['generation'] == self._generation and intent['confirmed']
+        if settled and (after is None or after.state not in (STATE_ON, STATE_OFF)):
+            # An interrupted correction must not be replayed on reconnection.
+            self._external.disconnect(eid)
+            self._output_intents.pop(eid, None)
+        if (not own and not pending and time.monotonic() >= self._suppress_target_until
+                and eid in self._lights and before is not None and after is not None
+                and before.state in (STATE_ON, STATE_OFF) and after.state in (STATE_ON, STATE_OFF)
+                and not self._behaviors.own(context) and not self._sleep_own_context(context)):
+            attrs = set()
+            if after.state == STATE_ON:
+                if before.state == STATE_OFF or before.attributes.get('brightness') != after.attributes.get('brightness'):
+                    attrs.add('brightness')
+                if before.state == STATE_OFF or any(before.attributes.get(k) != after.attributes.get(k)
+                        for k in ('color_temp_kelvin','hs_color','rgb_color','xy_color','effect')):
+                    attrs.add('color')
+            if settled and (changed or attrs):
+                self._external.observe(eid, intent, after)
+            if not intent or (settled and differences(self._settings, intent, after)):
+                self._external_hold(attrs, 'external_report')
         self._check_output_intents()
         self._reconcile_idle(force=changed)
         self._publish_runtime_status()
@@ -1271,7 +1380,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._record('input_test_suppressed', source=signature, action=intent)
                 return
             publish_gesture(self, source, intent, synthetic=synthetic, count=count)
-            if self._is_added and self._settings.get('external_policy','adopt')=='adopt':
+            if self._is_added and self._follow_power():
                 self._reconcile_idle(force=not bool(source and source.get('remote_role') and intent == 'rotate'))
             self._dispatch_input_impl(signature, intent, synthetic=synthetic, source=source, count=count)
         except Exception as exc:
@@ -1490,10 +1599,9 @@ class SmartZone(LightEntity, RestoreEntity):
                               transition=0, reason=reason, relative_step=True)
             return True
         if kind == 'color_temp_step':
-            bounds = [(st.attributes.get('min_color_temp_kelvin') or 1800,
-                       st.attributes.get('max_color_temp_kelvin') or 10000)
+            bounds = [kelvin_bounds(st)
                       for eid in self._lights if (st := self.hass.states.get(eid))
-                      and 'color_temp' in self._reported_modes(st)]
+                      and self._capabilities(eid)[1]]
             low = max([1800, *(int(lo) for lo, _ in bounds)])
             high = min([10000, *(int(hi) for _, hi in bounds)])
             if low > high:
@@ -1543,13 +1651,59 @@ class SmartZone(LightEntity, RestoreEntity):
                           hold_off=action['type'] == 'delayed_off')
         return None
 
+    def _cancel_occupancy_limit(self):
+        if self._occupancy_cancel:
+            self._occupancy_cancel()
+        self._occupancy_cancel = self._occupancy_started = None
+
+    def _arm_occupancy_limit(self, started):
+        minutes = self._settings.get('motion_on_limit', 0)
+        if not minutes or self._occupancy_started is not None:
+            return
+        self._occupancy_started = started
+
+        @callback
+        def expire(_now):
+            if self._occupancy_started != started:
+                return
+            self._occupancy_cancel = self._occupancy_started = None
+            if (not self.management_enabled or not self._desired_on or self._behaviors.active
+                    or self._sleep_active or self._held_control or self._held_scheme_attributes()
+                    or time.monotonic() < max(self._manual_until, self._occupancy_suspended_until)):
+                return
+            sensor = self.hass.states.get(self._settings['motion_entity'])
+            self._occupancy_locked = sensor is None or sensor.state != STATE_OFF
+            if self._motion_task and not self._motion_task.done():
+                self._motion_task.cancel()
+            self._set_desired(False, reason='occupancy_limit')
+            self._record('occupancy_limit_reached', minutes=minutes)
+
+        remaining = max(0, min(minutes * 60, started + minutes * 60 - time.time()))
+        self._occupancy_cancel = async_call_later(self.hass, remaining, expire)
+
+    def _restore_occupancy_limit(self, attrs):
+        if (not self.management_enabled or not self._settings.get('motion_on_limit')
+                or attrs.get('occupancy_limit_sensor') != self._settings.get('motion_entity')):
+            return
+        sensor = self.hass.states.get(self._settings['motion_entity'])
+        self._occupancy_locked = (attrs.get('occupancy_limit_locked') is True
+                                  and (sensor is None or sensor.state != STATE_OFF))
+        started = attrs.get('occupancy_started')
+        if self._desired_on and not self._occupancy_locked and type(started) in (float, int) and started > 0:
+            self._arm_occupancy_limit(started)
+
     @callback
     def _occupancy_status(self):
-        return {'occupancy_suspended_seconds': max(0,round(self._occupancy_suspended_until-time.monotonic())),
+        return {**({'occupancy_started': self._occupancy_started,
+                    'occupancy_limit_locked': self._occupancy_locked,
+                    'occupancy_limit_sensor': self._settings.get('motion_entity')}
+                   if self._settings.get('motion_on_limit') else {}),
+                'occupancy_suspended_seconds': max(0,round(self._occupancy_suspended_until-time.monotonic())),
                 'occupancy_adaptive': bool(self._settings.get('motion_adaptive')),
                 'occupancy_current_timeout': round(self._motion_current_timeout)}
 
     def suspend_occupancy(self, minutes):
+        self._cancel_occupancy_limit()
         self._occupancy_suspended_until = time.monotonic()+minutes*60 if minutes else 0
         self._motion_vacant_since = None
         self._motion_recent_off = None
@@ -1572,10 +1726,15 @@ class SmartZone(LightEntity, RestoreEntity):
         if not self.management_enabled:
             return
         old, new = event.data.get('old_state'), event.data.get('new_state')
-        if old is None or new is None or not valid_transition(old.state, new.state):
-            return
         if input_test_active(self.hass, {'kind':'entity','entity_id':self._settings.get('motion_entity')}):
             self._record('input_test_suppressed', action='motion')
+            return
+        if self._occupancy_locked:
+            if new is not None and new.state == STATE_OFF:
+                self._occupancy_locked = False
+                self._record('occupancy_limit_rearmed')
+            return
+        if old is None or new is None or not valid_transition(old.state, new.state):
             return
         self._record('motion_state_changed', publish=False,
                      previous=old.state, state=new.state)
@@ -1747,7 +1906,7 @@ class SmartZone(LightEntity, RestoreEntity):
 
     def _set_desired(self, desired_on: bool, *, brightness_pct: int | None = None,
                      kelvin: int | None = None, transition: float | None = None,
-                     apply_color_temperature: bool | None = None,
+                     apply_color_temperature: bool | None = None, scene_outputs=None,
                      reason: str = 'virtual_light', avoid_startup: bool = False,
                      slow_off: bool = False, hold_off: bool = False, relative_step: bool = False, hold_step: bool = False) -> None:
         if not self.management_enabled and reason != 'virtual_light':
@@ -1767,6 +1926,7 @@ class SmartZone(LightEntity, RestoreEntity):
             else: self._behaviors.interrupt(reason)
         if avoid_startup and self._needs_adopt:
             return
+        self._color_effect.stop('new_command' if desired_on else 'off')
         self.cancel_sleep_fade(reason)
         active = self._schedule_values()
         profile_b, profile_k = active.brightness, active.kelvin
@@ -1788,6 +1948,11 @@ class SmartZone(LightEntity, RestoreEntity):
         self._brightness_pct = int(clamp(brightness_pct if brightness_pct is not None else profile_b, 1, 100))
         if apply_color_temperature is not False:
             self._kelvin = int(clamp(kelvin if kelvin is not None else profile_k, 1800, 10000))
+        if reason == 'motion' and desired_on:
+            if not self._desired_on:
+                self._arm_occupancy_limit(time.time())
+        elif not desired_on or reason != 'schedule':
+            self._cancel_occupancy_limit()
         self._desired_on = bool(desired_on or slow_off)
         if slow_off:
             self._sleep_sync_brightness()
@@ -1803,6 +1968,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._output_intents.clear()
         if self._output_repair_task and not self._output_repair_task.done():
             self._output_repair_task.cancel()
+        self._scene_outputs = scene_outputs or {}
         self._scheme_color_override = ((self._generation, apply_color_temperature)
                                        if apply_color_temperature is not None else None)
         self._cancel_pending_verification()
@@ -1876,6 +2042,10 @@ class SmartZone(LightEntity, RestoreEntity):
         No output service is called just because the integration starts.
         """
         try:
+            if self._color_effect.task:
+                await asyncio.gather(self._color_effect.task,return_exceptions=True)
+                if self._generation != generation:
+                    return
             if desired:
                 if not await self._ensure_power(generation):
                     self._record('bulb_command_skipped', reason='relay_unavailable')
@@ -2025,15 +2195,141 @@ class SmartZone(LightEntity, RestoreEntity):
                              requested_state='on' if desired else 'off')
         return generation == self._generation
 
+    def _fade_plan(self, entity_id, state, tuning, desired, fade, slow_off):
+        dimmable, color_temp, transition = self._capabilities(entity_id)
+        strategy = tuning.get('fade_strategy', 'auto')
+        origin = 'individual light'
+        if strategy == 'auto':
+            strategy = self._settings.get('fade_strategy', 'auto')
+            origin = 'lighting scheme' if self._settings.get('active_lighting_scheme') else 'light default'
+        if strategy == 'auto':
+            strategy = 'native' if desired else 'hybrid'
+            origin += ' / automatic'
+        configured_fade = fade
+        if not slow_off:
+            if strategy == 'instant':
+                fade = 0
+            if not transition and strategy != 'software':
+                fade = 0
+        # Describe the branch actually taken, not the configured label.
+        if not desired and state.state == STATE_OFF:
+            method, explanation = 'already_off', 'Output already OFF'
+        elif slow_off:
+            stepped = not self._hold_off and dimmable and isinstance(state.attributes.get('brightness'), (int, float))
+            method = 'timed_steps' if stepped else 'delayed_off'
+            explanation = 'Timed OFF overrides normal fade method' if stepped or self._hold_off else 'No usable brightness for timed fade; wait then OFF'
+        elif strategy == 'software' and dimmable and fade > 0:
+            method, explanation = 'software', 'Software brightness steps'
+        elif fade <= 0 or not transition:
+            method = 'instant'
+            explanation = 'No native transition support' if not transition and configured_fade > 0 and strategy != 'instant' else 'Zero duration or instant setting' if fade <= 0 else 'Software steps require dimming'
+        elif desired and strategy == 'two_step' and dimmable and state.state == STATE_OFF:
+            method, explanation = 'two_step', 'Start at minimum brightness, then native fade'
+        elif not desired and strategy in ('hybrid', 'two_step') and dimmable:
+            method, explanation = 'hybrid', 'Dim to minimum, then OFF'
+        else:
+            method, explanation = 'native', 'Native transition command'
+        decision = {'at': dt_util.utcnow().isoformat(), 'direction': 'on' if desired else 'off',
+                    'method': method, 'strategy': strategy, 'origin': origin, 'reason': explanation,
+                    'seconds': 0 if method in ('instant', 'already_off') else fade}
+        return dimmable, color_temp, transition, strategy, fade, decision
+
+    def _on_payload(self, state, tuning, dimmable, color_temp, generation, entity_id=None):
+        value = getattr(self,'_scene_outputs',{}).get(entity_id,{})
+        target_b, target_k = scaled_profile(value.get('brightness',self._brightness_pct),
+                                            value.get('kelvin',self._kelvin), tuning)
+        attrs = {'brightness_pct': target_b} if dimmable else {}
+        override = self._scheme_color_override
+        apply_color = (override[1] if override and override[0] == generation
+                       else self._settings.get('set_color_temperature', True))
+        if color_temp and apply_color:
+            attrs['color_temp_kelvin'] = int(clamp(target_k, *kelvin_bounds(state)))
+        return target_b, attrs
+
+    def _group_plan(self, targets, desired, fade, generation):
+        if (len(targets) < 2 or generation != self._generation
+                or self._sleep_active or generation == self._slow_off_generation
+                or self._hold_off or not self._is_added
+                or (desired and any(not self.hass.states.is_state(e, STATE_ON)
+                                    for e in self._relay_outputs))):
+            return None
+        group = find_group(self.hass, targets, self._bridge_inventory)
+        if not group:
+            return None
+        grouped = self.hass.states.get(group)
+        modes = reported_modes(grouped)
+        caps = runtime_capabilities(grouped)
+        if not modes or grouped.attributes.get('supported_features') is None:
+            return None
+        payload = None
+        decisions = {}
+        for eid in targets:
+            state = self.hass.states.get(eid)
+            tuning = self._settings.get('per_light', {}).get(eid, {})
+            if (not state or state.state not in (STATE_ON, STATE_OFF)
+                    or tuning.get('extra_delay_ms') or reported_modes(state) != modes
+                    or state.attributes.get('supported_features') is None
+                    or runtime_capabilities(state) != caps or self._capabilities(eid) != caps
+                    or (caps[1] and kelvin_bounds(state) != kelvin_bounds(grouped))):
+                return None
+            duration = fade_duration(self._settings, eid, desired, fade)
+            dim, temp, _, _, duration, decision = self._fade_plan(
+                eid, state, tuning, desired, duration, False)
+            if decision['method'] not in ('instant', 'native'):
+                return None
+            attrs = self._on_payload(state, tuning, dim, temp, generation)[1] if desired else {}
+            if duration > 0:
+                attrs['transition'] = duration
+            if payload is not None and attrs != payload:
+                return None
+            payload = attrs
+            decisions[eid] = decision
+        return group, payload, decisions
+
+    async def _apply_group(self, plan, desired, generation):
+        group, payload, decisions = plan
+        grace = payload.get('transition', 0)
+        attrs = {key: value for key, value in payload.items() if key != 'transition'}
+        self._last_fade_decisions.update(decisions)
+        for eid in decisions:
+            self._begin_feedback(eid, desired, attrs, generation, grace)
+            self._remember_output_intent(eid, desired, attrs, generation, grace)
+        try:
+            await self._service(group, 'turn_on' if desired else 'turn_off', **payload)
+            self._record('group_command_sent', light=group, count=len(decisions))
+        except Exception as exc:
+            # Delivery may be partial. Only retry unconfirmed members.
+            self._record('group_command_error', light=group, error=str(exc))
+
+        async def verify(eid):
+            if generation == self._generation and await self._verify_output(
+                    'light', eid, desired, attrs, generation, grace=grace):
+                self._report_success(eid)
+
+        async with asyncio.TaskGroup() as tasks:
+            for eid in decisions:
+                tasks.create_task(verify(eid))
+
     async def _apply_lights(self, desired: bool, fade: float, generation: int) -> None:
         targets = list(self._lights)
         if not desired and self._settings.get('reverse_off', True):
             targets.reverse()
         spacing = float(self._settings.get('delay_ms', 0)) / 1000
         try:
+            if not spacing and not getattr(self,'_scene_outputs',None) and self._settings.get('native_group_commands'):
+                try:
+                    plan = self._group_plan(targets, desired, fade, generation)
+                except Exception:
+                    _LOGGER.debug('Cannot verify native group', exc_info=True)
+                    plan = None
+                if plan:
+                    await self._apply_group(plan, desired, generation)
+                    return
             async with asyncio.TaskGroup() as group:
                 for index, target in enumerate(targets):
-                    group.create_task(self._apply_one(target, desired, fade,
+                    scene = getattr(self,'_scene_outputs',{}).get(target)
+                    on = desired and (not scene or bool(scene['brightness']))
+                    group.create_task(self._apply_one(target, on, fade,
                                                        index * spacing, generation))
         except asyncio.CancelledError:
             raise
@@ -2043,15 +2339,8 @@ class SmartZone(LightEntity, RestoreEntity):
             _LOGGER.exception('Smart zone %s failed', self._attr_name)
 
     def _capabilities(self, entity_id: str) -> tuple[bool, bool, bool]:
-        state = self.hass.states.get(entity_id)
-        if state is None:
-            return False, False, False
-        modes = self._reported_modes(state)
-        brightness = state.attributes.get('brightness')
-        dimmer = bool(modes - {'onoff'}) if modes else (isinstance(brightness, (int, float)) and math.isfinite(brightness) and brightness > 0)
-        kelvin = 'color_temp' in modes
-        transition = bool(int(state.attributes.get('supported_features', 0)) & int(LightEntityFeature.TRANSITION))
-        return dimmer, kelvin, transition
+        return runtime_capabilities(self.hass.states.get(entity_id),
+                                    self._settings.get('per_light', {}).get(entity_id))
 
     async def _service(self, entity_id: str, operation: str, **attrs: Any) -> None:
         await self._output_service('light', entity_id, operation, **attrs)
@@ -2078,12 +2367,25 @@ class SmartZone(LightEntity, RestoreEntity):
 
     def _cancel_pending_verification(self) -> None:
         """Retire in-flight status when a newer generation owns the outputs."""
+        self._feedback.cancel_all()
+        self._external.reset()
         self._verification = {
             eid: {**value, 'status': 'cancelled'} if value.get('status') == 'pending' else value
             for eid, value in self._verification.items()
         }
 
+    def _begin_feedback(self, eid, desired, attrs, generation, fade=0):
+        if self._is_added and generation == self._generation:
+            matched, _ = self._intent_matches(eid, {
+                'state': STATE_ON if desired else STATE_OFF, 'attrs': attrs})
+            self._feedback.begin(eid, generation, dt_util.utcnow(), matched, fade)
+
+    def _finish_feedback(self, eid, generation, status):
+        if status != 'pending':
+            self._feedback.finish(eid, generation, status, self.hass.states.get(eid), dt_util.utcnow())
+
     def _intent_status(self, eid, intent, status, **detail):
+        self._finish_feedback(eid, intent['generation'], status)
         self._verification[eid] = {'status': status, 'requested_state': intent['state'],
                                    'attempts': intent['attempts'] + 1, 'expected': intent['attrs'],
                                    'at': dt_util.utcnow().isoformat(), **detail}
@@ -2099,6 +2401,7 @@ class SmartZone(LightEntity, RestoreEntity):
         if not self._is_added:
             return
         if self._behaviors.active or self._behaviors.restoring or self._wake_test.running:
+            self._feedback.cancel_all()
             self._output_intents.clear()
             return
         if (self._hold_dim or self._sleep_active
@@ -2117,6 +2420,15 @@ class SmartZone(LightEntity, RestoreEntity):
                 # Never power up a supply just to reconcile a bulb.
                 continue
             if self._is_missing(eid):
+                self._finish_feedback(eid, intent['generation'], 'unavailable')
+                continue
+            if intent['confirmed']:
+                if self.management_enabled and intent.get('settling'):
+                    repair = self._external.evaluate(eid, intent, self.hass.states.get(eid))
+                    if repair:
+                        self._output_repair_task = self.hass.async_create_task(
+                            self._correct_external(eid, intent, repair))
+                        return
                 continue
             ok, reason = self._intent_matches(eid, intent)
             if ok:
@@ -2139,6 +2451,39 @@ class SmartZone(LightEntity, RestoreEntity):
             self._output_repair_task = self.hass.async_create_task(self._repair_output_intent(eid, intent))
             return
 
+    async def _correct_external(self, eid, intent, repair):
+        try:
+            if (not self._is_added or not self.management_enabled
+                    or self._output_intents.get(eid) is not intent or intent['generation'] != self._generation
+                    or self._is_missing(eid) or intent.get('settling') or eid in self._external.paused
+                    or any(not self.hass.states.is_state(r, STATE_ON) for r in self._relay_outputs)
+                    or self._hold_dim or self._sleep_active or self._wake_test.running
+                    or self._behaviors.active or self._behaviors.restoring):
+                return
+            current = differences(self._settings, intent, self.hass.states.get(eid))
+            fields = repair.keys() & current.keys()
+            if not fields:
+                return
+            if 'off' in fields and intent['generation'] == self._profile_refresh_generation:
+                self._external.rows[eid, 'off']['outcome'] = 'suspended'
+                return
+            payload = {ATTRS[k]: repair[k] for k in fields if k in ATTRS}
+            if 'off' in fields:
+                payload = dict(intent['attrs'])
+            for field in fields:
+                row = self._external.rows[eid, field]
+                row['attempts'] += 1
+                row['outcome'] = 'correcting'
+            attempt = max(self._external.rows[eid, k]['attempts'] for k in fields)
+            intent.update(settling=True, ready=time.monotonic() + self._settings['verify_timeout'] + 2 ** attempt)
+            self._record('external_correction', light=eid, attributes=sorted(fields), attempt=attempt)
+            await self._service(eid, 'turn_off' if 'on' in fields else 'turn_on', **payload)
+        except Exception as exc:
+            self._report_failure(eid, str(exc))
+        finally:
+            self._schedule_state_reconcile()
+            self._publish_runtime_status()
+
     async def _repair_output_intent(self, eid, intent):
         try:
             if (self._output_intents.get(eid) is not intent or intent['generation'] != self._generation
@@ -2154,6 +2499,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._output_intents.pop(eid, None)
                 return
             self._intent_status(eid, intent, 'pending')
+            self._feedback.retry(eid, intent['generation'])
             self._record('output_reconcile_retry', light=eid, attempt=intent['attempts'])
             await self._service(eid, 'turn_on' if intent['state'] == STATE_ON else 'turn_off', **intent['attrs'])
         except asyncio.CancelledError:
@@ -2189,6 +2535,10 @@ class SmartZone(LightEntity, RestoreEntity):
         attempts = 0
         def status(value, **kw):
             if generation != self._generation: return
+            if domain == 'light':
+                if value == 'confirmed' and eid in self._output_intents:
+                    self._output_intents[eid].update(confirmed=True, attempts=0, failed=False)
+                self._finish_feedback(eid, generation, value)
             self._verification[eid] = {'status':value,'requested_state':wanted,'attempts':attempts+1,
                 'expected':expected,'at':dt_util.utcnow().isoformat(),**kw}
             self._publish_runtime_status()
@@ -2223,6 +2573,8 @@ class SmartZone(LightEntity, RestoreEntity):
                     self._report_failure(eid,'output or supply no longer ready');return False
                 attempts += 1
                 status('pending')
+                if domain == 'light':
+                    self._feedback.retry(eid, generation)
                 self._record('output_retry',light=eid,attempt=attempts+1)
                 # Explicit terminal command only; never toggle or cycle a supply.
                 await self._output_service(domain,eid,'turn_on' if desired else 'turn_off',**expected)
@@ -2279,57 +2631,16 @@ class SmartZone(LightEntity, RestoreEntity):
                         'confirmed': False, 'attempts': 0, 'failed': False}
                 self._report_failure(entity_id, 'unavailable')
                 return
-            dimmable, color_temp, transition = self._capabilities(entity_id)
-            strategy = tuning.get('fade_strategy', 'auto')
-            origin = 'individual light'
-            if strategy == 'auto':
-                strategy = self._settings.get('fade_strategy', 'auto')
-                origin = 'lighting scheme' if self._settings.get('active_lighting_scheme') else 'light default'
-            if strategy == 'auto':
-                strategy = 'native' if desired else 'hybrid'
-                origin += ' / automatic'
-            configured_fade = fade
-            if not slow_off:
-                if strategy == 'instant':
-                    fade = 0
-                if not transition and strategy != 'software':
-                    fade = 0
-            # Describe the branch actually taken, not the configured label.
-            if not desired and state.state == STATE_OFF:
-                method, explanation = 'already_off', 'Output already OFF'
-            elif slow_off:
-                stepped = not self._hold_off and dimmable and isinstance(state.attributes.get('brightness'), (int, float))
-                method = 'timed_steps' if stepped else 'delayed_off'
-                explanation = 'Timed OFF overrides normal fade method' if stepped or self._hold_off else 'No usable brightness for timed fade; wait then OFF'
-            elif strategy == 'software' and dimmable and fade > 0:
-                method, explanation = 'software', 'Software brightness steps'
-            elif fade <= 0 or not transition:
-                method = 'instant'
-                explanation = 'No native transition support' if not transition and configured_fade > 0 and strategy != 'instant' else 'Zero duration or instant setting' if fade <= 0 else 'Software steps require dimming'
-            elif desired and strategy == 'two_step' and dimmable and state.state == STATE_OFF:
-                method, explanation = 'two_step', 'Start at minimum brightness, then native fade'
-            elif not desired and strategy in ('hybrid', 'two_step') and dimmable:
-                method, explanation = 'hybrid', 'Dim to minimum, then OFF'
-            else:
-                method, explanation = 'native', 'Native transition command'
-            decision = {'at': dt_util.utcnow().isoformat(), 'direction': 'on' if desired else 'off',
-                        'method': method, 'strategy': strategy, 'origin': origin, 'reason': explanation,
-                        'seconds': 0 if method in ('instant', 'already_off') else fade}
+            dimmable, color_temp, transition, strategy, fade, decision = self._fade_plan(
+                entity_id, state, tuning, desired, fade, slow_off)
             self._last_fade_decisions[entity_id] = decision
             self._record('fade_method_selected', light=entity_id, **{k:v for k,v in decision.items() if k != 'at'})
             verify_attrs = {}
             grace = 0
             if desired:
-                target_b, target_k = scaled_profile(self._brightness_pct, self._kelvin, tuning)
-                attrs = {'brightness_pct': target_b} if dimmable else {}
-                override = self._scheme_color_override
-                apply_color = (override[1] if override and override[0] == generation
-                               else self._settings.get('set_color_temperature', True))
-                if color_temp and apply_color:
-                    minimum = int(state.attributes.get('min_color_temp_kelvin') or 1800)
-                    maximum = int(state.attributes.get('max_color_temp_kelvin') or 10000)
-                    attrs['color_temp_kelvin'] = int(clamp(target_k, minimum, maximum))
+                target_b, attrs = self._on_payload(state, tuning, dimmable, color_temp, generation, entity_id)
                 verify_attrs = dict(attrs)
+                self._begin_feedback(entity_id, True, verify_attrs, generation, fade)
                 self._remember_output_intent(entity_id, True, verify_attrs, generation, fade)
                 if strategy == 'software' and dimmable and fade > 0:
                     await self._software_fade(entity_id, target_b, fade, generation, turn_off=False, attrs=attrs)
@@ -2344,6 +2655,7 @@ class SmartZone(LightEntity, RestoreEntity):
                     await self._service(entity_id, 'turn_on', **attrs)
                     grace = attrs.get('transition',0)
             else:
+                self._begin_feedback(entity_id, False, {}, generation, fade)
                 self._remember_output_intent(entity_id, False, {}, generation, fade)
                 if state.state == STATE_OFF:
                     if await self._verify_output('light',entity_id,False,{},generation): self._report_success(entity_id)
@@ -2368,6 +2680,7 @@ class SmartZone(LightEntity, RestoreEntity):
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            self._finish_feedback(entity_id, generation, 'failed')
             _LOGGER.exception('Failed to control %s in zone %s', entity_id, self._attr_name)
             self._report_failure(entity_id, str(exc))
 

@@ -125,6 +125,57 @@ with sync_playwright() as pw:
     assert page.evaluate("calls.filter(c=>c.action==='start'&&c.confirm&&c.plan_id==='p').length")==1
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
+    # Editor feedback. Preview the policy separately from current registry state.
+    page.evaluate("""()=>{
+      panel._entry.light_entity_ids={room:'light.virtual'};
+      panel._entry.visibility_policy={default:'hide',overrides:{r:'visible'}};
+      panel._entry.visibility_entities=[{entity_id:'switch.power',registry_id:'r',eligible:true}];
+      Object.assign(panel._draft,{lighting_type:'SMART_RELAY_SMART_LIGHT',relay_outputs:['switch.power'],
+        keep_relay_power:true,day_kelvin:6200,fade_in:2,set_color_temperature:true});
+      panel.addEventListener('hass-more-info',e=>window.opened=e.detail.entityId);
+      panel._render();
+      panel.shadowRoot.querySelectorAll('details').forEach(e=>e.open=true);
+    }""")
+    visibility=page.locator('[data-visibility-summary]').inner_text()
+    assert 'Hide in HA' in visibility and 'Leave visible in HA' in visibility and 'Exception' in visibility
+    assert page.locator('[data-power-policy] [data-field=keep_relay_power]').is_checked()
+    assert page.locator('[data-scroll=relay-power-settings]').is_visible()
+    for eid in ['light.virtual','light.rgb','switch.power']:
+        page.locator(f'[data-more-info="{eid}"]').first.click()
+        assert page.evaluate('window.opened')==eid
+    summary=page.locator('[data-profile-support]')
+    assert 'White temperature' in summary.inner_text()
+    assert '6000 K' in summary.inner_text()
+    assert page.locator('[data-field=day_kelvin]').is_enabled()
+    page.evaluate("""()=>{
+      const d=panel._draft;
+      d.lights=['light.rgb'];
+      d.per_light={'light.rgb':{cap_brightness:false,cap_transition:false}};
+      panel._render();
+    }""")
+    page.wait_for_function("""()=>panel.shadowRoot.querySelector('[data-field=day_kelvin]').disabled""")
+    for field in ('day_brightness','set_color_temperature','fade_in','fade_strategy'):
+        assert page.locator('[data-field="'+field+'"]').is_disabled(),field
+    assert page.locator('[data-tune-key="fade_out"]').is_disabled()
+    assert 'Fades will be instant' in summary.text_content()
+    assert page.evaluate('panel._draft.day_kelvin')==6200
+    page.evaluate("""()=>{
+      panel._draft.per_light['light.rgb'].cap_brightness=true;
+      panel._render();
+    }""")
+    assert page.locator('[data-field=fade_strategy] option[value=native]').is_disabled()
+    assert page.locator('[data-field=fade_strategy] option[value=software]').is_enabled()
+    assert page.locator('[data-field=day_brightness]').is_enabled()
+    assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
+    page.evaluate("""()=>{
+      panel._draft.scheme_id='shared';
+      panel._sharedProfiles=[{id:'shared',name:'Shared',settings:{set_color_temperature:true,fade_in:3}}];
+      panel._render();
+    }""")
+    page.wait_for_function("""()=>panel.shadowRoot.querySelector('[data-profile-support]').textContent.includes('White temperature')""")
+    assert 'Fades will be instant' in summary.text_content()
+    assert page.locator('[data-field=day_brightness]').count()==0
+    assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not errors, errors
     browser.close()
     print('First-run UI: checklist, mobile, new light editor, no unintended save passed.')

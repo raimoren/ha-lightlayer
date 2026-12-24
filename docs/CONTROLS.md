@@ -215,3 +215,11 @@ Rainbow prefers a native loop with a stop option. Keep last color and
 brightness uses software steps so the last color stays fixed. Software
 effects send at most one animation frame every two seconds. Only one effect
 runs per managed light.
+
+## Physical outputs and lighting schemes
+
+In the light editor, open **Light**. Select an entity ID to open its Home Assistant details. **Replace this bulb** or **Replace this relay** lets you compare a replacement before confirming. The virtual light and scheme stay in place. Check any external automations referencing the old physical entity separately.
+
+For smart bulbs with a supply relay, turning the light on restores the supply first. **Power settings** controls whether the relay stays on when the bulbs turn off. Device visibility lists defaults and individual exceptions. Hidden outputs still work in LightLayer.
+
+**Lighting scheme** lists limitations per bulb. A mixed group keeps settings that at least one bulb can use. An unsupported setting is disabled without clearing the saved value. If native transitions are unavailable on a dimmable bulb, select Software steps to enable fade durations.

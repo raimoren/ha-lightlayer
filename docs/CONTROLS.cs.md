@@ -94,3 +94,11 @@ z profilu s 80 % a 3000 K dostanete 40 % a 2700 K. Individuální měřítko
 2700 K. Vymazáním individuální hodnoty obnovíte dědění. Žárovky bez role
 si ponechají vlastní úpravy. Náhled ukáže jednotlivé části dne před uložením.
 Nepodporované hodnoty se vynechají a teplota bílé respektuje limity zařízení.
+
+## Fyzické výstupy a světelné profily
+
+V editoru světla otevřete část **Světlo**. Kliknutím na ID entity otevřete její detail v Home Assistantu. Volby **Vyměnit tuto žárovku** a **Vyměnit toto relé** umožní před potvrzením porovnat nové zařízení s původním. Virtuální světlo i profil zůstanou zachované. Automatizace mimo LightLayer, které odkazují přímo na původní zařízení, zkontrolujte zvlášť.
+
+Pokud chytré žárovky napájí relé, LightLayer ho při rozsvícení podle potřeby zapne. V části **Nastavení napájení** určíte, zda má relé zůstat zapnuté po zhasnutí. Přehled viditelnosti ukazuje výchozí nastavení i výjimky pro jednotlivé entity. Skryté výstupy může LightLayer dál ovládat.
+
+U profilu najdete omezení jednotlivých žárovek. Ve skupině zůstávají dostupné volby, které využije alespoň jedna žárovka. U nepodporované volby se uložená hodnota zachová. Pokud stmívatelná žárovka neumí vlastní přechody, vyberte softwarové kroky a nastavte dobu přechodu.

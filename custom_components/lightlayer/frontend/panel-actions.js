@@ -114,6 +114,132 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     return rows.length?`<details class="card" data-output-feedback><summary>${this._html("Output feedback")}</summary>
       <p class="hint">${this._html("Last 20 results per bulb since startup. Times include fades and retries. HA state reports cannot confirm physical brightness.")}</p>${rows.join('')}</details>`:'';
   },
+  _haLink(id){
+    if(!id)return '';
+    return `<button type="button" class="quick-link" data-more-info="${esc(id)}" title="${this._html("Open HA entity details")}" style="overflow-wrap:anywhere;white-space:normal;text-align:left">${esc(id)} ↗</button>`;
+  },
+  _outputVisibility(){
+    const d=this._draft,policy=this._visibilityPolicy(),rows=this._entry?.visibility_entities||[];
+    const fallback=id=>policy.default==='zone'?(id.startsWith('light.')?d.hide_managed_lights:d.hide_managed_relays):policy.default==='hide';
+    const label=hide=>hide?this._t("Hide in HA"):this._t("Leave visible in HA");
+    const groups=[['light.',d.lights,this._t("Smart bulbs")],['switch.',d.relay_outputs,this._t("Relays")]].filter(([,ids])=>ids?.length);
+    const defaults=groups.map(([prefix,,name])=>name+' · '+label(fallback(prefix))).join(' / ');
+    return `<div data-visibility-summary><p><strong>${this._html("Default visibility")}</strong> · ${esc(defaults)}</p>
+      ${groups.flatMap(([,ids])=>ids.map(id=>{
+        const row=rows.find(x=>x.entity_id===id),meta=this._entityMeta?.[id];
+        const override=policy.overrides?.[row?.registry_id||meta?.registry_id]||row?.override||'inherit';
+        const hide=override==='inherit'?fallback(id):override==='hide';
+        const status=hide&&row?.eligible===false?this._t("Cannot hide yet"):
+          hide&&!row?this._t("Hide once the virtual light is available"):label(hide);
+        return `<div class="meta">${this._haLink(id)} · ${esc(status)}${override!=='inherit'?' · '+this._html("Exception"):''}${!hide&&(row?.hidden_by||meta?.hidden_by)?' · '+this._html("Currently hidden in HA"):''}</div>`;
+      })).join('')}</div>`;
+  },
+  _powerPolicy(){
+    return `<div data-power-policy><b>${this._html("When turning on")}</b>
+      <p class="hint">${this._html("If the supply relay is off, LightLayer turns it on and waits for the bulbs to reconnect. Restarting HA alone does not turn it on.")}</p>
+      <b>${this._html("When turning off")}</b>
+      ${this._field('keep_relay_power',this._t("Keep bulbs powered when switching lights OFF"),'check')}
+      <p class="hint">${this._html("If unchecked, the relay switches off after the bulbs.")}</p></div>`;
+  },
+  _profileSupport(lights){
+    const root=this.shadowRoot,d=this._draft;
+    if(!lights||!d?.lights?.length)return;
+    const v=this._effectiveFadeSettings(d).settings,notes=[];
+    const rows=d.lights.map(id=>{
+      const c=lights[id]||{},t=d.per_light?.[id]||{};
+      const dim=t.cap_brightness??(c.available?c.brightness:null);
+      const temp=t.cap_temperature??(c.available?c.color_temperature:null);
+      const native=t.cap_transition??(c.available?c.native_transition:null);
+      const role=d.output_roles?.[t.role]||{},missing=[];
+      if(dim===false)missing.push(this._t("Brightness will not be applied"));
+      if(v.set_color_temperature!==false){
+        if(temp===false)missing.push(this._t("White temperature will not be applied"));
+        else if(temp){
+          const offset=Number(t.kelvin_offset??role.kelvin_offset??0);
+          const periods=v.schedule_periods?.length?v.schedule_periods.map(p=>p.kelvin):['day','evening','night'].map(k=>v[k+'_kelvin']);
+          const low=c.min_color_temp_kelvin??1800,high=c.max_color_temp_kelvin??10000;
+          if(periods.some(k=>Number(k)+offset<low||Number(k)+offset>high))
+            missing.push(this._t("Temperature limited to {0}–{1} K",{0:low,1:high}));
+        }
+      }
+      const method=t.fade_strategy&&t.fade_strategy!=='auto'?t.fade_strategy:v.fade_strategy||'auto';
+      const hasFade=['fade_in','fade_out'].some(k=>Number(t[k]!=null&&t[k]>=0?t[k]:v[k])>0);
+      if(hasFade&&method!=='instant'){
+        if(method==='software'?dim===false:native===false)missing.push(dim===true?
+          this._t("Fades will be instant. Choose Software steps to fade this bulb."):this._t("Fades will be instant"));
+        else if(dim===false&&['two_step','hybrid'].includes(method))missing.push(this._t("Dimming step skipped"));
+      }
+      if(!c.available)missing.push(this._t("Unavailable"));
+      else if(dim==null||temp==null||native==null)missing.push(this._t("Some capabilities are unknown"));
+      if(missing.length)notes.push(this._entityName(id)+' · '+missing.join(' · '));
+      return {id,dim,temp,native,role:t.role,method};
+    });
+    const box=root.querySelector('[data-profile-support]');
+    if(box){
+      box.hidden=!notes.length;
+      box.textContent=notes.length?[this._t("Profile limitations by bulb"),...notes].join('\n'):'';
+    }
+    const possible=(row,method)=>method==='software'?row.dim!==false:
+      ['two_step','hybrid'].includes(method)?row.dim!==false&&row.native!==false:
+      method==='native'?row.native!==false:true;
+    for(const input of root.querySelectorAll('[data-tune-key],[data-role-key],[data-field],[data-schedule-scope="local"][data-period-field]')){
+      const x=input.dataset,key=x.tuneKey||x.roleKey||x.periodField||x.field;
+      const scope=x.tuning?rows.filter(r=>r.id===x.tuning):x.roleKey?rows.filter(r=>r.role===x.roleName):rows;
+      if(!scope.length)continue;
+      const noDim=scope.every(r=>r.dim===false),noTemp=scope.every(r=>r.temp===false);
+      const noFade=scope.every(r=>r.native===false&&r.dim===false);
+      if(['brightness','brightness_scale','day_brightness','evening_brightness','night_brightness'].includes(key))input.disabled=noDim;
+      else if(['kelvin','kelvin_offset','set_color_temperature','day_kelvin','evening_kelvin','night_kelvin'].includes(key))input.disabled=noTemp;
+      else if(['fade_in','fade_out'].includes(key))input.disabled=scope.every(r=>
+        r.method==='instant'||(r.method==='software'?r.dim===false:r.native===false));
+      else if(['min_brightness','fade_start_delay_ms'].includes(key))input.disabled=noDim;
+      else if(key==='fade_strategy'){
+        input.disabled=noFade;
+        for(const option of input.options)option.disabled=!scope.some(r=>possible(r,option.value));
+      }
+    }
+  },
+  _refreshOutputCapabilities(){
+    const root=this.shadowRoot,box=root?.querySelector?.('[data-output-capabilities]')||root?.querySelector?.('[data-profile-support]');
+    const ids=this._draft?.lights||[];
+    if(!box||!ids.length){this._outputDiscovery=null;return;}
+    // Ignore ordinary brightness updates and unrelated Home Assistant events.
+    const signature=JSON.stringify(ids.map(id=>{
+      const s=this._hass?.states?.[id],a=s?.attributes||{};
+      return [id,['on','off'].includes(s?.state),a.supported_color_modes,a.supported_features,
+        a.min_color_temp_kelvin,a.max_color_temp_kelvin,Number.isFinite(a.brightness)&&a.brightness>0&&a.brightness<=255];
+    }));
+    const previous=this._outputDiscovery;
+    if(previous?.box===box&&previous.signature===signature)return;
+    const response=previous?.signature===signature?previous.response:
+      this._ws('light_capabilities',{entity_ids:[...ids]});
+    const request={box,signature,response};
+    this._outputDiscovery=request;
+    this._profileSupport(Object.fromEntries(ids.map(id=>[id,{available:true}])));
+    box.hidden=false;
+    box.textContent=this._t("Reading light capabilities…");
+    response.then(({lights})=>{
+      if(this._outputDiscovery!==request)return;
+      if(!lights||!ids.every(id=>lights[id]))throw Error('Missing output metadata');
+      if(box.hasAttribute("data-output-capabilities"))box.textContent=this._t("Capabilities reported by Home Assistant")+'\n'+this._outputCapabilities(ids,lights);
+      this._previewRoles(lights);
+      for(const select of root.querySelectorAll('[data-cap-id]')){
+        const value=lights[select.dataset.capId]?.[select.dataset.feature];
+        select.options[0].textContent=this._t("Automatic")+' · '+(value==null?this._t("Unknown"):value?this._t("Supported"):this._t("Unsupported"));
+      }
+      request.lights=lights;
+      this._profileSupport(lights);
+    }).catch(()=>{
+      if(this._outputDiscovery!==request)return;
+      const summary=root.querySelector('[data-profile-support]');
+      if(summary && summary!==box)summary.hidden=true;
+      box.textContent=this._t("Could not read capabilities.");
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='btn';retry.textContent=this._t("Retry");
+      retry.onclick=()=>{this._outputDiscovery=null;this._refreshOutputCapabilities();};
+      box.append(' ',retry);
+    });
+  },
   _capabilityEditor(id,t){
     const fields=[['cap_brightness','brightness',this._t("Dimming")],
       ['cap_temperature','color_temperature',this._t("White temperature")],
@@ -510,7 +636,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
       if(x.dataset.field==='area_id')this._setAreaSelection(x.value);
       else this._draft[x.dataset.field]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
-      if(x.dataset.field==='lighting_type')this._error='';this._dirty=true;if(['area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume','external_policy','external_on','external_off','external_brightness','external_temperature'].includes(x.dataset.field))this._render();else this._updateSave();}));
+      if(x.dataset.field==='lighting_type')this._error='';this._dirty=true;if(['hide_managed_lights','hide_managed_relays','area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume','external_policy','external_on','external_off','external_brightness','external_temperature'].includes(x.dataset.field))this._render();else this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-recipe-policy]').forEach(x=>x.addEventListener('change',()=>{
       const link=(this._draft.recipe_links||[]).find(l=>l.group===x.dataset.recipePolicy);if(!link)return;
       if(x.value==='auto'&&!window.confirm(this._t("Automatically apply compatible library mapping updates when the overview or switch library is opened? The controller may reload and active timers may stop."))){x.value=link.policy;return;}

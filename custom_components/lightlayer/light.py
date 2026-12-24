@@ -345,6 +345,7 @@ class SmartZone(LightEntity, RestoreEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
             'management_enabled': self.management_enabled,
+            'lightlayer_controller': self._entry_id,
             'desired_state': 'on' if self._desired_on else 'off',
             'observed_state': self._observed_state(),
             'keep_relay_power': self._keep_relay_power(),

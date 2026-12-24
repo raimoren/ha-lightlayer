@@ -72,7 +72,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_panel_data, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -3427,3 +3427,55 @@ async def ws_initial_setup(hass, connection, msg):
         connection.send_result(msg['id'], progress)
     except ValueError as exc:
         connection.send_error(msg['id'], 'invalid_config', str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/dashboard_view',
+    vol.Required('entry_id'): str,
+    vol.Required('operation'): str,
+    vol.Optional('options'): dict,
+    vol.Optional('dashboard'): str,
+    vol.Optional('confirmed'): bool,
+    vol.Optional('preview'): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_dashboard_view(hass, connection, msg):
+    """Resolve current registry IDs and never accept arbitrary Lovelace cards."""
+    from .dashboard_views import dashboards, make_view, change_view, registered_resource
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        operation = msg['operation']
+        boards = dashboards(hass)
+        previous = entry.options.get('dashboard_receipt')
+        registry = er.async_get(hass)
+        lights = {z['key']: registry.async_get_entity_id(
+            'light', DOMAIN, zone_unique_id(DOMAIN, entry.entry_id, z['key'])) for z in _channels(entry)}
+        if operation == 'list':
+            connection.send_result(msg['id'], {'dashboards': list(boards), 'receipt': previous,
+                                               'registered': await registered_resource(hass)})
+            return
+        view = (previous or {}).get('view') if operation == 'undo' else make_view(
+            entry.entry_id, msg.get('options', {}), lights)
+        if operation == 'preview':
+            connection.send_result(msg['id'], {'view': view})
+            return
+        path = msg.get('dashboard')
+        if (operation not in ('create', 'undo') or not msg.get('confirmed') or not view
+                or path not in boards or msg.get('preview') != view):
+            raise ValueError('Refresh and confirm the current dashboard preview')
+        if operation == 'undo' and previous['dashboard'] != path:
+            raise ValueError('Dashboard changed')
+        stored = await change_view(boards[path], view, operation == 'undo')
+        options = dict(entry.options)
+        if operation == 'undo':
+            options.pop('dashboard_receipt', None)
+        else:
+            options['dashboard_receipt'] = {'dashboard': path, 'view': stored}
+        hass.config_entries.async_update_entry(entry, options=options)
+        connection.send_result(msg['id'], {'receipt': options.get('dashboard_receipt')})
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_config', str(exc))
+    except Exception:
+        _LOGGER.exception('Dashboard operation failed')
+        connection.send_error(msg['id'], 'dashboard_error', 'Check storage dashboard access and configuration.')

@@ -1,5 +1,84 @@
 /* Guided diagnostics stay outside the normal editor. */
 export function guidedView(esc){return {
+  _builderView(){
+    const b=this._builder;
+    if(!b||b.id!==this._entryId)return `<button class="btn" data-action="builder-open">${this._html("Dashboard builder")}</button>`;
+    const o=b.options,ready=!!customElements.get('lightlayer-household-card');
+    const btn=(id,label,disabled=false)=>`<button class="btn" data-action="builder-${id}" ${disabled||b.pending?'disabled':''}>${label}</button>`;
+    return `<div class="page-title"><h1>${this._html("Dashboard builder")}</h1></div>
+      <div class="card"><div class="grid cols2"><label class="field">${this._html("View title")}<input data-builder="title" maxlength="80" value="${esc(o.title)}"></label>
+      <label class="field">${this._html("FloorLayer path (optional)")}<input data-builder="floor" placeholder="/floor-layer/home" value="${esc(o.floor)}"></label></div>
+      <p><label><input type="checkbox" data-builder="compact" ${o.compact?'checked':''}> ${this._html("Compact controls")}</label></p>
+      <p><label><input type="checkbox" data-builder="dynamic" ${o.dynamic?'checked':''}> ${this._html("All lights including future additions")}</label></p>
+      ${o.dynamic?'':`<div class="grid cols2">${this._zones.map(z=>`<label><input type="checkbox" data-view-light="${esc(z.key)}" ${o.keys.includes(z.key)?'checked':''} ${this._entry.light_entity_ids?.[z.key]?'':'disabled'}> ${esc(z.name)}</label>`).join('')}</div>`}
+      <p>${btn('preview',this._html("Preview view"))}</p>
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.0.1</code></p>`}
+      ${b.view?`<section id="view-review">
+        <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
+        <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
+        ${btn('export',this._html("Download YAML"))}
+        ${b.dashboards.length?`<label class="field">${this._html("Storage dashboard")}<select id="view-board">${b.dashboards.map(path=>`<option value="${esc(path)}">${esc(path)}</option>`).join('')}</select></label>
+        ${btn('create',this._html("Add view"),!ready||!this._hass.user?.is_admin)}`:`<p>${this._html("No editable dashboard available.")}</p>`}</section>`:''}
+      ${b.receipt?`<p><a href="/${esc(b.receipt.dashboard)}/${esc(b.receipt.view.path)}">${esc(b.receipt.view.title)} ↗</a> ${btn('undo',this._html("Undo last view"))}</p>`:''}</div>`;
+  },
+  _viewYaml(view){
+    const lines=['title: '+JSON.stringify(view.title),'cards:'];
+    for(const card of view.cards){
+      lines.push('  - type: '+JSON.stringify(card.type));
+      for(const [key,value] of Object.entries(card))if(key!=='type')lines.push('    '+key+': '+JSON.stringify(value));
+    }
+    return lines.join('\n')+'\n';
+  },
+  _bindBuilder(){
+    if(this._mode!=='builder')return;
+    const b=this._builder,root=this.shadowRoot;
+    if(!b||b.id!==this._entryId)return;
+    for(const el of root.querySelectorAll('[data-builder],[data-view-light]'))el.oninput=()=>{
+      const key=el.dataset.builder;
+      if(key)b.options[key]=el.type==='checkbox'?el.checked:el.value;
+      else b.options.keys=[...root.querySelectorAll('[data-view-light]:checked')].map(e=>e.dataset.viewLight);
+      b.view=null;root.getElementById('view-review')?.remove();
+      if(key==='dynamic')this._render();
+    };
+    const host=root.getElementById('view-demo');
+    if(!host||!b.view)return;
+    if(customElements.get('lightlayer-household-card')){
+      const card=document.createElement('lightlayer-household-card');
+      card.setConfig(b.view.cards[0]);card.hass=this._hass;host.append(card);
+    }else{
+      const names=this._zones.filter(z=>b.options.dynamic||b.options.keys.includes(z.key)).map(z=>z.name);
+      host.innerHTML=`<h2>${esc(b.view.title)}</h2>${names.map(name=>`<div class="row">${esc(name)} ${b.options.compact?'':' · ◯ ━━━'}</div>`).join('')}`;
+    }
+  },
+  async _builderAction(op){
+    if(!this._entryId||this._builder?.pending)return;
+    if(op==='open'){
+      this._global('builder');
+      if(this._mode!=='builder')return;
+      this._builder={id:this._entryId,options:{title:this._t("Home lighting"),floor:'',dynamic:true,compact:false,keys:[]},dashboards:[]};
+      op='list';
+    }
+    const b=this._builder;
+    if(!b||b.id!==this._entryId)return;
+    if(op==='export'){
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([this._viewYaml(b.view)],{type:'application/yaml'}));
+      a.download='lightlayer-view.yaml';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return;
+    }
+    const write=op==='create'||op==='undo',undo=op==='undo';
+    const dashboard=undo?b.receipt.dashboard:this.shadowRoot.getElementById('view-board')?.value;
+    if(write&&!window.confirm((undo?this._t("Remove this unchanged view?"):this._t("Add a new view to this dashboard?"))+' '+dashboard+' / '+(undo?b.receipt.view.title:b.view.title)))return;
+    const options=this._clone(b.options);
+    b.pending=true;this._error='';
+    try{
+      const result=await this._ws('dashboard_view',{entry_id:b.id,operation:op,options,...(write?{dashboard,confirmed:true,preview:undo?b.receipt.view:b.view}:{})});
+      if(result.registered&&!customElements.get('lightlayer-household-card')){
+        try{await import('./household-card.js?v=1.0.1');}catch{/* Export remains usable. */}
+      }
+      if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
+      if(write)b.view=null;
+    }finally{b.pending=false;this._render();}
+  },
   _offerSetup(){
     const e=this._entry,s=e?.initial_setup;
     return s?.version===1&&(s.state==='active'||(s.state==='new'&&!this._zones.length&&

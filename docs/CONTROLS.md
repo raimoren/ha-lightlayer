@@ -174,3 +174,14 @@ When the limit expires, Activity records why the light turned off. A sensor
 that remains active must clear before it can reactivate the light. Manual
 control cancels the limit. After a restart, the timer resumes from the saved
 start time only if Home Assistant restored that sensor's occupancy data.
+
+## Build a dashboard view
+
+Open Settings → Dashboard builder. Choose all current and future lights
+on this controller or select up to 40 registered lights. Compact mode hides
+sliders and status details. Enter an optional local FloorLayer view path.
+Previewing the Household card does not send commands. Download YAML for
+manual installation or register the Household card module and confirm Add
+view on an existing storage dashboard. Automatic or YAML dashboards cannot
+be written here. Undo applies only to the last view created by this controller
+and refuses to remove a view edited in Home Assistant.

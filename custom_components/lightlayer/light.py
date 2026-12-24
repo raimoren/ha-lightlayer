@@ -1165,7 +1165,11 @@ class SmartZone(LightEntity, RestoreEntity):
                 and not self._sleep_own_context(context)
                 and (changed or any(before.attributes.get(k) != after.attributes.get(k) for k in _SLEEP_ATTRIBUTES))):
             self._pending_timed_off = None
-        if self._behaviors.active or self._wake_test.running:
+        if self._wake_test.running:
+            # Owned diagnostic feedback must not discard confirmed production targets.
+            self._publish_runtime_status()
+            return
+        if self._behaviors.active:
             self._output_intents.clear()
             self._publish_runtime_status()
             return

@@ -108,7 +108,7 @@ class Profiles:
             rows = dict(item.get('records', {}))
             if action == 'save':
                 report = test._report
-                if (not report or test._tested_output != (local, key) or owner != test._operator or msg.get('test_id') != report['test_id']
+                if (not report or 'steps' in report or test._tested_output != (local, key) or owner != test._operator or msg.get('test_id') != report['test_id']
                         or report['output'] != eid or report['state'] != 'completed'
                         or msg.get('visual') not in VERDICTS):
                     raise ValueError('Completed test required')

@@ -200,10 +200,18 @@ deleting the scene. Home Assistant scene actions keep their own entity picker.
 ### Color effects
 
 In a local When rule select Color effect and one assigned color bulb. Choose
-Rainbow or Aurora, brightness (1–100%) and duration (5–300 seconds). The
-bulb must already be on. Rainbow uses a native color loop if the bulb advertises
-both the loop and a stop option. Otherwise LightLayer sends a color step at
-most once every two seconds. Only one effect runs per managed light.
-Manual changes take priority. After a normal timeout the effect restores
-reported brightness and color while it still owns the light. OFF, pause,
-another command or unload cancels it without restoring old values.
+Rainbow or Aurora, brightness (1–100%) and duration (5–300 seconds).
+
+- **Start** turns the selected bulb on by default. Choose Only if already on to
+  skip a dark bulb. Unavailable bulbs are skipped. The effect never switches
+  a supply relay or other bulbs in the room.
+- **Finish** restores the original state by default, including OFF. You can
+  instead apply the profile in effect at the end, switch off, or keep the last
+  color and brightness. The profile uses the bulb's own tuning and limits.
+- A manual change, OFF, pause, unload or a replacement light command cancels
+  the finish action.
+
+Rainbow prefers a native loop with a stop option. Keep last color and
+brightness uses software steps so the last color stays fixed. Software
+effects send at most one animation frame every two seconds. Only one effect
+runs per managed light.

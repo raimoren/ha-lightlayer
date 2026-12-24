@@ -856,6 +856,18 @@ class SmartZone(LightEntity, RestoreEntity):
         self._active_task.add_done_callback(self._publish_sequence_done)
         return True
 
+    def _scheme_payload(self, eid, state, values):
+        """Use the same per-bulb tuning for profile updates and effect completion."""
+        b,k = scaled_profile(values[0] or self._brightness_pct, values[1] or self._kelvin,
+                             self._settings.get('per_light',{}).get(eid,{}))
+        dim, color, native = self._capabilities(eid)
+        attrs = {}
+        if dim and values[0] is not None: attrs['brightness_pct'] = b
+        if color and values[1] is not None:
+            attrs['color_temp_kelvin'] = int(clamp(k, *kelvin_bounds(state)))
+        if attrs and native: attrs['transition'] = min(10,float(self._settings['fade_in']))
+        return attrs
+
     async def _apply_scheme_values(self, targets, values, generation):
         budget = 1000 if self._settings.get('adaptive_profile_spacing') else 0
         previous = None
@@ -873,15 +885,8 @@ class SmartZone(LightEntity, RestoreEntity):
             if not self.hass.states.is_state(eid, STATE_ON): continue
             if self._relay_outputs and not all(self.hass.states.is_state(r,STATE_ON) for r in self._relay_outputs): return
             state = self.hass.states.get(eid)
-            b,k = scaled_profile(values[0] or self._brightness_pct, values[1] or self._kelvin,
-                                 self._settings.get('per_light',{}).get(eid,{}))
-            dim, color, native = self._capabilities(eid)
-            attrs = {}
-            if dim and values[0] is not None: attrs['brightness_pct'] = b
-            if color and values[1] is not None:
-                attrs['color_temp_kelvin'] = int(clamp(k, *kelvin_bounds(state)))
+            attrs = self._scheme_payload(eid, state, values)
             if not attrs: continue
-            if native: attrs['transition'] = min(10,float(self._settings['fade_in']))
             try:
                 previous = eid
                 self._begin_feedback(eid, True, attrs, generation, attrs.get('transition', 0))
@@ -1146,6 +1151,8 @@ class SmartZone(LightEntity, RestoreEntity):
             if not own:
                 self._color_effect.changed(eid,before,after)
             if not self._color_effect.reason:
+                if changed:
+                    self._sync_from_targets()
                 self._publish_runtime_status()
                 return
         if self._behaviors.holding and not own and not self._behaviors.own(context):

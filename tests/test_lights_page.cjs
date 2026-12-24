@@ -13,6 +13,10 @@ p._entries=[{id:'e',managed_lights:[{key:'a',name:'Kitchen A',lights:['light.a']
  p._linkedActionFields({action:effect},effect,'action',(k,label,value,options)=>{fields[k]=options;return ''});
  assert.deepEqual(Array.from(fields['action.effect_target'],x=>x[0]),['','light.a']);
  assert.deepEqual(Array.from(fields['action.palette'],x=>x[0]),['rainbow','aurora']);
+ assert.equal(effect.start_mode,'turn_on');
+ assert.equal(effect.finish_mode,'restore');
+ assert.deepEqual(Array.from(fields['action.start_mode'],x=>x[0]),['turn_on','only_on']);
+ assert.deepEqual(Array.from(fields['action.finish_mode'],x=>x[0]),['restore','profile','off','keep']);
  p._hass.states={};
 }
 p._mode='lights';p._render();let html=root.innerHTML;assert.match(html,/data-global="lights"/);assert.match(html,/data-light-row="a"/);assert.match(html,/data-light-row="b"/);assert.match(html,/data-bulk-toolbar[^>]*hidden/);assert(!html.match(/<aside[^>]*>[\s\S]*?data-zone="a"[\s\S]*?<\/aside>/));

@@ -42,7 +42,11 @@ def normalize_linked_action(action: object) -> dict:
             raise ValueError('Select one managed bulb')
         if palette not in ('rainbow','aurora'):
             raise ValueError('Select a color palette')
-        result.update(effect_target=target,palette=palette)
+        start = action.get('start_mode', 'turn_on')
+        finish = action.get('finish_mode', 'restore')
+        if start not in ('turn_on', 'only_on') or finish not in ('restore', 'profile', 'off', 'keep'):
+            raise ValueError('Choose valid effect start and finish options')
+        result.update(effect_target=target, palette=palette, start_mode=start, finish_mode=finish)
         for key,lo,hi in [('brightness_pct',1,100),('duration_seconds',5,300)]:
             if type(action.get(key)) is not int or not lo<=action[key]<=hi:
                 raise ValueError(f'{key} must be {lo}–{hi}')

@@ -1,12 +1,12 @@
-import { connectionsView } from './connections-view.js?v=1.1.0rc1';
-import { guidedView } from './guided-view.js?v=1.1.0rc1';
-import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc1';
-import { panelActions } from './panel-actions.js?v=1.1.0rc1';
-import { LightLayerLocale } from './i18n.js?v=1.1.0rc1';
-import { STYLES } from './panel-styles.js?v=1.1.0rc1';
-import { catalogView } from './switch-catalog-view.js?v=1.1.0rc1';
-import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc1';
-import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc1';
+import { connectionsView } from './connections-view.js?v=1.1.0rc2';
+import { guidedView } from './guided-view.js?v=1.1.0rc2';
+import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc2';
+import { panelActions } from './panel-actions.js?v=1.1.0rc2';
+import { LightLayerLocale } from './i18n.js?v=1.1.0rc2';
+import { STYLES } from './panel-styles.js?v=1.1.0rc2';
+import { catalogView } from './switch-catalog-view.js?v=1.1.0rc2';
+import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc2';
+import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc2';
 /* LightLayer — full-page Home Assistant editor.
  * Uses HA's authenticated WebSocket connection and normal generated-light services.
  */
@@ -2107,7 +2107,7 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
     return `${this._typePicker()}<div class="output-layout">
       ${showLights?`<div class="card output-card"><div class="output-heading"><h2>${this._html("Smart bulbs ({0})",{0:lights.length})}</h2><p class="hint">${this._html("Choose one or more lights. The displayed order controls the sequence; you can customize each lamp's fade behavior.")}</p></div>
         <div class="list-add">${this._entitySelector('add-light','light')}<button class="btn primary" data-action="add-light">${this._html("+ Add")}</button></div>
-        <div class="output-items">${this._zoneKey&&lights.length&&this._hass?.user?.is_admin?`<details class="minor-details"><summary>${this._html("Diagnostics")}</summary><button type="button" class="btn" data-action="guided-profiles" ${this._dirty?'disabled':''}>${this._html("Guided profile check")}</button><button type="button" class="btn" data-action="probe-bulb" ${this._dirty?'disabled':''}>${this._html("Test one bulb")}</button><p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p></details>`:''}
+        <div class="output-items">${this._zoneKey&&lights.length&&this._hass?.user?.is_admin?`<details class="minor-details"><summary>${this._html("Diagnostics")}</summary><button type="button" class="btn" data-action="suite-open" ${this._dirty?'disabled':''}>${this._html("Test scenarios")} · 1.1.0</button><button type="button" class="btn" data-action="guided-profiles" ${this._dirty?'disabled':''}>${this._html("Guided profile check")}</button><button type="button" class="btn" data-action="probe-bulb" ${this._dirty?'disabled':''}>${this._html("Test one bulb")}</button><p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p></details>`:''}
         <div class="hint" role="status" data-output-capabilities style="white-space:pre-line;overflow-wrap:anywhere"></div>${this._roleEditor()}${lights.length?lights.map(lightItem).join(''):`<div class="empty">${this._html("No smart lights linked")}</div>`}<div class="inline output-extra">${this._hass?.user?.is_admin?`<button type="button" class="btn" data-action="light-library">${this._html("Light Library")}</button>`:''}<button class="btn" data-action="bulk-lights">${this._html("Add matching lights…")}</button><span class="small">${this._html("Filter first by area or search. Review the list before adding.")}</span></div></div></div>`:''}
       ${showRelays?`<div class="card output-card"><div class="output-heading"><h2>${esc(role.title)}</h2><p class="hint">${esc(role.hint)}</p></div>
         <div class="list-add">${this._entitySelector('add-relay','switch')}<button class="btn primary" data-action="add-relay">${this._html("+ Add")}</button></div>

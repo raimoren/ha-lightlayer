@@ -1338,6 +1338,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         this._draft.sources.push({kind:entity.startsWith('event.')?'event':'entity',entity_id:entity});this._dirty=true;this._render();}
       return;}
     if(action==='light-library'){await this._lightLibrary();return;}
+    if(action==='suite-open'){await this._suiteDialog();return;}
     if(action==='probe-bulb'){await this._probeDialog();return;}
     if(action==='guided-profiles'){await this._guidedProfiles();return;}
     if(action==='reset-capabilities'){

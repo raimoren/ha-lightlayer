@@ -3446,6 +3446,12 @@ async def ws_probe(hass, connection, msg):
                      if z._settings.get('key', 'l1') == msg['light_key']), None)
         if not zone or not zone.management_enabled:
             raise ValueError('Light not loaded')
+        if msg['action'] == 'suite':
+            from .suite_110 import suite
+            if msg['output'] not in zone._lights:
+                raise ValueError('Unknown bulb')
+            connection.send_result(msg['id'], suite(zone._settings, _planning_states(hass, zone._settings), msg['output']))
+            return
         result = await request_probe(zone, (_session_key(connection), id(connection)), msg)
         connection.send_result(msg['id'], result)
     except (ValueError, TypeError) as exc:

@@ -125,7 +125,7 @@ class WakeTest:
             reason = 'unsupported'
         elif (self.running or not zone.management_enabled or not zone._is_added or zone._needs_adopt
               or engine.closed or engine.active or engine.restoring or engine.detached_targets
-              or zone._sleep_active or zone._hold_dim or zone._pending_presses or zone._rule_service_tasks
+              or getattr(getattr(zone, "_color_effect", None), "task", None) or zone._sleep_active or zone._hold_dim or zone._pending_presses or zone._rule_service_tasks
               or any(task and not task.done() for task in (self._task, zone._active_task, zone._motion_task))
               or time.monotonic() < max(zone._accept_inputs_after, zone._suppress_target_until)
               or self._alarm_due()):

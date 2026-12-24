@@ -281,6 +281,8 @@ class BehaviorEngine:
             self.task=self.h.async_create_task(self.run_while(candidate))
 
     def begin(self,r):
+        if hasattr(self.z, "_color_effect"):
+            self.z._color_effect.stop("behavior")
         self.z._wake_test.interrupt()
         if self.detached_targets.intersection(self.targets(r)): self.cancel_detached_restore()
         self.interrupt('higher_priority')

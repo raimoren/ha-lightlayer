@@ -6,6 +6,8 @@ One in-flight generation owns the output sequence; a new event cancels it.
 """
 from __future__ import annotations
 
+from .color_effect import ColorEffect
+
 import asyncio
 from inspect import isawaitable
 from collections import deque
@@ -209,6 +211,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._last_input_at: str | None = None
         self._is_added = False
         self._behaviors = BehaviorEngine(self, settings.get('behaviors', []))
+        self._color_effect = ColorEffect(self)
         self._wake_test = GuidedTest(self)
         self._hold_dim = None
         self._held_control = None
@@ -226,6 +229,7 @@ class SmartZone(LightEntity, RestoreEntity):
         if not enabled:
             self._cancel_occupancy_limit()
             self._wake_test.interrupt()
+            self._color_effect.stop('paused')
             self._stop_hold_dim('management_disabled', clear=True)
             self._step_hold_sessions.clear()
             self._cancel_pending_presses('management_disabled')
@@ -737,6 +741,7 @@ class SmartZone(LightEntity, RestoreEntity):
     def _stop_runtime(self) -> None:
         self._cancel_occupancy_limit()
         self._wake_test.interrupt()
+        self._color_effect.stop('unload')
         self._stop_hold_dim('unload', clear=True)
         self._step_hold_sessions.clear()
         self._behaviors.close()
@@ -761,6 +766,8 @@ class SmartZone(LightEntity, RestoreEntity):
 
     async def async_will_remove_from_hass(self) -> None:
         self._stop_runtime()
+        if self._color_effect.task:
+            await asyncio.gather(self._color_effect.task,return_exceptions=True)
         await super().async_will_remove_from_hass()
 
     def _sun_above(self) -> bool | None:
@@ -820,6 +827,8 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('scheme_override_resumed', reason=reason)
 
     def _refresh_scheme(self, *, force=False):
+        if self._color_effect.task:
+            return False
         if not self.management_enabled or self._wake_test.running:
             return False
         # Never turn on a dark output, restore a cut supply, or interrupt an effect.
@@ -1046,6 +1055,8 @@ class SmartZone(LightEntity, RestoreEntity):
             if domain=='scene' and service=='apply': affected.update(set(data.get('entities',{})) & set(self._lights+self._relay_outputs))
             if affected and not (self._behaviors.own(context) or self._sleep_own_context(context)):
                 self._wake_test.interrupt()
+                if self._color_effect.target in affected:
+                    self._color_effect.stop('off' if service=='turn_off' else 'manual')
                 for eid in affected:
                     self._external.service(eid, context, service + (
                         ' · brightness' if any(k.startswith('brightness') for k in data) else '') + (
@@ -1131,6 +1142,12 @@ class SmartZone(LightEntity, RestoreEntity):
         eid = event.data.get('entity_id') or getattr(after or before,'entity_id','')
         context = getattr(after,'context',None)
         own = getattr(context,'id',None) in self._own_output_contexts or getattr(context,'parent_id',None) in self._own_output_contexts
+        if self._color_effect.target==eid:
+            if not own:
+                self._color_effect.changed(eid,before,after)
+            if not self._color_effect.reason:
+                self._publish_runtime_status()
+                return
         if self._behaviors.holding and not own and not self._behaviors.own(context):
             self._behaviors.check_hold_change(eid, before, after)
         if self._wake_test.running and not self._wake_test.owns(eid, after):
@@ -1902,6 +1919,7 @@ class SmartZone(LightEntity, RestoreEntity):
             else: self._behaviors.interrupt(reason)
         if avoid_startup and self._needs_adopt:
             return
+        self._color_effect.stop('new_command' if desired_on else 'off')
         self.cancel_sleep_fade(reason)
         active = self._schedule_values()
         profile_b, profile_k = active.brightness, active.kelvin
@@ -2017,6 +2035,10 @@ class SmartZone(LightEntity, RestoreEntity):
         No output service is called just because the integration starts.
         """
         try:
+            if self._color_effect.task:
+                await asyncio.gather(self._color_effect.task,return_exceptions=True)
+                if self._generation != generation:
+                    return
             if desired:
                 if not await self._ensure_power(generation):
                     self._record('bulb_command_skipped', reason='relay_unavailable')

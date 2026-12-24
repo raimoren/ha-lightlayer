@@ -13,7 +13,7 @@ from .const import HOME_MODES
 from .rule_conditions import normalize_conditions
 
 TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode', 'media'})
-LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme', 'room_scene'})
+LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme', 'room_scene', 'color_effect'})
 TIMED_ACTIONS = frozenset({'slow_off', 'delayed_off'})
 _EXTRA_ACTIONS = LINKED_ACTIONS | TIMED_ACTIONS | {'scene'}
 ACTIONS = _EXTRA_ACTIONS | {'toggle', 'on', 'off', 'profile', 'relay_on', 'relay_off', 'brightness_step', 'color_temp_step', 'smart_hold'}
@@ -35,7 +35,19 @@ def normalize_linked_action(action: object) -> dict:
     if not isinstance(kind, str) or kind not in _EXTRA_ACTIONS:
         raise ValueError('Unsupported additional action')
     result = {'type': kind}
-    if kind in ('automation', 'script', 'scene'):
+    if kind == 'color_effect':
+        target = action.get('effect_target')
+        palette = action.get('palette')
+        if not isinstance(target,str) or not re.fullmatch(r'light\.[a-z0-9_]{1,240}',target):
+            raise ValueError('Select one managed bulb')
+        if palette not in ('rainbow','aurora'):
+            raise ValueError('Select a color palette')
+        result.update(effect_target=target,palette=palette)
+        for key,lo,hi in [('brightness_pct',1,100),('duration_seconds',5,300)]:
+            if type(action.get(key)) is not int or not lo<=action[key]<=hi:
+                raise ValueError(f'{key} must be {lo}–{hi}')
+            result[key] = action[key]
+    elif kind in ('automation', 'script', 'scene'):
         field = f'{kind}_entity'
         entity_id = action.get(field)
         if not isinstance(entity_id, str) or len(entity_id) > 255 or not re.fullmatch(rf'{kind}\.[a-z0-9_]+', entity_id):
@@ -109,6 +121,8 @@ def validate_action_references(zone: dict, scheme_ids=None) -> None:
                     continue
                 if target not in behavior_ids:
                     raise ValueError('Select a Wake up or While behavior in this zone')
+            elif kind == 'color_effect' and action['effect_target'] not in zone.get('lights',[]):
+                raise ValueError('Choose a bulb assigned to this managed light')
             elif kind == 'apply_scheme' and schemes is not None and action['scheme_id'] not in schemes:
                 raise ValueError('Selected lighting scheme no longer exists')
 

@@ -360,14 +360,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const fixed={
       automation:{automation_entity:'',skip_condition:false}, script:{script_entity:''}, scene:{scene_entity:''},
       slow_off:{duration_seconds:300}, delayed_off:{duration_seconds:300},
-      set_home_mode:{home_mode:'home'}, activate_behavior:{behavior_id:''}, cancel_behavior:{behavior_id:''}, room_scene:{room_scene_id:''}, apply_scheme:{scheme_id:''}
+      set_home_mode:{home_mode:'home'}, activate_behavior:{behavior_id:''}, cancel_behavior:{behavior_id:''}, color_effect:{effect_target:'',palette:'rainbow',brightness_pct:40,duration_seconds:30}, room_scene:{room_scene_id:''}, apply_scheme:{scheme_id:''}
     };
     return {type,...(fixed[type]||{brightness_pct:0,kelvin:0,transition:-1,profile:'night',scene_entity:'',relay_entity:'',step_pct:5,step_kelvin:200})};
   },
   _linkedActionNames(){
     return {
       automation:this._t("Trigger automation"), script:this._t("Run script"), set_home_mode:this._t("Set home mode"),
-      activate_behavior:this._t("Start behavior"), cancel_behavior:this._t("Stop behavior"), room_scene:this._t("LightLayer scene"), apply_scheme:this._t("Apply scheme once")
+      activate_behavior:this._t("Start behavior"), cancel_behavior:this._t("Stop behavior"), color_effect:this._t("Color effect"), room_scene:this._t("LightLayer scene"), apply_scheme:this._t("Apply scheme once")
     };
   },
   _timedOffAction(rule){
@@ -406,6 +406,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         +(kind==='automation'?f(path+'.skip_condition',this._t("Skip automation conditions"),!!action.skip_condition,null,'check'):'');
     }
     if(kind==='set_home_mode')return f(path+'.home_mode',this._t("Home mode"),action.home_mode||'home',this._modeChoices());
+    if(kind==='color_effect'){
+      const targets=(this._draft.lights||[]).filter(id=>(this._hass?.states?.[id]?.attributes?.supported_color_modes||[]).some(m=>['hs','xy','rgb','rgbw','rgbww'].includes(m)));
+      return field('effect_target',this._t("Color bulb"),targets.map(id=>[id,id]))
+        +f(path+'.palette',this._t("Palette"),action.palette,[['rainbow',this._t("Rainbow")],['aurora',this._t("Aurora")]])
+        +f(path+'.brightness_pct',this._t("Brightness (%)"),action.brightness_pct,null,'number',{min:1,max:100})
+        +f(path+'.duration_seconds',this._t("Duration (seconds)"),action.duration_seconds,null,'number',{min:5,max:300})
+        +`<p class="hint">${this._html("Only runs on a bulb that is already on. Manual control stops the effect.")}</p>`;
+    }
     if(kind==='room_scene')return field('room_scene_id',this._t("LightLayer scene"),(this._entry?.room_scenes||[]).map(s=>[s.id,s.name]));
     if(kind==='apply_scheme'){
       const schemes=(this._sharedProfiles||[]).filter(s=>s.id);

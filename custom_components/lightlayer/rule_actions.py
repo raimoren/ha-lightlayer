@@ -85,8 +85,10 @@ async def _execute(zone, raw, reason, generation, ordered, timer_request):
         if skipped := _lighting_action_guard(zone, reason):
             return skipped
         return zone._start_timed_off(action, reason)
-    if kind in ('activate_behavior', 'cancel_behavior', 'apply_scheme', 'room_scene') and generation != zone._generation:
+    if kind in ('activate_behavior', 'cancel_behavior', 'apply_scheme', 'room_scene', 'color_effect') and generation != zone._generation:
         return 'superseded'
+    if kind == 'color_effect':
+        return zone._color_effect.start(action)
     if kind == 'activate_behavior':
         return None if zone._behaviors.activate_behavior(action['behavior_id']) else 'ineligible'
     if kind == 'cancel_behavior':

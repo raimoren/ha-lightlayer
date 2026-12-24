@@ -196,3 +196,14 @@ A favorite appears as a shortcut for the selected room. Applying a room scene
 skips paused and relay-only lights. A local When action applies the same
 portable scene only to its managed light. Remove those assignments before
 deleting the scene. Home Assistant scene actions keep their own entity picker.
+
+### Color effects
+
+In a local When rule select Color effect and one assigned color bulb. Choose
+Rainbow or Aurora, brightness (1–100%) and duration (5–300 seconds). The
+bulb must already be on. Rainbow uses a native color loop if the bulb advertises
+both the loop and a stop option. Otherwise LightLayer sends a color step at
+most once every two seconds. Only one effect runs per managed light.
+Manual changes take priority. After a normal timeout the effect restores
+reported brightness and color while it still owns the light. OFF, pause,
+another command or unload cancels it without restoring old values.

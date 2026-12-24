@@ -54,7 +54,12 @@ def main():
         if args.command == 'validate':
             print(f"Validated {len(catalog.read_catalog(args.catalog)['profiles'])} reviewed switch profiles.")
             from lightlayer_catalog_tools.converter_catalog import read_converter_catalog
+            from lightlayer_catalog_tools.light_library import read_catalog as read_lights
             converted=read_converter_catalog()
+            lights=read_lights()
+            if lights['converter_version'] != converted['converter_version']:
+                raise ValueError('Regenerate both converter catalogs with the pinned package')
+            print(f"Validated {len(lights['models'])} light profiles.")
             print(f"Validated {len(converted['models'])} converter model entries ({converted['converter_version']}).")
             return
         exported = catalog.read_json(args.export, max_bytes=catalog.MAX_EXPORT_BYTES)

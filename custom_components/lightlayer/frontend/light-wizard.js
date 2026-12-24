@@ -41,11 +41,11 @@ export function wizardView(p,esc){
     ['SMART_LIGHT_WITH_NORMAL_SWITCH',p._t("Smart bulbs with a conventional wall switch"),p._t("Choose smart bulbs. If the wall switch cuts their power, software cannot turn them back on until power is restored.")]
   ];
   const current=choices.find(c=>c[0]===d.lighting_type)||choices[0];
-  const output=(kind,items,title,hint)=>`<div class="card output-card"><div class="output-heading"><h3>${esc(title)}</h3><p class="hint">${esc(hint)}</p></div><div class="list-add">${p._entitySelector('add-'+kind,kind==='light'?'light':'switch')}<button class="btn primary" data-action="add-${kind}">${h("+ Add")}</button></div><div class="output-items">${items.length?items.map((id,i)=>`<div class="row"><div class="grow"><b>${esc(p._entityName(id))}</b><div class="meta">${esc(id)}</div></div><button class="btn danger" data-action="remove-${kind}" data-index="${i}">${h("Remove")}</button></div>`).join(''):`<div class="empty">${h("No outputs selected yet")}</div>`}</div></div>`;
+  const output=(kind,items,title,hint)=>`<div class="card output-card"><div class="output-heading"><h3>${esc(title)}</h3><p class="hint">${esc(hint)}</p></div><div class="list-add">${p._entitySelector('add-'+kind,kind==='light'?'light':'switch')}<button class="btn primary" data-action="add-${kind}">${h("+ Add")}</button></div><div class="output-items">${kind==='light'?'<div class="hint" role="status" data-output-capabilities style="white-space:pre-line;overflow-wrap:anywhere"></div>':''}${items.length?items.map((id,i)=>`<div class="row"><div class="grow"><b>${esc(p._entityName(id))}</b><div class="meta">${p._haLink(id)}</div></div><button class="btn danger" data-action="remove-${kind}" data-index="${i}">${h("Remove")}</button></div>`).join(''):`<div class="empty">${h("No outputs selected yet")}</div>`}</div></div>`;
   const switchStep=()=>`<p class="hint">${h("Learning may save a local switch recipe. Explicitly confirmed device settings are applied to that device immediately and are not undone if you cancel this light.")}</p><div class="wizard-switches" id="lightlayer-inputs">${p._inputs()}${p._inputLearningCurrent()?'':p._capabilityProgressMarkup()+p._doubleTestMarkup()+p._calibrationMarkup()}</div><p class="hint">${h("Additional gestures can be assigned in the Behaviors step. If you have no physical switch, just continue.")}</p>`;
   const schemeStep=()=>{
     const v=p._effectiveFadeSettings(d).settings,bulbs=!!d.lights.length;
-    return `<div class="card">${p._field('scheme_id',p._t("Lighting scheme source"),'select',{choices:[['',p._t("Custom · this light only")],...p._sharedProfiles.map(s=>[s.id,s.name])]})}<div data-scheme-preview>${p._schedulePreview(v,bulbs)}</div></div>${!p._scheme(d)&&bulbs?`<details class="card" id="wizard-brightness"><summary>${h("Customize brightness and fades (optional)")}</summary><div class="grid cols3">${['day','evening','night'].map(k=>p._field(k+'_brightness',p._t(k.charAt(0).toUpperCase()+k.slice(1))+' · '+p._t("Brightness (%)"),'number',{min:1,max:100})).join('')}</div><div class="grid cols2">${p._field('fade_in',p._t("Fade IN (seconds)"),'number',{min:0,max:60,step:.1})}${p._field('fade_out',p._t("Fade OUT (seconds)"),'number',{min:0,max:60,step:.1})}</div><p class="hint">${h("You can customize schedules, color temperature and individual bulbs in the full editor later.")}</p></details>`:''}`;
+    return `<div class="card">${p._field('scheme_id',p._t("Lighting scheme source"),'select',{choices:[['',p._t("Custom · this light only")],...p._sharedProfiles.map(s=>[s.id,s.name])]})}<div class="hint" role="status" data-profile-support style="white-space:pre-line;overflow-wrap:anywhere"></div><div data-scheme-preview>${p._schedulePreview(v,bulbs)}</div></div>${!p._scheme(d)&&bulbs?`<details class="card" id="wizard-brightness"><summary>${h("Customize brightness and fades (optional)")}</summary><div class="grid cols3">${['day','evening','night'].map(k=>p._field(k+'_brightness',p._t(k.charAt(0).toUpperCase()+k.slice(1))+' · '+p._t("Brightness (%)"),'number',{min:1,max:100})).join('')}</div><div class="grid cols2">${p._field('fade_in',p._t("Fade IN (seconds)"),'number',{min:0,max:60,step:.1})}${p._field('fade_out',p._t("Fade OUT (seconds)"),'number',{min:0,max:60,step:.1})}</div><p class="hint">${h("You can customize schedules, color temperature and individual bulbs in the full editor later.")}</p></details>`:''}`;
   };
   const behaviorStep=()=>`<div>${d.sources.length?`<div class="card"><h3>${h("Switch gestures")}</h3>${p._inputGroups(d.sources).map(g=>`<div class="wizard-gesture-group"><b>${esc(p._inputGroupTitle(g))}</b>${g.items.map(x=>p._inputGestureMarkup(x.source,x.index)).join('')}</div>`).join('')}</div>`:`<p class="hint">${h("No physical switch linked. You can still add a time, presence or other Home Assistant trigger.")}</p>`}${p._behaviorEditor(p._defaultWhenMarkup(d))}</div>`;
   const review=()=>{
@@ -58,11 +58,74 @@ export function wizardView(p,esc){
   if(step===0)body=`<div class="card"><div class="grid cols2">${p._field('name',p._t("Light name"))}${p._areaField()}</div><p class="hint">${h("For example: Kitchen ceiling, Bedroom lamps or Dining table.")}</p></div>`;
   if(step===1){
     const {lights:showLights,relays:showRelays}=p._wiringVisibility(),role=p._relayRole();
-    body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}<p class="hint">${esc(current[2])}${d.lighting_type==='auto'&&(d.lights.length||d.relay_outputs.length)?' · '+h("Detected: ")+esc(p._typeLabel(d)):''}</p></div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}<div class="card">${p._areaField()}</div>`;
+    body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}<p class="hint">${esc(current[2])}${d.lighting_type==='auto'&&(d.lights.length||d.relay_outputs.length)?' · '+h("Detected: ")+esc(p._typeLabel(d)):''}</p></div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}${d.lights.length||d.relay_outputs.length?`<div class="card">${p._outputVisibility()}</div>`:''}<div class="card">${p._areaField()}</div>`;
   }
   if(step===2)body=switchStep();
-  if(step===3)body=schemeStep();
+  if(step===3)body=p._tour&&d.lights.length?p._profiles():schemeStep();
   if(step===4)body=behaviorStep();
   if(step===5)body=review();
-  return `<div id="light-wizard" class="light-wizard"><div class="page-title"><div><h1>${h("Add light")}</h1><p>${h("Step {0} of {1}",{0:step+1,1:steps.length})}</p></div><button class="btn" data-action="wizard-full-editor" ${disabled}>${h("Open full editor")}</button></div><div class="wizard-progress" aria-label="${h("Setup progress")}">${steps.map((title,i)=>`<button type="button" class="wizard-progress-step ${i===step?'current':i<step?'complete':''}" data-action="wizard-step" data-step="${i}" ${i===step?'aria-current="step"':''} ${locked||i>=step?'disabled':''}><span>${i<step?'✓':i+1}</span><small>${esc(title)}</small></button>`).join('')}</div><section class="stage wizard-stage" id="wizard-step-content"><h2 tabindex="-1">${esc(titles[step])}</h2><p class="hint wizard-intro">${esc(hints[step])}</p>${body}</section>${p._learning?`<p class="hint">${h("Finish or cancel the active input test before leaving this light.")}</p>`:''}<div class="bar wizard-bar"><button class="btn" data-action="wizard-cancel" ${disabled}>${h("Cancel")}</button><span class="grow"></span>${step>0?`<button class="btn" data-action="wizard-step" data-step="${step-1}" ${disabled}>${h("Back")}</button>`:''}${step<5?`<button class="btn primary" data-action="wizard-step" data-step="${step+1}" ${disabled}>${step===2&&!d.sources.length?h("Continue without a switch"):h("Next")}</button>`:`<button class="btn primary" data-action="save-zone" ${disabled}>${h("Save light")}</button>`}</div></div>`;
+  return `<div id="light-wizard" class="light-wizard"><div class="page-title"><div><h1>${h("Add light")}</h1><p>${h("Step {0} of {1}",{0:step+1,1:steps.length})}</p></div><button class="btn" data-action="wizard-full-editor" ${disabled}>${h("Open full editor")}</button></div><div class="wizard-progress" aria-label="${h("Setup progress")}">${steps.map((title,i)=>`<button type="button" class="wizard-progress-step ${i===step?'current':i<step?'complete':''}" data-action="wizard-step" data-step="${i}" ${i===step?'aria-current="step"':''} ${locked||i>=step?'disabled':''}><span>${i<step?'✓':i+1}</span><small>${esc(title)}</small></button>`).join('')}</div><section class="stage wizard-stage" id="wizard-step-content"><h2 tabindex="-1">${esc(titles[step])}</h2><p class="hint wizard-intro">${esc(hints[step])}</p>${p._tourPanel(step)}${body}</section>${p._learning?`<p class="hint">${h("Finish or cancel the active input test before leaving this light.")}</p>`:''}<div class="bar wizard-bar"><button class="btn" data-action="wizard-cancel" ${disabled}>${h("Cancel")}</button><span class="grow"></span>${step>0?`<button class="btn" data-action="wizard-step" data-step="${step-1}" ${disabled}>${h("Back")}</button>`:''}${step<5?`<button class="btn primary" data-action="wizard-step" data-step="${step+1}" ${disabled}>${step===2&&!d.sources.length?h("Continue without a switch"):h("Next")}</button>`:`<button class="btn primary" data-action="save-zone" ${disabled}>${h("Save light")}</button>`}</div></div>`;
 }
+
+export function outputRoles(esc){return {
+  _roleEditor(){
+    const d=this._draft,roles=d.output_roles||{};
+    if(!d.lights.length)return '';
+    const names=new Map([['main',this._t("Main")],['accent',this._t("Accent")],['ambient',this._t("Ambient")],['orientation',this._t("Orientation")]]);
+    for(const id of Object.keys(roles))if(!names.has(id))names.set(id,id);
+    const used=new Set(d.lights.map(id=>d.per_light[id]?.role).filter(Boolean));
+    return `<details class="minor-details" id="output-roles"><summary>${this._html("Output roles")} (${used.size})</summary>
+      <p class="hint">${this._html("A role adjusts the active profile. An individual scale or offset replaces the corresponding role value. Clear the individual field to inherit it.")}</p>
+      ${d.lights.map((id,i)=>`<label class="field">${esc(this._entityName(id))}<select data-output-role="${esc(id)}" id="role-select-${i}">
+        <option value="">${this._html("Unassigned")}</option>${[...names].map(([key,title])=>`<option value="${esc(key)}" ${d.per_light[id]?.role===key?'selected':''}>${esc(title)}</option>`).join('')}
+        <option value=":custom:">${this._html("Custom role…")}</option></select></label>`).join('')}
+      ${[...used].map(role=>`<h3>${esc(names.get(role))}</h3><div class="grid cols2">
+        ${[['brightness_scale',this._t("Brightness scale (%)"),100,1,200],['kelvin_offset',this._t("Color temperature offset (K)"),0,-8000,8000]].map(([key,label,base,min,max])=>`<label class="field">${esc(label)}<input type="number" min="${min}" max="${max}" data-role-name="${esc(role)}" data-role-key="${key}" value="${esc(roles[role]?.[key]??base)}"></label>`).join('')}</div>`).join('')}
+      <div data-role-preview aria-live="polite"></div></details>`;
+  },
+  _previewRoles(lights){
+    const box=this.shadowRoot.querySelector('[data-role-preview]');
+    if(!box)return;
+    const d=this._draft,v=this._effectiveFadeSettings(d).settings;
+    const round=n=>n%1===0.5?2*Math.round((n-0.5)/2):Math.round(n);
+    const periods=v.schedule_periods?.length?v.schedule_periods:['day','evening','night'].map(k=>({name:({day:this._t("Day"),evening:this._t("Evening"),night:this._t("Night")})[k],brightness:v[k+'_brightness'],kelvin:v[k+'_kelvin']}));
+    box.innerHTML=periods.map(p=>`<b>${esc(p.name)}</b>${d.lights.map(id=>{
+      const t=d.per_light[id]||{},r=d.output_roles?.[t.role]||{},c=lights[id]||{};
+      const b=Math.max(1,Math.min(100,round(p.brightness*(t.brightness_scale??r.brightness_scale??100)/100)));
+      const k=Math.max(1800,Math.min(10000,Number(p.kelvin)+Math.trunc(t.kelvin_offset??r.kelvin_offset??0)));
+      const values=[];
+      if((t.cap_brightness??c.brightness)&&Number.isFinite(b))values.push(b+'%');
+      if(v.set_color_temperature!==false&&(t.cap_temperature??c.color_temperature)&&Number.isFinite(k))values.push(Math.max(c.min_color_temp_kelvin||1800,Math.min(c.max_color_temp_kelvin||10000,k))+' K');
+      return `<div class="meta">${esc(this._entityName(id))} · ${esc(values.join(' · ')||(c.available?this._t("ON"):this._t("Unknown")))}</div>`;
+    }).join('')}`).join('');
+  },
+  _bindRoles(){
+    const root=this.shadowRoot,d=this._draft;
+    if(!root.querySelector('#output-roles'))return;
+    const refresh=()=>{
+      this._dirty=true;this._updateSave();
+      const request=this._outputDiscovery;
+      request?.response.then(({lights})=>{if(request===this._outputDiscovery)this._previewRoles(lights);}).catch(()=>{});
+    };
+    for(const x of root.querySelectorAll('[data-output-role]'))x.onchange=()=>{
+      const id=x.dataset.outputRole,roles=d.output_roles??={};
+      let role=x.value;
+      if(role===':custom:'){
+        role=window.prompt(this._t("Role name (1–48 characters)"))?.trim();
+        if(!role||role.length>48||['__proto__','prototype','constructor',':custom:'].includes(role)){x.value=d.per_light[id]?.role||'';return;}
+      }
+      if(role){
+        if(!Object.hasOwn(roles,role))roles[role]={};
+        (d.per_light[id]??={}).role=role;
+      }else if(d.per_light[id])delete d.per_light[id].role;
+      this._dirty=true;this._render();
+      root.querySelector('#output-roles').open=true;root.getElementById(x.id)?.focus();
+    };
+    for(const x of root.querySelectorAll('[data-role-name]'))x.oninput=()=>{
+      const role=d.output_roles[x.dataset.roleName],key=x.dataset.roleKey;
+      if(x.value==='')delete role[key];else role[key]=Number(x.value);
+      refresh();
+    };
+    for(const x of root.querySelectorAll('[data-tuning]'))x.addEventListener('change',refresh);
+  }
+};}

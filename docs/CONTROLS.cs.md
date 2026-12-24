@@ -81,3 +81,24 @@ Ruční povel může přerušit probíhající efekt. U automatických chování
 V pokročilém nastavení světla lze volitelně zpřístupnit stav chování. Vznikne senzor se stavem `idle`, `wake_up`, `while`, `slow_off` nebo `delayed_off` a samostatná entita událostí. V atributech senzoru najdeš aktivní chování, ruční zásah, pozastavení reakce na pohyb, schéma, období, zbývající čas do zhasnutí a příští naplánovaný budík. Odpočet je orientační. Pro přesnější zobrazení použij čas `sleep_fade_ends_at`.
 
 Pro automatizaci po dokončení buzení vyber událost `completed` u entity efektů a ověř atribut `effect` s hodnotou `wake_up`. Přerušení, přeskočení a selhání mají vlastní výsledky `cancelled`, `skipped` a `failed`. Dokončení znamená, že LightLayer dokončil odesílání povelů. Skutečný stav žárovky ověř z její entity. Pozastavené řízení znepřístupní údaje o efektu. Restart nepřehrává staré události.
+
+## Role výstupů
+
+V úplném editoru světla rozbalte u chytrých žárovek **Role výstupů**.
+Jedné nebo více žárovkám přiřaďte hlavní, akcentní, ambientní, orientační
+nebo vlastní roli. Role platí v rámci jednoho světla. Napájecí relé jas neřídí.
+
+Pokud pro ambientní osvětlení nastavíte měřítko 50 % a posun −300 K,
+z profilu s 80 % a 3000 K dostanete 40 % a 2700 K. Individuální měřítko
+75 % u jedné žárovky nahradí měřítko role. Výsledkem je 60 % a stále
+2700 K. Vymazáním individuální hodnoty obnovíte dědění. Žárovky bez role
+si ponechají vlastní úpravy. Náhled ukáže jednotlivé části dne před uložením.
+Nepodporované hodnoty se vynechají a teplota bílé respektuje limity zařízení.
+
+## Fyzické výstupy a světelné profily
+
+V editoru světla otevřete část **Světlo**. Kliknutím na ID entity otevřete její detail v Home Assistantu. Volby **Vyměnit tuto žárovku** a **Vyměnit toto relé** umožní před potvrzením porovnat nové zařízení s původním. Virtuální světlo i profil zůstanou zachované. Automatizace mimo LightLayer, které odkazují přímo na původní zařízení, zkontrolujte zvlášť.
+
+Pokud chytré žárovky napájí relé, LightLayer ho při rozsvícení podle potřeby zapne. V části **Nastavení napájení** určíte, zda má relé zůstat zapnuté po zhasnutí. Přehled viditelnosti ukazuje výchozí nastavení i výjimky pro jednotlivé entity. Skryté výstupy může LightLayer dál ovládat.
+
+U profilu najdete omezení jednotlivých žárovek. Ve skupině zůstávají dostupné volby, které využije alespoň jedna žárovka. U nepodporované volby se uložená hodnota zachová. Pokud stmívatelná žárovka neumí vlastní přechody, vyberte softwarové kroky a nastavte dobu přechodu.

@@ -9,6 +9,7 @@ from uuid import uuid4
 from homeassistant.core import Context
 
 from .const import DOMAIN
+from .light_capabilities import kelvin_bounds
 from .logic import clamp, scaled_profile
 from .wakeup import alarm_start, sunrise_values
 
@@ -106,15 +107,14 @@ class WakeTest:
             rule['start_kelvin'], rule['end_kelvin'])
         brightness, kelvin = scaled_profile(
             brightness, kelvin, self.zone._settings.get('per_light', {}).get(eid, {}))
-        attrs = self.zone.hass.states.get(eid).attributes
+        state = self.zone.hass.states.get(eid)
         if rule['change_color_temp'] and self.zone._capabilities(eid)[1]:
-            kelvin = int(clamp(kelvin, attrs.get('min_color_temp_kelvin') or 1800,
-                               attrs.get('max_color_temp_kelvin') or 10000))
+            kelvin = int(clamp(kelvin, *kelvin_bounds(state)))
         else:
             kelvin = None
         return brightness, kelvin
 
-    def _preview(self, rule):
+    def _preview(self, rule, *, selected=None):
         zone = self.zone
         engine = zone._behaviors
         targets = []
@@ -125,7 +125,7 @@ class WakeTest:
             reason = 'unsupported'
         elif (self.running or not zone.management_enabled or not zone._is_added or zone._needs_adopt
               or engine.closed or engine.active or engine.restoring or engine.detached_targets
-              or zone._sleep_active or zone._hold_dim or zone._pending_presses or zone._rule_service_tasks
+              or getattr(getattr(zone, "_color_effect", None), "task", None) or zone._sleep_active or zone._hold_dim or zone._pending_presses or zone._rule_service_tasks
               or any(task and not task.done() for task in (self._task, zone._active_task, zone._motion_task))
               or time.monotonic() < max(zone._accept_inputs_after, zone._suppress_target_until)
               or self._alarm_due()):
@@ -133,7 +133,7 @@ class WakeTest:
         elif not all(zone.hass.states.is_state(eid, 'on') for eid in zone._relay_outputs):
             reason = 'power_off'
         if rule:
-            for eid in zone._lights:
+            for eid in ([selected] if selected else zone._lights):
                 state = zone.hass.states.get(eid)
                 target = {'entity_id': eid, 'reason': None}
                 if not state or state.state not in ('on', 'off'):
@@ -161,6 +161,9 @@ class WakeTest:
             zone = self.zone
             rule = next((r for r in zone._behaviors.rules if r['type'] == 'wake_up'
                          and r['id'] == msg['behavior_id']), None)
+            if rule and rule.get('wake_target') == 'profile':
+                from .behavior_runtime import wake_target
+                rule = wake_target(zone.hass, zone._settings, rule)
             plan = self._preview(rule)
             if action == 'preview':
                 plan_id = uuid4().hex if plan['ready'] else None
@@ -188,7 +191,7 @@ class WakeTest:
         self._contexts.setdefault(eid, {})[context.id] = dict(attrs)
         self.zone._own_output_contexts.append(context.id)
         if self.zone._capabilities(eid)[2]:
-            attrs['transition'] = 0
+            attrs.setdefault('transition', 0)
         async with asyncio.timeout(SERVICE_TIMEOUT):
             await self.zone.hass.services.async_call(
                 'light', operation, {'entity_id': eid, **attrs}, blocking=True, context=context)

@@ -110,7 +110,8 @@ def configured_references(entry):
         for rule in z.get('rules', []):
             _rule_references(refs, rule, key)
     for rule in {**entry.data, **entry.options}.get('shared_behaviors', []):
-        for key in rule.get('targets', []):
+        keys = [z['key'] for z in configured_channels(entry)] if rule.get('all_lights') else rule.get('targets', [])
+        for key in keys:
             _rule_references(refs, rule, key)
     return refs
 

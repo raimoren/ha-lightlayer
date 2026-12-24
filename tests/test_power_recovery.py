@@ -36,11 +36,20 @@ class PowerTests(IsolatedAsyncioTestCase):
 
     async def test_recovers_relay_then_waits_for_bulb(self):
         h,z=self.zone(); commands=[]
+        # Signal bulb availability only after the real wait begins. Fixed wall
+        # delays can expire together under load, skipping the pending state.
+        wait_for_states = z._wait_for_states
+        async def reconnect(targets, states, generation, timeout):
+            if 'light.bulb' in targets:
+                asyncio.get_running_loop().call_soon(
+                    lambda: self.change(h, z, 'light.bulb', 'off',
+                                        supported_color_modes=['brightness'], supported_features=32))
+            return await wait_for_states(targets, states, generation, timeout)
+        z._wait_for_states = reconnect
         async def service(domain,action,data,**kwargs):
             eid=data['entity_id']; commands.append((eid,action))
             if eid=='switch.supply':
                 asyncio.get_running_loop().call_later(.04,self.change,h,z,eid,'on')
-                asyncio.get_running_loop().call_later(.24,lambda:self.change(h,z,'light.bulb','off',supported_color_modes=['brightness'],supported_features=32))
             else:
                 self.assertEqual(h.states['switch.supply'].state,'on')
                 self.assertEqual(h.states[eid].state,'off')

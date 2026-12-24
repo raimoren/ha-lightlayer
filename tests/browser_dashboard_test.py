@@ -115,6 +115,20 @@ with sync_playwright() as pw:
     # Czech shared-rule editor: stable field key, not translated text.
     page.locator('[data-global=rules]').first.click();page.locator('[data-action=new-rule]').click();choose_value(page.locator('[data-rule-field=type]'), 'entity');choose_value(page.locator('[data-rule-field=entity_id]'), 'binary_sensor.presence');choose_value(page.locator('[data-rule-field=action]'), 'scene');choose_value(page.locator('[data-rule-field=scene_entity]'), 'scene.evening');rule=page.evaluate('el._sharedRules[el._editRule]');assert rule['trigger']['entity_id']=='binary_sensor.presence' and rule['action']['scene_entity']=='scene.evening',rule
     assert not errors,errors
+    page.evaluate("""()=>{
+        const panel=document.querySelector('lightlayer-panel');
+        panel._mode='activity';
+        panel._activityEntry=panel._entryId;
+        panel._activity={events:[],zones:[{name:'<b>Hall</b>',output_feedback:{
+            'light.test':{median_ms:250,samples:2,sequences:3,retries:1,failed:1,
+                          unavailable:0,cancelled:0,already_matched:0,untimed:0}
+        }}]};
+        panel._render();
+    }""")
+    feedback = page.locator('[data-output-feedback]')
+    feedback.locator('summary').click()
+    assert '250 ms' in feedback.inner_text() and '2/3' in feedback.inner_text()
+    assert '<b>Hall</b>' in feedback.inner_text()
     # Household slider survives a fresh HA state while being adjusted, and a
     # deferred commit is rejected if the entity becomes unavailable.
     page.close();page=browser.new_page(viewport={'width':700,'height':650});page.set_default_timeout(10000);page.on('pageerror',lambda e: errors.append(str(e)))

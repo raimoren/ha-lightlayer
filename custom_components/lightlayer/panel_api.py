@@ -35,10 +35,11 @@ from .tasmota_wizard import parse_console, describe_snapshot, tasmota_profiles, 
 from .matter_catalog import MODELS as MATTER_MODELS, describe as describe_matter
 from .control_capabilities import PHASES, capability_report, control_library, selected_control
 from .const import DEFAULTS, DOMAIN, VERSION, HOME_MODES
+from .light_capabilities import OVERRIDE_KEYS, describe_light, kelvin_bounds, runtime_capabilities
 from .runtime import home_mode, set_home_mode, journal
 from .input_testing import SESSIONS_KEY, TEST_SECONDS, test_scope
 from .debug_report import build_debug_report
-from .insights import sequence_plan, choose_rule, output_owners, static_action_targets, validate_tuning
+from .insights import sequence_plan, choose_rule, output_owners, validate_tuning
 from .shared_model import materialize_channels
 from .input_binding_validation import review_input_bindings, apply_shared_rebindings, require_valid_bindings, require_no_new_local_binding_issues
 from .visibility import (output_conflicts, visibility_policy, visibility_inventory,
@@ -61,7 +62,7 @@ from .rule_conditions import condition_entity_ids, snapshot_conditions
 from .behaviors import normalize_behaviors
 from .recipe_links import normalize_links, linked_recipe_update
 from .configuration import clean_light, PUBLIC_DEFAULTS, SCHEMA_VERSION, LIGHT_FIELDS
-from .shared_model import normalize_shared_rules, normalize_shared_profiles, assign_shared_profile, merge_imported_profiles, merge_imported_rules
+from .shared_model import PROFILE_FIELDS, normalize_shared_rules, normalize_shared_profiles, assign_shared_profile, merge_imported_profiles, merge_imported_rules
 from .logic import validate_lighting_type
 
 _LOGGER = logging.getLogger(__name__)
@@ -71,10 +72,10 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_panel_data, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
-        ws_home_mode, ws_activity, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
+        ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -275,6 +276,9 @@ async def ws_panel_data(hass, connection, msg):
                      'entity_areas': {zone.get('key', 'l1'): _zone_entity_area(
                          hass, entry.entry_id, zone.get('key', 'l1'))
                          for zone in _channels(entry)},
+                     'room_scenes': _data(entry).get('room_scenes', []),
+                     'scene_version': _data(entry).get('scene_version',''),
+                     'initial_setup': _data(entry).get('initial_setup'),
                      'visibility_policy': visibility_policy(entry),
                      'visibility_entities': visibility_inventory(entry, entities),
                      'shared_behaviors': _data(entry).get('shared_behaviors', []),
@@ -299,6 +303,91 @@ async def ws_panel_data(hass, connection, msg):
         'defaults': PUBLIC_DEFAULTS, 'schema_version': SCHEMA_VERSION,
         'version': VERSION, 'home_modes': list(HOME_MODES),
     })
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/light_capabilities',
+    vol.Required('entity_ids'): [str],
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_light_capabilities(hass, connection, msg):
+    """Return current physical light capability metadata without device commands."""
+    ids = msg['entity_ids']
+    if not 1 <= len(ids) <= 100 or len(ids) != len(set(ids)) or any(
+            not re.fullmatch(r'light\.[a-z0-9_]+', eid) for eid in ids):
+        connection.send_error(msg['id'], 'invalid_targets', 'Select 1–100 distinct physical lights')
+        return
+    entities = er.async_get(hass)
+    if any(getattr(entities.async_get(eid), 'platform', None) == DOMAIN for eid in ids):
+        connection.send_error(msg['id'], 'invalid_targets', 'Select physical lights, not generated LightLayer entities')
+        return
+    connection.send_result(msg['id'], {'lights': {
+        eid: describe_light(hass.states.get(eid)) for eid in ids
+    }})
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/guided_profiles',
+    vol.Required('entry_id'): str, vol.Required('light_key'): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_guided_profiles(hass, connection, msg):
+    """Plan a fixed set of scenarios against saved settings, without dispatch."""
+    from .schedule import category_values
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        zones = _channels(entry)
+        profiles = normalize_shared_profiles(_data(entry).get('lighting_schemes', []), zones, DEFAULTS)
+        zone = next((z for z in materialize_channels(zones, [], profiles)
+                     if z['key'] == msg['light_key']), None)
+        if not zone or not zone.get('lights') or zone.get('management_enabled') is False:
+            raise ValueError('Select an enabled managed light with bulbs')
+        settings = {**DEFAULTS, **zone}
+        states = _planning_states(hass, settings)
+        steps = []
+        for period in ('day', 'evening', 'night', 'off'):
+            b, k = category_values(settings, period) if period != 'off' else (None, None)
+            commands = sequence_plan(settings, period != 'off', brightness=b, kelvin=k, states=states)
+            for command in commands:
+                command['comparison'] = _profile_comparison(
+                    hass.states.get(command['entity']), command, settings)
+            steps.append({'period': period, 'commands': commands})
+        from .guided_test import scenarios
+        connection.send_result(msg['id'], {'dry_run': True, 'version': 1, 'steps': steps,
+                                           'scenarios': scenarios(settings, states)})
+    except (ValueError, KeyError, TypeError) as exc:
+        connection.send_error(msg['id'], 'invalid_scenario', str(exc))
+
+
+def _profile_comparison(state, command, settings):
+    from .verification import matches_report
+    if state is None or state.state not in ('on', 'off'):
+        return 'unavailable'
+    if state.state != command['action']:
+        return 'different'
+    expected = {key: command[name] for key, name in (
+        ('brightness_pct', 'brightness'), ('color_temp_kelvin', 'kelvin'))
+        if command.get(name) is not None}
+    from math import isfinite
+    for target, attribute in (('brightness_pct','brightness'),('color_temp_kelvin','color_temp_kelvin')):
+        value = state.attributes.get(attribute)
+        if target in expected and (type(value) not in (int, float) or not isfinite(value)):
+            return 'unknown'
+    matched, _ = matches_report(state, command['action'], expected,
+        settings['verify_brightness_tolerance'], settings['verify_kelvin_tolerance'])
+    return 'matches' if matched else 'different'
+
+
+def _planning_states(hass, settings):
+    result = {}
+    for eid in [*settings['lights'], *settings['relay_outputs']]:
+        st = hass.states.get(eid)
+        dim, kelvin, native = runtime_capabilities(st, settings.get('per_light', {}).get(eid))
+        result[eid] = {'state': st.state if st else 'unavailable', 'transition': native,
+                       'dimmable': dim, 'kelvin': kelvin, 'kelvin_bounds': kelvin_bounds(st)}
+    return result
 
 
 @websocket_api.websocket_command({
@@ -1263,7 +1352,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
     for key, value in raw.items():
         if key in ALLOWED_SETTINGS:
             values[key] = deepcopy(value)
-    for field in ('hide_managed_lights', 'hide_managed_relays', 'default_when_enabled', 'keep_relay_power', 'verify_outputs', 'management_enabled', 'expose_runtime'):
+    for field in ('hide_managed_lights', 'hide_managed_relays', 'default_when_enabled', 'keep_relay_power', 'native_group_commands', 'adaptive_profile_spacing', 'external_notify', 'verify_outputs', 'management_enabled', 'expose_runtime'):
         if type(values[field]) is not bool:
             raise ValueError(f'{field} must be true or false')
     key = existing_key or f'l_{uuid4().hex[:12]}'
@@ -1344,14 +1433,32 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         raise ValueError('Same physical input selected twice')
     values['recipe_links'] = normalize_links(values.get('recipe_links', []), sources)
     values['rules'] = normalize_rules(values.get('rules', []), sources, values['relay_outputs'])
+    roles = values.get('output_roles', {})
+    if not isinstance(roles, dict) or len(roles) > 40:
+        raise ValueError('Invalid output roles')
+    for role, settings in roles.items():
+        if (not isinstance(role, str) or not 1 <= len(role) <= 48 or role.strip() != role
+                or role in ('__proto__', 'constructor', 'prototype')
+                or not isinstance(settings, dict)
+                or set(settings) - {'brightness_scale', 'kelvin_offset'}):
+            raise ValueError('Invalid output role')
+        validate_tuning(settings)
     per_light = values.get('per_light', {})
     if not isinstance(per_light, dict) or len(per_light) > 40:
         raise ValueError('Invalid per-light settings')
     for entity, tuning in per_light.items():
         if entity not in values['lights'] or not isinstance(tuning, dict):
             raise ValueError('Invalid per-light adjustment')
+        if 'role' in tuning and (not isinstance(tuning['role'], str) or tuning['role'] not in roles):
+            raise ValueError('Unknown output role')
         validate_tuning(tuning)
-    values['per_light'] = {eid: {k:v for k,v in tuning.items() if k in ('fade_in','fade_out','fade_strategy','extra_delay_ms','brightness_scale','kelvin_offset')} for eid,tuning in per_light.items()}
+        if 'library_reference' in tuning:
+            from .light_library import validate_reference
+            validate_reference(tuning['library_reference'])
+        for key in OVERRIDE_KEYS:
+            if key in tuning and not isinstance(tuning[key], bool):
+                raise ValueError(f'Invalid per-light capability override: {key}')
+    values['per_light'] = {eid: {k:v for k,v in tuning.items() if k in ('fade_in','fade_out','fade_strategy','extra_delay_ms','brightness_scale','kelvin_offset','role','library_reference',*OVERRIDE_KEYS)} for eid,tuning in per_light.items()}
     if 'verification' in values and (not isinstance(values['verification'], str) or values['verification'] not in ('legacy','verified','unverified','manual')):
         values.pop('verification')
     for p in ('day', 'evening', 'night'):
@@ -1381,7 +1488,9 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         ('profile_apply_mode', ('on_turn_on', 'continuous')),
         ('entity_behavior', ('toggle', 'follow')),
         ('startup_policy', ('adopt', 'restore')),
-        ('external_policy', ('adopt', 'ignore')),
+        ('external_policy', ('adopt', 'ignore', 'enforce')),
+        *((f'external_{key}', ('inherit', 'adopt', 'ignore', 'enforce'))
+          for key in ('on', 'off', 'brightness', 'temperature')),
     ):
         if values.get(field) not in choices:
             raise ValueError(f'Invalid {field}')
@@ -1390,7 +1499,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
             raise ValueError(f'{field} must be true or false')
     for field, low, high in (('verify_attempts', 0, 3), ('verify_timeout', 1, 15),
                              ('verify_brightness_tolerance', 1, 20), ('verify_kelvin_tolerance', 50, 1000),
-                             ('scheme_hold_minutes', 1, 1440)):
+                             ('scheme_hold_minutes', 1, 1440), ('external_limit', 2, 50), ('external_window', 1, 60)):
         if type(values[field]) is not int or not low <= values[field] <= high:
             raise ValueError(f'{field} must be an integer between {low} and {high}')
     if values['scheme_resume'] not in ('next_on', 'timed', 'manual'):
@@ -1480,10 +1589,10 @@ def _validate_direct_trigger_feedback(hass, entry, channels, shared):
             watches(rule, [key], zone.get('sources', []))
     all_sources = [s for z in channels for s in z.get('sources', [])]
     for rule in shared:
-        watches(rule, rule.get('targets', []), all_sources)
+        watches(rule, zones if rule.get('all_lights') else rule.get('targets', []), all_sources)
 
 
-async def _apply_options(hass, entry, updates):
+async def _apply_options(hass, entry, updates, *, behavior_toggle=False):
     """Apply a validated configuration, restoring it if HA rejects the reload.
 
     Never overwrite a concurrent change made while the reload was in flight.
@@ -1494,6 +1603,12 @@ async def _apply_options(hass, entry, updates):
         channels = current.get('managed_lights', [])
         controls = _normalized_controls(current.get('standalone_controls', []), channels)
         shared = current.get('shared_behaviors', [])
+        scene_ids = {scene['id'] for scene in current.get('room_scenes', [])}
+        for zone in channels:
+            for rule in zone.get('rules', []):
+                for action in (rule['action'], *rule.get('extra_actions', [])):
+                    if action.get('type')=='room_scene' and action.get('room_scene_id') not in scene_ids:
+                        raise ValueError('Selected LightLayer scene no longer exists')
         _validate_direct_trigger_feedback(hass, entry, channels, shared)
         from .control_validation import validate_control_routes
         validate_control_routes(current, channels + controls, er.async_get(hass))
@@ -1510,6 +1625,9 @@ async def _apply_options(hass, entry, updates):
         raise
 
     async def commit_reload():
+        toggles = hass.data[DOMAIN].setdefault('behavior_switch_reloads', set())
+        if behavior_toggle:
+            toggles.add(entry.entry_id)
         try:
             if not await hass.config_entries.async_reload(entry.entry_id):
                 raise RuntimeError('Home Assistant rejected the reload')
@@ -1525,6 +1643,7 @@ async def _apply_options(hass, entry, updates):
                 raise ValueError('Saved settings restored, but the original configuration could not be reloaded. Check HA logs.') from restore_exc
             raise ValueError('Home Assistant could not reload the configuration; previous settings restored.') from exc
         finally:
+            toggles.discard(entry.entry_id)
             operations.discard(entry.entry_id)
 
     task = hass.async_create_task(commit_reload())
@@ -2290,6 +2409,7 @@ async def ws_validate_input_bindings(hass, connection, msg):
     vol.Optional('light_key', default=''): str,
     vol.Required('zone'): dict,
     vol.Optional('profile_id'): str,
+    vol.Optional('create_scheme'): str,
     vol.Optional('area_changed'): bool,
     vol.Optional('expected_area'): str,
     vol.Optional('revision', default=''): str,
@@ -2352,6 +2472,14 @@ async def ws_save_zone(hass, connection, msg):
         if 'profile_id' in msg:
             profiles = assign_shared_profile(profiles, values['key'], msg['profile_id'])
             profiles = normalize_shared_profiles(profiles, channels, DEFAULTS)
+        if 'create_scheme' in msg:
+            if msg.get('light_key') or msg.get('profile_id') != '':
+                raise ValueError('Create a scheme only for a new light with custom settings')
+            fields = (*PROFILE_FIELDS, 'schedule_periods', 'schedule_interpolation', 'set_color_temperature')
+            profiles = normalize_shared_profiles([*profiles, {
+                'name': msg['create_scheme'], 'targets': [values['key']],
+                'settings': {k: values[k] for k in fields if k in values},
+            }], channels, DEFAULTS)
         error = validate_channel_targets(channels)
         if error:
             raise ValueError('Conflicting or incomplete outputs: ' + error)
@@ -2658,19 +2786,23 @@ async def ws_import_backup(hass, connection, msg):
                                        'visibility_warnings': visibility_warnings, 'rename_warnings': rename_warnings,'area_warnings':area_warnings})
 
 
-async def _remove_zones(hass, entry, channels, keys):
+def _removal_options(entry, channels, keys):
     remain = [z for z in channels if z.get('key') not in keys]
     data = _data(entry)
     rules = []
     for rule in data.get('shared_behaviors', []):
         targets = [key for key in rule.get('targets', []) if key not in keys]
-        if targets:
+        if targets or rule.get('all_lights'):
             rules.append({**rule, 'targets': targets})
     profiles = [{**profile, 'targets': [key for key in profile.get('targets', []) if key not in keys]}
                 for profile in data.get('lighting_schemes', [])]
     normalize_shared_rules(rules, remain)
     normalize_shared_profiles(profiles, remain, DEFAULTS)
-    await _apply_options(hass, entry, dict(managed_lights=remain, shared_behaviors=rules, lighting_schemes=profiles))
+    return dict(managed_lights=remain, shared_behaviors=rules, lighting_schemes=profiles)
+
+
+async def _remove_zones(hass, entry, channels, keys):
+    await _apply_options(hass, entry, _removal_options(entry, channels, keys))
 
 
 @websocket_api.websocket_command({
@@ -2704,9 +2836,59 @@ async def ws_delete_zone(hass, connection, msg):
     connection.send_result(msg['id'], {'deleted': True})
 
 
+def _restore_removed(hass, entry, channels, receipt):
+    """Restore removed rows only if all affected memberships still match."""
+    data = _data(entry)
+    restored = list(channels)
+    if any(z['key'] in receipt['keys'] for z in restored):
+        raise ValueError('A removed light has been recreated. Cannot undo.')
+    for index, zone in receipt['removed']:
+        restored.insert(index, zone)
+    if len(restored) > 40 or validate_channel_targets(restored) or managed_output_conflicts(
+            restored, er.async_get(hass).async_get) or output_conflicts(
+                hass.config_entries.async_entries(DOMAIN), entry.entry_id, restored):
+        raise ValueError('Restored lights conflict with current outputs.')
+    updates = {'managed_lights': restored}
+    for field in ('shared_behaviors', 'lighting_schemes'):
+        current = data.get(field, [])
+        if current != receipt['after'][field]:
+            raise ValueError('Shared settings changed since removal. Cannot undo.')
+        updates[field] = receipt['before'][field]
+    normalize_shared_rules(updates['shared_behaviors'], restored)
+    normalize_shared_profiles(updates['lighting_schemes'], restored, DEFAULTS)
+    return updates
+
+
+def _apply_management(hass, entry, channels, changes, runtime, enabled):
+    """Apply one synchronous batch. Roll back flags if a runtime rejects it."""
+    if not changes:
+        return
+    previous = dict(entry.options)
+    for z in changes:
+        z['management_enabled'] = enabled
+    hass.config_entries.async_update_entry(entry, options={**previous, 'managed_lights': channels})
+    attempted = []
+    try:
+        for zone in changes:
+            target = runtime[zone['key']]
+            attempted.append(target)
+            target.set_management_enabled(enabled)
+    except Exception:
+        hass.config_entries.async_update_entry(entry, options=previous)
+        for target in reversed(attempted):
+            try:
+                target.set_management_enabled(not enabled)
+            except Exception:
+                _LOGGER.exception('Could not roll back light management state')
+        raise
+
+
+
 @websocket_api.websocket_command({
     vol.Required('type'): f'{DOMAIN}/manage_lights',
     vol.Required('entry_id'): str,
+    vol.Optional('preview'): bool,
+    vol.Optional('token'): str,
     vol.Required('light_keys'): list,
     vol.Required('operation'): str,
     vol.Required('revision'): str,
@@ -2725,29 +2907,76 @@ async def ws_manage_lights(hass, connection, msg):
         if not isinstance(keys, list) or not 1 <= len(keys) <= 40 or any(not isinstance(k, str) or not k for k in keys) or len(set(keys)) != len(keys):
             raise ValueError('Select valid managed lights')
         keys = set(keys)
-        if not keys <= {z.get('key') for z in channels}:
-            raise ValueError('Selected light no longer exists')
         operation = msg['operation']
-        if operation == 'remove':
-            await _remove_zones(hass, entry, channels, keys)
+        store = hass.data.setdefault(DOMAIN, {})
+        if entry.entry_id in store.get('pending_options_reloads', ()):
+            raise ValueError('Configuration is still reloading. Refresh and retry.')
+        receipts = store.setdefault('management_undo', {})
+        undo = operation == 'undo'
+        preview = msg.get('preview', False)
+        receipt = receipts.get(entry.entry_id) if undo else {'keys':keys, 'operation':operation}
+        if undo:
+            if not receipt or receipt['token'] != msg.get('token') or keys != receipt['keys']:
+                raise ValueError('The last batch is no longer available.')
+            operation = receipt['operation']
+        rows = []
+        if operation == 'remove' and undo:
+            updates = _restore_removed(hass, entry, channels, receipt)
+            rows = [{'name':z['name'], 'status':'restore'} for _, z in receipt['removed']]
+            if not preview:
+                await _apply_options(hass, entry, updates)
+            count = len(rows)
+        elif not keys <= {z.get('key') for z in channels}:
+            raise ValueError('Selected light no longer exists')
+        elif operation == 'remove':
+            removed = [(i,z) for i,z in enumerate(channels) if z['key'] in keys]
+            rows = [{'name':z['name'], 'status':'remove'} for _,z in removed]
+            updates = _removal_options(entry, channels, keys)
+            if not preview:
+                receipt.update(removed=removed, before={k:data.get(k, []) for k in
+                    ('shared_behaviors','lighting_schemes')}, after=updates)
+                await _apply_options(hass, entry, updates)
             count = len(keys)
         elif operation in ('enable', 'disable'):
-            enabled = operation == 'enable'
-            changes = [z for z in channels if z['key'] in keys and z.get('management_enabled', True) != enabled]
-            runtime = {z._settings['key']: z for z in hass.data.get(DOMAIN, {}).get(entry.entry_id, [])}
-            if any(z['key'] not in runtime for z in changes):
-                raise ValueError('Selected light runtime is unavailable; reload and try again.')
-            for z in changes:
-                z['management_enabled'] = enabled
-            if changes:
-                # HA's options write is synchronous. No await separates the revision check,
-                # saved flag and affected runtime updates; unrelated timers are untouched.
-                hass.config_entries.async_update_entry(entry, options={**entry.options, 'managed_lights': channels})
-                for z in changes:
-                    runtime[z['key']].set_management_enabled(enabled)
+            enabled = (operation == 'enable') != undo
+            runtime = {z._settings['key']: z for z in store.get(entry.entry_id, [])}
+            changes = []
+            for z in channels:
+                if z['key'] not in keys:
+                    continue
+                status = 'skip'
+                outputs = (z.get('lights', []), z.get('relay_outputs', []))
+                if undo and outputs != receipt['outputs'][z['key']]:
+                    rows.append({'name':z['name'], 'status':'conflict'})
+                    continue
+                if z.get('management_enabled', True) != enabled:
+                    if z['key'] not in runtime:
+                        status = 'unavailable'
+                    else:
+                        status = 'enable' if enabled else 'disable'
+                        changes.append(z)
+                rows.append({'name':z['name'], 'status':status})
             count = len(changes)
+            if not preview:
+                if any(row['status']=='unavailable' for row in rows):
+                    raise ValueError('Selected light runtime is unavailable; reload and try again.')
+                _apply_management(hass, entry, channels, changes, runtime, enabled)
+                if not undo:
+                    receipt['keys'] = {z['key'] for z in changes}
+                    receipt['outputs'] = {z['key']:(z.get('lights', []), z.get('relay_outputs', []))
+                                          for z in changes}
         else:
             raise ValueError('Invalid light management operation')
+        if preview:
+            connection.send_result(msg['id'], {'rows':rows, 'changed':count})
+            return
+        result = {'changed':count, 'operation':msg['operation']}
+        if undo:
+            receipts.pop(entry.entry_id, None)
+        elif count:
+            receipt['token'] = uuid4().hex
+            receipts[entry.entry_id] = receipt
+            result.update(token=receipt['token'], keys=sorted(receipt['keys']))
     except (ValueError, TypeError, KeyError) as exc:
         connection.send_error(msg['id'], 'invalid_config', str(exc))
         return
@@ -2755,7 +2984,7 @@ async def ws_manage_lights(hass, connection, msg):
         _LOGGER.exception('Unable to manage selected LightLayer lights')
         connection.send_error(msg['id'], 'management_failed', 'Could not apply selected light changes. Refresh and check HA logs.')
         return
-    connection.send_result(msg['id'], {'changed': count, 'operation': operation})
+    connection.send_result(msg['id'], result)
 
 
 @websocket_api.websocket_command({
@@ -2936,6 +3165,7 @@ async def ws_conflicts(hass, connection, msg):
         dev = devices.async_get(entity.device_id) if entity and entity.device_id else None
         metadata[eid] = (entity.device_id if entity else None, (entity.area_id if entity else None) or (dev.area_id if dev else None))
     status = 'available'
+    actions = {}
     try:
         from homeassistant.components import automation
         for eid, (device_id, area_id) in metadata.items():
@@ -2950,13 +3180,23 @@ async def ws_conflicts(hass, connection, msg):
         from homeassistant.components.automation.const import DATA_COMPONENT
         component = hass.data.get(DATA_COMPONENT)
         for item in (component.entities if component else []):
-            targets = static_action_targets(getattr(item, 'raw_config', None))
-            for eid, (device_id, area_id) in metadata.items():
-                if (eid in targets['entity_id'] or 'all' in targets['entity_id']
-                        or device_id in targets['device_id'] or area_id in targets['area_id']):
-                    add(item.entity_id,eid,'explicit action target')
+            config = getattr(item, 'raw_config', None)
+            if not isinstance(config, dict) or not hass.states.is_state(item.entity_id, 'on'):
+                continue
+            actions[item.entity_id] = config.get('actions', config.get('action', []))
     except Exception:
         status = 'partial'; _LOGGER.debug('Some automation references could not be inspected', exc_info=True)
+    context = {}
+    try:
+        from .conflict_scan import collect_context
+        context = collect_context(hass, registry, devices, metadata, actions)
+        for path in context['paths']:
+            root = path['path'][0]
+            if root.startswith('automation.') and path['target'] in own:
+                add(root, path['target'], ' → '.join(path['path'][1:]) or 'explicit action target')
+    except Exception:
+        status = 'partial'
+        _LOGGER.debug('Optional target inspection incomplete', exc_info=True)
     rows = []
     for aid, targets in sorted(matches.items()):
         state = hass.states.get(aid)
@@ -2964,7 +3204,7 @@ async def ws_conflicts(hass, connection, msg):
                      'targets': [{'entity':eid,'via':sorted(via),'zones':own[eid]} for eid, via in sorted(targets.items())]})
     collisions = [{'entity': eid, 'owners': links} for eid, links in own.items() if len(links)>1]
     unavailable = [eid for eid in own if (s := hass.states.get(eid)) is None or s.state in ('unknown','unavailable')]
-    connection.send_result(msg['id'], {'status':status,'automations':rows,'collisions':collisions,'unavailable':unavailable})
+    connection.send_result(msg['id'], {**context,'status':status,'automations':rows,'collisions':collisions,'unavailable':unavailable})
 
 
 @websocket_api.websocket_command({
@@ -3003,14 +3243,13 @@ async def ws_simulate(hass, connection, msg):
         effective = materialize_channels(zones,rules,profiles)
         runtime = {z._settings['key']:z for z in hass.data.get(DOMAIN,{}).get(entry.entry_id,[])}
         from homeassistant.util import dt as dt_util
-        from homeassistant.components.light import LightEntityFeature
         from .schedule import resolve_schedule, ha_solar, category_values
         sun = hass.states.get('sun.sun')
         above = (sun.state == 'above_horizon') if sun and sun.state in ('above_horizon','below_horizon') else None
         snapshot = snapshot_conditions(hass.states.get, condition_entity_ids(rules + [r for z in zones for r in z.get('rules', [])]), dt_util.now())
         result=[]
         for raw in effective:
-            if raw['key'] not in candidate['targets']: continue
+            if not candidate.get('all_lights') and raw['key'] not in candidate['targets']: continue
             settings={**DEFAULTS,**raw}; actual=runtime.get(raw['key'])
             target_ids = settings['lights'] or settings['relay_outputs']
             desired = actual.is_on if actual else any(hass.states.is_state(e,'on') for e in target_ids)
@@ -3037,14 +3276,7 @@ async def ws_simulate(hass, connection, msg):
                 else:
                     target = not desired if kind=='toggle' else kind!='off'
                     p=action.get('profile',profile) if kind=='profile' else profile
-                    state_info={}
-                    for eid in [*settings['lights'],*settings['relay_outputs']]:
-                        st=hass.states.get(eid)
-                        if st:
-                            attrs=st.attributes; modes=attrs.get('supported_color_modes',[])
-                            state_info[eid]={'state':st.state,'transition':bool(int(attrs.get('supported_features',0))&int(LightEntityFeature.TRANSITION)),
-                                             'dimmable':any(m!='onoff' for m in modes) or 'brightness' in attrs,'kelvin':'color_temp' in modes}
-                        else: state_info[eid]={'state':'unavailable','transition':False,'dimmable':False,'kelvin':False}
+                    state_info=_planning_states(hass, settings)
                     transition=action.get('transition',-1)
                     if target and any(state_info[e]['state'] not in ('on','off') for e in settings['relay_outputs']):
                         row['warnings'].append('An unavailable relay can block subsequent light commands.')
@@ -3157,9 +3389,8 @@ async def ws_replace_output(hass, connection, msg):
         if managed_output_conflicts(new_channels,registry.async_get): raise ValueError('Generated lights cannot be outputs')
         if output_conflicts(hass.config_entries.async_entries(DOMAIN),entry.entry_id,new_channels): raise ValueError('Replacement conflicts with another controller')
         def capabilities(eid):
-            state=hass.states.get(eid); attrs=state.attributes if state else {}
-            return {'state':state.state if state else 'missing','color_modes':list(attrs.get('supported_color_modes',[])),
-                    'transition':bool(int(attrs.get('supported_features',0)) & 32)}
+            profile = describe_light(hass.states.get(eid))
+            return {**profile, 'transition': profile['native_transition'] is True}
         before,after=capabilities(old),capabilities(new)
         result={'old':old,'new':new,'before':before,'after':after,'revision':revision,
                 'changed_lights':sum(a!=b for a,b in zip(channels,rewritten['managed_lights'])),
@@ -3176,3 +3407,235 @@ async def ws_replace_output(hass, connection, msg):
             except Exception: _LOGGER.warning('Replacement saved but visibility sync failed',exc_info=True)
         connection.send_result(msg['id'],result)
     except (ValueError,TypeError,KeyError) as exc: connection.send_error(msg['id'],'invalid_replacement',str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/external_control',
+    vol.Required('entry_id'): str, vol.Required('light_key'): str,
+    vol.Required('output'): str, vol.Required('action'): str, vol.Required('generation'): int,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_external_control(hass, connection, msg):
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        zone = next((z for z in hass.data.get(DOMAIN, {}).get(entry.entry_id, [])
+                     if z._settings.get('key') == msg['light_key'] and msg['output'] in z._lights), None)
+        if not zone:
+            raise ValueError('Unknown managed output')
+        zone._external.control(msg['output'], msg['action'], msg['generation'])
+        connection.send_result(msg['id'], {'ok': True})
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_output', str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/probe',
+    vol.Required('entry_id'): str, vol.Required('light_key'): str,
+    vol.Required('output'): str, vol.Required('action'): str,
+    vol.Optional('kind'): str, vol.Optional('confirm'): bool, vol.Optional('test_id'): str,
+    vol.Optional('plan_id'): str, vol.Optional('visual'): str, vol.Optional('profile'): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_probe(hass, connection, msg):
+    from .probe_profiles import request_probe
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        zone = next((z for z in hass.data.get(DOMAIN, {}).get(entry.entry_id, [])
+                     if z._settings.get('key', 'l1') == msg['light_key']), None)
+        if not zone or not zone.management_enabled:
+            raise ValueError('Light not loaded')
+        result = await request_probe(zone, (_session_key(connection), id(connection)), msg)
+        connection.send_result(msg['id'], result)
+    except (ValueError, TypeError) as exc:
+        connection.send_error(msg['id'], 'invalid_probe', str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/effective_day',
+    vol.Required('entry_id'): str, vol.Required('weekday'): int,
+    vol.Required('schedule'): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_effective_day(hass, connection, msg):
+    from homeassistant.util import dt as dt_util
+    from .schedule import effective_day, ha_solar
+    try:
+        _get_entry(hass, msg['entry_id'])
+        result = effective_day(msg['schedule'], dt_util.now(), msg['weekday'],
+                               lambda anchor, date: ha_solar(hass, anchor, date))
+        connection.send_result(msg['id'], result)
+    except (ValueError, TypeError) as exc:
+        connection.send_error(msg['id'], 'invalid_schedule', str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/wake_target',
+    vol.Required('entry_id'): str, vol.Required('rule'): dict,
+    vol.Required('schedule'): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_wake_target(hass, connection, msg):
+    '''Resolve draft values only. No timer registration or output access.'''
+    from .behavior_runtime import wake_target
+    try:
+        _get_entry(hass, msg['entry_id'])
+        profile = normalize_shared_profiles(
+            [{'name': 'Preview', 'settings': msg['schedule']}], [], DEFAULTS)[0]
+        rule = normalize_behaviors([{**msg['rule'], 'enabled': False}], {'lights': []})[0]
+        if rule['type'] != 'wake_up' or rule['wake_target'] != 'profile':
+            raise ValueError('Choose a profile wake-up')
+        result = wake_target(hass, {**DEFAULTS, **profile['settings']}, rule)
+        connection.send_result(msg['id'], {k: result[k] for k in (
+            'end_brightness', 'end_kelvin', 'change_color_temp')})
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        connection.send_error(msg['id'], 'invalid_wake_target', str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/light_library',
+    vol.Required('entity_ids'): [str],
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_light_library(hass, connection, msg):
+    from .light_library import library_snapshot
+    ids = msg['entity_ids']
+    try:
+        if (len(ids) > 40 or len(set(ids)) != len(ids)
+                or any(not re.fullmatch(r'light\.[a-z0-9_]+', eid) for eid in ids)):
+            raise ValueError('Select up to 40 distinct physical lights')
+        result = await library_snapshot(hass, ids, er.async_get(hass), dr.async_get(hass), read_bridge_devices)
+        connection.send_result(msg['id'], result)
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_targets', str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/initial_setup',
+    vol.Required('entry_id'): str,
+    vol.Required('previous'): dict,
+    vol.Required('progress'): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_initial_setup(hass, connection, msg):
+    """Store only the controller's setup cursor, independently of lighting settings."""
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        previous = _data(entry).get('initial_setup') or {}
+        if previous != msg['previous'] or previous.get('version', 1) != 1:
+            raise ValueError('Setup changed in another session. Refresh before continuing.')
+        progress = msg['progress']
+        if (progress.get('version') != 1
+                or progress.get('state') not in ('active', 'skipped', 'completed')
+                or progress.get('step') not in ('welcome', 'configuration', 'visibility', 'summary')
+                or progress.get('imported') not in (True, False)
+                or set(progress) != {'version', 'step', 'state', 'imported'}):
+            raise ValueError('Invalid setup progress')
+        hass.config_entries.async_update_entry(entry, options={**entry.options, 'initial_setup': progress})
+        connection.send_result(msg['id'], progress)
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_config', str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/dashboard_view',
+    vol.Required('entry_id'): str,
+    vol.Required('operation'): str,
+    vol.Optional('options'): dict,
+    vol.Optional('dashboard'): str,
+    vol.Optional('confirmed'): bool,
+    vol.Optional('preview'): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_dashboard_view(hass, connection, msg):
+    """Resolve current registry IDs and never accept arbitrary Lovelace cards."""
+    from .dashboard_views import dashboards, make_view, change_view, registered_resource
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        operation = msg['operation']
+        boards = dashboards(hass)
+        previous = entry.options.get('dashboard_receipt')
+        registry = er.async_get(hass)
+        lights = {z['key']: registry.async_get_entity_id(
+            'light', DOMAIN, zone_unique_id(DOMAIN, entry.entry_id, z['key'])) for z in _channels(entry)}
+        if operation == 'list':
+            connection.send_result(msg['id'], {'dashboards': list(boards), 'receipt': previous,
+                                               'registered': await registered_resource(hass)})
+            return
+        view = (previous or {}).get('view') if operation == 'undo' else make_view(
+            entry.entry_id, msg.get('options', {}), lights)
+        if operation == 'preview':
+            connection.send_result(msg['id'], {'view': view})
+            return
+        path = msg.get('dashboard')
+        if (operation not in ('create', 'undo') or not msg.get('confirmed') or not view
+                or path not in boards or msg.get('preview') != view):
+            raise ValueError('Refresh and confirm the current dashboard preview')
+        if operation == 'undo' and previous['dashboard'] != path:
+            raise ValueError('Dashboard changed')
+        stored = await change_view(boards[path], view, operation == 'undo')
+        options = dict(entry.options)
+        if operation == 'undo':
+            options.pop('dashboard_receipt', None)
+        else:
+            options['dashboard_receipt'] = {'dashboard': path, 'view': stored}
+        hass.config_entries.async_update_entry(entry, options=options)
+        connection.send_result(msg['id'], {'receipt': options.get('dashboard_receipt')})
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_config', str(exc))
+    except Exception:
+        _LOGGER.exception('Dashboard operation failed')
+        connection.send_error(msg['id'], 'dashboard_error', 'Check storage dashboard access and configuration.')
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/room_scene',
+    vol.Required('entry_id'): str, vol.Required('operation'): str,
+    vol.Required('version'): str, vol.Optional('scene_id'): str,
+    vol.Optional('scene'): dict, vol.Optional('room'): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_room_scene(hass, connection, msg):
+    from .room_scenes import activate, edit_scenes, preview, normalize_scene
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        data = _data(entry)
+        if entry.entry_id in hass.data.get(DOMAIN,{}).get('pending_options_reloads', ()):
+            raise ValueError('Controller is reloading')
+        if data.get('scene_version','') != msg['version']:
+            raise ValueError('Scenes changed. Refresh first.')
+        op, sid = msg['operation'], msg.get('scene_id','')
+        if op in ('save','delete'):
+            scenes = edit_scenes(data,op,sid,msg.get('scene',{}))
+            result = dict(room_scenes=scenes,scene_version=uuid4().hex)
+            hass.config_entries.async_update_entry(entry,options={**entry.options,**result})
+        elif op in ('preview','apply'):
+            scene = (normalize_scene(msg.get('scene',{}),sid) if op=='preview' else
+                     next((s for s in data.get('room_scenes',[]) if s['id']==sid),None))
+            if not scene or not msg.get('room'):
+                raise ValueError('Select a scene and a room')
+            rows, skipped = [], []
+            for zone in hass.data.get(DOMAIN,{}).get(entry.entry_id,[]):
+                key = zone._settings['key']
+                area = _zone_entity_area(hass,entry.entry_id,key)
+                if (f'area:{area}' if area else f'zone:{key}') != msg['room']:
+                    continue
+                if not zone.management_enabled or not zone._lights or (
+                        op=='apply' and activate(zone,scene,'virtual_light')):
+                    skipped.append(zone._settings['name'])
+                    continue
+                rows.extend(preview(zone,scene))
+            result = dict(rows=rows, skipped=skipped, missing=sorted(set(scene['roles'])-{r['role'] for r in rows}))
+        else:
+            raise ValueError('Unknown scene operation')
+    except (ValueError,TypeError,KeyError) as exc:
+        connection.send_error(msg['id'],'invalid_config',str(exc))
+        return
+    connection.send_result(msg['id'],result)

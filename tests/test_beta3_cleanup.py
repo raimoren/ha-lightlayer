@@ -145,3 +145,33 @@ class CleanupTests(unittest.IsolatedAsyncioTestCase):
         for value in (float('nan'), float('inf'), -float('inf')):
             state = SimpleNamespace(state='on', attributes={'brightness': value})
             self.assertFalse(matches_report(state, 'on', {'brightness_pct': 50})[0])
+
+
+class DynamicScopeTests(unittest.TestCase):
+    def test_expands_only_at_runtime_and_survives_reload(self):
+        from lightlayer_runtime_test.shared_model import materialize_channels
+        import json
+        dynamic = {**rule(), 'all_lights': True, 'targets': []}
+        explicit = rule('explicit')
+        saved = normalize_shared_rules([dynamic, explicit], [zone()])
+        self.assertEqual(saved[0]['targets'], [])
+        self.assertNotIn('all_lights', saved[1])
+        channels = [zone(), zone('new')]
+        restored = merge_imported_rules([], json.loads(json.dumps(saved)), channels, {'room', 'new'})
+        self.assertEqual(restored, saved)
+        result = materialize_channels(channels, restored, [])
+        self.assertEqual([[r['id'] for r in z['rules']] for z in result],
+                         [['r_one', 'explicit'], ['r_one']])
+        self.assertNotIn('all_lights', result[1]['rules'][0])
+        self.assertEqual(normalize_shared_rules(saved[:1], []), saved[:1])
+        self.assertEqual(normalize_shared_rules(saved[:1], channels[1:]), saved[:1])
+        self.assertEqual(merge_imported_rules(saved, [], channels, {'room'}), saved[:1])
+        with self.assertRaises(ValueError):
+            merge_imported_rules([], saved[:1], channels, {'room'})
+
+    def test_scope_is_explicit_and_never_used_for_scene_or_relay(self):
+        for invalid in [rule(all_lights=True), rule(all_lights='true'),
+                        *[{**rule(), 'targets': [], 'all_lights': True, 'action': {'type': kind}}
+                          for kind in ('scene', 'relay_on', 'relay_off')]]:
+            with self.assertRaises(ValueError):
+                normalize_shared_rules([invalid], [zone()])

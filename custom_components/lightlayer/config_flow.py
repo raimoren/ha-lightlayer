@@ -26,6 +26,7 @@ class LightLayerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(title=user_input['name'], data={
             'schema_version': SCHEMA_VERSION, 'name': user_input['name'],
             'managed_lights': [], 'lighting_schemes': [], 'shared_behaviors': [],
+            'initial_setup': {'version': 1, 'state': 'new', 'step': 'welcome'},
             'visibility_policy': {'default': 'visible', 'overrides': {}},
         })
 

@@ -12,8 +12,8 @@ from uuid import uuid4
 from .const import HOME_MODES
 from .rule_conditions import normalize_conditions
 
-TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode'})
-LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme'})
+TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode', 'media'})
+LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme', 'room_scene', 'color_effect'})
 TIMED_ACTIONS = frozenset({'slow_off', 'delayed_off'})
 _EXTRA_ACTIONS = LINKED_ACTIONS | TIMED_ACTIONS | {'scene'}
 ACTIONS = _EXTRA_ACTIONS | {'toggle', 'on', 'off', 'profile', 'relay_on', 'relay_off', 'brightness_step', 'color_temp_step', 'smart_hold'}
@@ -35,7 +35,23 @@ def normalize_linked_action(action: object) -> dict:
     if not isinstance(kind, str) or kind not in _EXTRA_ACTIONS:
         raise ValueError('Unsupported additional action')
     result = {'type': kind}
-    if kind in ('automation', 'script', 'scene'):
+    if kind == 'color_effect':
+        target = action.get('effect_target')
+        palette = action.get('palette')
+        if not isinstance(target,str) or not re.fullmatch(r'light\.[a-z0-9_]{1,240}',target):
+            raise ValueError('Select one managed bulb')
+        if palette not in ('rainbow','aurora'):
+            raise ValueError('Select a color palette')
+        start = action.get('start_mode', 'turn_on')
+        finish = action.get('finish_mode', 'restore')
+        if start not in ('turn_on', 'only_on') or finish not in ('restore', 'profile', 'off', 'keep'):
+            raise ValueError('Choose valid effect start and finish options')
+        result.update(effect_target=target, palette=palette, start_mode=start, finish_mode=finish)
+        for key,lo,hi in [('brightness_pct',1,100),('duration_seconds',5,300)]:
+            if type(action.get(key)) is not int or not lo<=action[key]<=hi:
+                raise ValueError(f'{key} must be {lo}–{hi}')
+            result[key] = action[key]
+    elif kind in ('automation', 'script', 'scene'):
         field = f'{kind}_entity'
         entity_id = action.get(field)
         if not isinstance(entity_id, str) or len(entity_id) > 255 or not re.fullmatch(rf'{kind}\.[a-z0-9_]+', entity_id):
@@ -53,7 +69,7 @@ def normalize_linked_action(action: object) -> dict:
             raise ValueError('Select a home mode')
         result['home_mode'] = action['home_mode']
     else:
-        field = 'scheme_id' if kind == 'apply_scheme' else 'behavior_id'
+        field = 'room_scene_id' if kind == 'room_scene' else 'scheme_id' if kind == 'apply_scheme' else 'behavior_id'
         target = action.get(field)
         if not isinstance(target, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,60}', target):
             raise ValueError(f'Choose a valid {field}')
@@ -109,6 +125,8 @@ def validate_action_references(zone: dict, scheme_ids=None) -> None:
                     continue
                 if target not in behavior_ids:
                     raise ValueError('Select a Wake up or While behavior in this zone')
+            elif kind == 'color_effect' and action['effect_target'] not in zone.get('lights',[]):
+                raise ValueError('Choose a bulb assigned to this managed light')
             elif kind == 'apply_scheme' and schemes is not None and action['scheme_id'] not in schemes:
                 raise ValueError('Selected lighting scheme no longer exists')
 
@@ -163,7 +181,21 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
         if tt not in TRIGGERS:
             raise ValueError('Unsupported rule trigger type')
         t = {'type': tt}
-        if tt == 'input':
+        if tt == 'media':
+            player = trigger.get('entity_id', '')
+            source = trigger.get('media_source', '')
+            playback = trigger.get('playback', 'playing')
+            restore = trigger.get('restore', False)
+            if (local or not isinstance(player, str) or len(player) > 255
+                    or player and not re.fullmatch(r'media_player[.][a-z0-9_]+', player)
+                    or not isinstance(source, str) or len(source) > 120
+                    or playback not in ('playing', 'paused', 'idle', 'off')
+                    or type(restore) is not bool):
+                raise ValueError('Invalid playback trigger')
+            t.update(entity_id=player, media_source=source.strip(), playback=playback,
+                     debounce=_decimal(trigger.get('debounce', 1), 0, 60, 'Playback delay'),
+                     restore=restore)
+        elif tt == 'input':
             signature = trigger.get('source')
             if not isinstance(signature, str) or signature not in valid_sources:
                 raise ValueError('Choose a learned input for this rule')
@@ -212,6 +244,8 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
                     raise ValueError('Invalid event field value')
                 t.update(field=key, equals=val)
         at = action.get('type', 'toggle')
+        if tt == 'media' and at in ('scene', 'relay_on', 'relay_off') and t['restore']:
+            raise ValueError('Only managed light actions support playback restoration')
         if not isinstance(at, str) or at not in ACTIONS or (not local and at in LINKED_ACTIONS | TIMED_ACTIONS | {'smart_hold'}):
             raise ValueError('Unsupported rule action')
         extras = item.get('extra_actions', [])
@@ -302,6 +336,10 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
             _check_action_list([a, *extras], t, valid_sources)
         rule = {'id': rid, 'name': name.strip(), 'enabled': enabled,
                 'trigger': t, 'when': guards, 'action': a}
+        if type(item.get('expose_switch', False)) is not bool:
+            raise ValueError('Invalid behavior switch flag')
+        if item.get('expose_switch'):
+            rule['expose_switch'] = True
         if extras:
             rule.update(extra_actions=extras, execution_mode=execution)
         result.append(rule)

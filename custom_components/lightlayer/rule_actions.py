@@ -85,8 +85,10 @@ async def _execute(zone, raw, reason, generation, ordered, timer_request):
         if skipped := _lighting_action_guard(zone, reason):
             return skipped
         return zone._start_timed_off(action, reason)
-    if kind in ('activate_behavior', 'cancel_behavior', 'apply_scheme') and generation != zone._generation:
+    if kind in ('activate_behavior', 'cancel_behavior', 'apply_scheme', 'room_scene', 'color_effect') and generation != zone._generation:
         return 'superseded'
+    if kind == 'color_effect':
+        return zone._color_effect.start(action)
     if kind == 'activate_behavior':
         return None if zone._behaviors.activate_behavior(action['behavior_id']) else 'ineligible'
     if kind == 'cancel_behavior':
@@ -96,8 +98,14 @@ async def _execute(zone, raw, reason, generation, ordered, timer_request):
         return 'missing_controller'
     if kind == 'set_home_mode':
         return None if set_home_mode(zone.hass, entry, action['home_mode']) else 'unchanged'
-    if kind == 'apply_scheme':
-        skipped = _apply_scheme(zone, entry, action['scheme_id'], reason)
+    if kind in ('apply_scheme','room_scene'):
+        if kind == 'room_scene':
+            from .room_scenes import activate
+            scenes = entry.options.get('room_scenes',entry.data.get('room_scenes',[]))
+            scene = next((s for s in scenes if s['id']==action['room_scene_id']),None)
+            skipped = activate(zone,scene,reason)
+        else:
+            skipped = _apply_scheme(zone, entry, action['scheme_id'], reason)
         if not skipped and ordered and zone._active_task:
             await asyncio.shield(zone._active_task)
         return skipped
@@ -130,7 +138,7 @@ async def run_rule_actions(zone, rule, actions, reason, *, pending_output, gener
                 # The command itself may have advanced the generation, e.g.
                 # cancelling a timer before starting a wake-up. A newer manual
                 # command during an HA service call must still take precedence.
-                if action['type'] in TIMED_ACTIONS or action['type'] in ('cancel_behavior', 'activate_behavior', 'apply_scheme'):
+                if action['type'] in TIMED_ACTIONS or action['type'] in ('cancel_behavior', 'activate_behavior', 'apply_scheme', 'room_scene'):
                     generation = zone._generation
                 zone._record('rule_action_started', **detail)
 

@@ -319,3 +319,24 @@ class LiveWakeTests(IsolatedAsyncioTestCase):
         self.assertEqual(await self.request('status', test_id=test_id),
                          {'test_id': test_id, 'state': 'interrupted', 'restored': False})
         self.assertTrue(self.hass.states.is_state('light.a', 'on'))
+
+    async def test_profile_test_uses_alarm_values_without_real_hold(self):
+        self.engine.rules[0].update(wake_target='profile', hold_mode='timed', after_hold='off')
+        self.zone._settings.update(day_brightness=60, evening_brightness=60, night_brightness=60,
+                                   set_color_temperature=False)
+        self.schedule_alarm()
+        timer = self.engine.timers['wake']
+        plan = await self.request('preview')
+        self.assertEqual(plan['targets'][0]['end_brightness'], 48)
+        self.assertIsNone(plan['targets'][0]['end_kelvin'])
+        with patch.object(wake_test, 'DURATION', .05):
+            await self.start()
+            await self.test._task
+        calls = self.hass.services.async_call.await_args_list
+        self.assertEqual(calls[-2].args[2]['brightness_pct'], 48)
+        self.assertNotIn('color_temp_kelvin', calls[-2].args[2])
+        self.assertEqual(calls[-1].args[1], 'turn_off')
+        self.assertIs(timer, self.engine.timers['wake'])
+        self.assertFalse(self.engine.holding)
+        self.assertFalse(self.engine.attempted)
+        self.assertEqual(self.engine.rules[0]['end_brightness'], 80)

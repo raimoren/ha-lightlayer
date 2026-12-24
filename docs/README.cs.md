@@ -72,6 +72,12 @@ Test nemění příští budík ani výsledek posledního probouzení. Nevytvá�
 - Uložte konfiguraci a otestujte ON/OFF, případně jas a chování při ztrátě dostupnosti. Zkontrolujte konfliktní automatizace.
 - Pro kartu domácnosti použijte [návod ke kartě domácnosti](FEATURES.md). Správa z přehledu je popsána v [návodu k přehledu](OVERVIEW.md).
 
+## Schopnosti žárovek a kontrola profilů
+
+V úplném editoru rozbalte u žárovky **Schopnosti žárovky**. Volba **Automaticky** sleduje údaje z Home Assistantu. Stmívání, teplotu bílé a nativní přechody můžete nastavit jednotlivě. Zapínejte jen funkce, které žárovka skutečně podporuje. **Obnovit automatickou detekci** zachová vlastní korekce i nastavení přechodů. Změny potvrďte uložením světla.
+
+U uloženého a povoleného světla otevřete jako správce **Chytré žárovky → Diagnostika → Průvodce kontrolou profilů**. Projděte plánované povely pro den, večer, noc a zhasnutí. Průvodce vychází ze stavu výstupů při spuštění a z prvního pojmenovaného období každé kategorie nebo z jejích výchozích hodnot. Nemění čas, nespouští automatizace ani neovládá hardware. Skutečnou reakci žárovky proto neověří. Výsledky si před zavřením zkopírujte, nikam se neodesílají.
+
 ## Podpora a bezpečnost
 
 Při chybě uveďte verzi HA, verzi LightLayer, model zařízení, způsob zapojení a postup reprodukce. Nepřikládejte hesla, tokeny, soukromé MQTT adresy, kompletní zálohu ani nerevidované debug logy. LightLayer nepoužívejte pro kritické nebo nouzové osvětlení.

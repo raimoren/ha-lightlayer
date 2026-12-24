@@ -50,7 +50,8 @@ class WakeTest:
         # Some devices reuse command context on a later manual adjustment.
         brightness = state.attributes.get('brightness')
         kelvin = state.attributes.get('color_temp_kelvin')
-        return ((brightness is None or abs(brightness - expected['brightness_pct'] * 2.55) <= 3)
+        wanted = expected['brightness'] if 'brightness' in expected else expected['brightness_pct'] * 2.55
+        return ((brightness is None or abs(brightness - wanted) <= 3)
                 and ('color_temp_kelvin' not in expected or kelvin is None
                      or abs(kelvin - expected['color_temp_kelvin']) <= 100))
 
@@ -68,14 +69,14 @@ class WakeTest:
             if self._task:
                 self._task.cancel()
 
-    def _alarm_due(self):
+    def _alarm_due(self, duration=DURATION):
         engine = self.zone._behaviors
         now = datetime.now(timezone.utc)
         for rule in engine.rules:
             rid = rule['id']
             if rid in engine.timers:
                 start = alarm_start(datetime.fromisoformat(engine.keys[rid]), rule['duration_minutes'])
-                if (start - now).total_seconds() <= DURATION + 2 * SERVICE_TIMEOUT:
+                if (start - now).total_seconds() <= duration + 2 * SERVICE_TIMEOUT:
                     return True
         return False
 
@@ -114,7 +115,7 @@ class WakeTest:
             kelvin = None
         return brightness, kelvin
 
-    def _preview(self, rule, *, selected=None):
+    def _preview(self, rule, *, selected=None, allow_on=False):
         zone = self.zone
         engine = zone._behaviors
         targets = []
@@ -138,7 +139,7 @@ class WakeTest:
                 target = {'entity_id': eid, 'reason': None}
                 if not state or state.state not in ('on', 'off'):
                     target['reason'] = 'unavailable'
-                elif state.state != 'off':
+                elif state.state != 'off' and not allow_on:
                     target['reason'] = 'already_on'
                 elif not zone._capabilities(eid)[0]:
                     target['reason'] = 'not_dimmable'

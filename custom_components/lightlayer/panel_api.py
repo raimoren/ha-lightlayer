@@ -1590,7 +1590,7 @@ def _validate_direct_trigger_feedback(hass, entry, channels, shared):
         watches(rule, zones if rule.get('all_lights') else rule.get('targets', []), all_sources)
 
 
-async def _apply_options(hass, entry, updates):
+async def _apply_options(hass, entry, updates, *, behavior_toggle=False):
     """Apply a validated configuration, restoring it if HA rejects the reload.
 
     Never overwrite a concurrent change made while the reload was in flight.
@@ -1617,6 +1617,9 @@ async def _apply_options(hass, entry, updates):
         raise
 
     async def commit_reload():
+        toggles = hass.data[DOMAIN].setdefault('behavior_switch_reloads', set())
+        if behavior_toggle:
+            toggles.add(entry.entry_id)
         try:
             if not await hass.config_entries.async_reload(entry.entry_id):
                 raise RuntimeError('Home Assistant rejected the reload')
@@ -1632,6 +1635,7 @@ async def _apply_options(hass, entry, updates):
                 raise ValueError('Saved settings restored, but the original configuration could not be reloaded. Check HA logs.') from restore_exc
             raise ValueError('Home Assistant could not reload the configuration; previous settings restored.') from exc
         finally:
+            toggles.discard(entry.entry_id)
             operations.discard(entry.entry_id)
 
     task = hass.async_create_task(commit_reload())

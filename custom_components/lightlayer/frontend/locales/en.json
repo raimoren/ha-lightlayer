@@ -848,6 +848,7 @@
   "Export model observations only; review product metadata before sharing.": "Export model observations only; review product metadata before sharing.",
   "Export your LightLayer configuration or import lights and lighting schemes from a JSON backup.": "Export your LightLayer configuration or import lights and lighting schemes from a JSON backup.",
   "Expose behavior status in Home Assistant": "Expose behavior status in Home Assistant",
+  "Expose switch in HA": "Expose switch in HA",
   "Extend profile": "Extend profile",
   "Extended profile applied. Test the switch after saving.": "Extended profile applied. Test the switch after saving.",
   "Extended profile saved. It is not marked as learned.": "Extended profile saved. It is not marked as learned.",

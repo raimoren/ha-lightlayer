@@ -848,6 +848,7 @@
   "Export model observations only; review product metadata before sharing.": "Exportuje pouze pozorování modelů; před sdílením zkontrolujte metadata produktů.",
   "Export your LightLayer configuration or import lights and lighting schemes from a JSON backup.": "Exportuj konfiguraci LightLayeru nebo importuj světla a světelná schémata ze zálohy JSON.",
   "Expose behavior status in Home Assistant": "Zpřístupnit stav chování v Home Assistantu",
+  "Expose switch in HA": "Zpřístupnit přepínač v HA",
   "Extend profile": "Rozšířit profil",
   "Extended profile applied. Test the switch after saving.": "Rozšířený profil použit. Vyzkoušejte vypínač.",
   "Extended profile saved. It is not marked as learned.": "Rozšířený profil uložen. Není označen jako naučený.",

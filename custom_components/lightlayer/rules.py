@@ -318,6 +318,10 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
             _check_action_list([a, *extras], t, valid_sources)
         rule = {'id': rid, 'name': name.strip(), 'enabled': enabled,
                 'trigger': t, 'when': guards, 'action': a}
+        if type(item.get('expose_switch', False)) is not bool:
+            raise ValueError('Invalid behavior switch flag')
+        if item.get('expose_switch'):
+            rule['expose_switch'] = True
         if extras:
             rule.update(extra_actions=extras, execution_mode=execution)
         result.append(rule)

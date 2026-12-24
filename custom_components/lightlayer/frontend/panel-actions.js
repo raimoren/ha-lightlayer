@@ -479,6 +479,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const r=this._sharedRules[this._editRule];if(!r)return;r.targets=this._zones.filter(z=>this.shadowRoot.querySelector(`[data-rule-target="${z.key}"]`)?.checked).map(z=>z.key);
       this._markSharedDirty();
     }));
+    const expose=this.shadowRoot.querySelector('[data-rule-expose]');
+    expose?.addEventListener('change',()=>{
+      this._sharedRules[this._editRule].expose_switch=expose.checked;this._markSharedDirty();});
     const ren=this.shadowRoot.querySelector('[data-rule-enabled]');if(ren)ren.addEventListener('change',()=>{
       this._sharedRules[this._editRule].enabled=ren.checked;this._markSharedDirty();});
     const presetName=this.shadowRoot.querySelector('[data-preset-name]');if(presetName)presetName.addEventListener('change',()=>{

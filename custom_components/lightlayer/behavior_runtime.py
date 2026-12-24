@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import time
 from homeassistant.core import Context, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_point_in_time
+from .const import DOMAIN
 from .behaviors import condition_matches, combine_conditions
 from .wakeup import alarm_start, parse_alarm, sunrise_progress, sunrise_values
 from zoneinfo import ZoneInfo
@@ -69,6 +70,10 @@ class BehaviorEngine:
         self.order = {r['id']: index for index, r in enumerate(rules)}
         self.motion = next((r for r in rules if r['type'] == 'motion' and r['enabled']), None)
         self.timers={}; self.keys={}; self.attempted={}; self.low={}; self.condition_low={}; self.dismissed=set()
+        # A settings reload is not a new edge on an already active condition.
+        pending = getattr(self.h, 'data', {}).get(DOMAIN, {}).get('behavior_switch_reloads', ())
+        if getattr(zone, '_entry_id', None) in pending:
+            self.dismissed.update(r['id'] for r in self.rules if r['type'] == 'while')
         self.unsubs=[]; self.task=None; self.active=None; self.snapshots={}; self.restoring=False; self.contexts=deque(maxlen=256)
         self.initialized=False; self.initializer=None; self.closed=False
         self.detached_restore=None; self.detached_targets=set()

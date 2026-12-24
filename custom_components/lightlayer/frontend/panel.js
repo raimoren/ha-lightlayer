@@ -1,12 +1,12 @@
-import { connectionsView } from './connections-view.js?v=1.0.1';
-import { guidedView } from './guided-view.js?v=1.0.1';
-import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.0.1';
-import { panelActions } from './panel-actions.js?v=1.0.1';
-import { LightLayerLocale } from './i18n.js?v=1.0.1';
-import { STYLES } from './panel-styles.js?v=1.0.1';
-import { catalogView } from './switch-catalog-view.js?v=1.0.1';
-import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.0.1';
-import { entityManagerView } from './entity-manager-view.js?v=1.0.1';
+import { connectionsView } from './connections-view.js?v=1.1.0rc1';
+import { guidedView } from './guided-view.js?v=1.1.0rc1';
+import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc1';
+import { panelActions } from './panel-actions.js?v=1.1.0rc1';
+import { LightLayerLocale } from './i18n.js?v=1.1.0rc1';
+import { STYLES } from './panel-styles.js?v=1.1.0rc1';
+import { catalogView } from './switch-catalog-view.js?v=1.1.0rc1';
+import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc1';
+import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc1';
 /* LightLayer — full-page Home Assistant editor.
  * Uses HA's authenticated WebSocket connection and normal generated-light services.
  */

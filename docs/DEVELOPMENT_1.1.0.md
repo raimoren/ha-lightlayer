@@ -1,8 +1,7 @@
 # LightLayer 1.1.0 development branch
 
-Based on stable 1.0.1. Development continues on `feature/1.1.0`.
-The manifest retains the stable baseline until the first development package.
-Keep outstanding hardware checks open.
+The first candidate is 1.1.0rc1, based on stable 1.0.1.
+Hardware verification is pending. The sections below document the development sequence.
 
 ## Planned implementation order
 

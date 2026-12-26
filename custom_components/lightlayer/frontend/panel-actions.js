@@ -29,9 +29,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     return {key,ids:this._collapsedByView.get(key)};
   },
-  _orderOverview(groups,mode,section=null,hidden=false){
-    const lights=section!==null;
-    const suffix=lights?'.lights.'+JSON.stringify([mode,section]):'.order.'+mode;
+  _orderSuffix(mode,section){
+    return section!==null?'.lights.'+JSON.stringify([mode,section]):'.order.'+mode;
+  },
+  _orderOverview(groups,mode,section=null){
+    const suffix=this._orderSuffix(mode,section);
     const key=this._overviewPreference()+suffix;
     this._sectionOrders??=new Map();
     if(!this._sectionOrders.has(key)){
@@ -41,62 +43,116 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     const rank=new Map(this._sectionOrders.get(key).map((id,i)=>[id,i]));
     const items=[...groups].sort((a,b)=>(rank.get(a.id)??rank.size)-(rank.get(b.id)??rank.size));
-    const editor=items.length<2?'':`<details data-list-order ${hidden?'hidden':''} id="overview-order-${esc(suffix)}" ${lights?'data-light-order':'data-section-order'} data-order-key="${esc(suffix)}">
-      <summary>${lights?this._html("Light order"):this._html("Section order")}</summary>
-      <p class="hint">${lights?this._html("Drag or use the arrows. Light order is saved in this browser."):this._html("Drag or use the arrows. Changes apply immediately to all sections in this grouping, including filtered sections.")}</p>
-      <ol aria-live="polite">${items.map((g,i)=>`<li data-rank="${i}" data-original="${groups.indexOf(g)}">
-        <button type="button" class="btn" data-grip aria-label="${lights?this._html("Move light"):this._html("Move section")} ${esc(g.title)}" aria-keyshortcuts="ArrowUp ArrowDown">⠿</button>
-        <strong>${esc(g.title)}</strong>
-        <button type="button" class="btn" data-step="-1" aria-label="${this._html("Move up")} ${esc(g.title)}" ${i?'':'disabled'}>↑</button>
-        <button type="button" class="btn" data-step="1" aria-label="${this._html("Move down")} ${esc(g.title)}" ${i===items.length-1?'disabled':''}>↓</button>
-      </li>`).join('')}</ol>
-      <button type="button" class="btn" data-order-reset>${this._html("Restore default order")}</button>
-    </details>`;
-    return {editor,items};
+    return items;
   },
-  _bindOverviewOrder(root){
-    const key=this._overviewPreference()+root.dataset.orderKey;
-    const list=root.querySelector('ol');
-    const lights=root.hasAttribute('data-light-order');
-    const parent=lights?root.nextElementSibling:root.parentElement;
-    const children=parent.querySelectorAll(lights?':scope > [data-live-key]':':scope > [data-overview-group]');
-    const pairs=[...children].map((section,i)=>({
-      section,row:list.children[i],id:lights?section.dataset.liveKey:section.querySelector('[data-overview-toggle]').dataset.overviewToggle
-    }));
-    const apply=reset=>{
-      const ids=reset?[]:pairs.map(p=>p.id);
+  _bindOverviewOrder(parent,mode,section=null){
+    const lights=section!==null;
+    const items=[...parent.querySelectorAll(lights?':scope > [data-live-key]':':scope > [data-overview-group]')];
+    if(items.length<2)return;
+    const key=this._overviewPreference()+this._orderSuffix(mode,section);
+    const id=item=>lights?item.dataset.liveKey:item.querySelector('[data-overview-toggle]').dataset.overviewToggle;
+    const save=(from,to)=>{
+      if(from===to||!to||this._busy)return;
+      const after=items.indexOf(from)<items.indexOf(to);
+      parent.insertBefore(from,after?to.nextSibling:to);
+      items.splice(items.indexOf(from),1);
+      items.splice(items.indexOf(to)+Number(after),0,from);
+      const ids=items.map(id);
       this._sectionOrders.set(key,ids);
-      try{
-        if(reset)localStorage.removeItem(key);
-        else localStorage.setItem(key,JSON.stringify(ids));
-      }catch{}
-      let previous=lights?null:root;
-      pairs.forEach(({section,row},i)=>{
-        if(list.children[i]!==row)list.insertBefore(row,list.children[i]);
-        const next=previous?previous.nextElementSibling:parent.firstElementChild;
-        if(next!==section)parent.insertBefore(section,next);
-        previous=section;
-        row.dataset.rank=i;
-        row.querySelector('[data-step="-1"]').disabled=i===0;
-        row.querySelector('[data-step="1"]').disabled=i===pairs.length-1;
-      });
-      this._bindRankMoves([...list.children],move);
+      try{localStorage.setItem(key,JSON.stringify(ids));}catch{}
     };
-    const move=(from,to)=>{
-      if(from===to||!pairs[to]||this._busy)return;
-      pairs.splice(to,0,pairs.splice(from,1)[0]);
-      apply(false);
-      pairs[to].row.querySelector('[data-grip]').focus();
+    const reset=()=>{
+      this._sectionOrders.delete(key);
+      try{localStorage.removeItem(key);}catch{}
+      this._render();
     };
-    this._bindRankMoves([...list.children],move);
-    root.querySelector('[data-order-reset]').onclick=()=>{
-      pairs.sort((a,b)=>a.row.dataset.original-b.row.dataset.original);
-      apply(true);
-      list.scrollTop=0;
-    };
+    for(const item of items){
+      const header=item.querySelector(lights?'.zone-top':'h3');
+      const grip=document.createElement('button');
+      grip.type='button';
+      grip.className='overview-grip';
+      grip.dataset.move=lights?'light':'section';
+      grip.setAttribute('aria-haspopup','dialog');
+      grip.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight');
+      grip.title=(lights?this._t("Move light"):this._t("Move section"))+' · '+header.querySelector(lights?'h2':'button').textContent;
+      grip.setAttribute('aria-label',grip.title);
+      header.prepend(grip);
+      const step=delta=>{
+        const visible=items.filter(x=>!x.hidden);
+        save(item,visible[visible.indexOf(item)+delta]);
+        grip.focus();
+      };
+      grip.onkeydown=e=>{
+        if(['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'].includes(e.key)){
+          e.preventDefault();step(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1);
+        }
+      };
+      let dragged=false;
+      grip.onclick=e=>{
+        if(dragged&&e.detail)return;
+        const dialog=document.createElement('dialog');
+        dialog.className='import-dialog move-options';
+        dialog.setAttribute('aria-label',grip.title);
+        dialog.innerHTML=`<div class="import-body"><h3>${esc(grip.title)}</h3>
+          <div class="inline"><button class="btn" data-step="-1">↑ ${this._html("Move up")}</button><button class="btn" data-step="1">↓ ${this._html("Move down")}</button></div>
+          <button class="quick-link" data-order-reset>${this._html("Restore default order")}</button></div>
+          <div class="import-footer"><button class="btn">${this._html("Close")}</button></div>`;
+        this.shadowRoot.append(dialog);
+        dialog.onclose=()=>dialog.remove();
+        dialog.onclick=ev=>{
+          const b=ev.target.closest('button');
+          if(!b)return;
+          dialog.close();
+          if(b.hasAttribute('data-order-reset'))reset();
+          else if(b.dataset.step)step(Number(b.dataset.step));
+        };
+        dialog.showModal();
+      };
+      grip.onpointerdown=e=>{
+        if(!e.isPrimary||e.button!==0||this._busy)return;
+        dragged=false;
+        grip.setPointerCapture(e.pointerId);
+        const editor=parent.closest('.editor');
+        let x=e.clientX,y=e.clientY,target,frame;
+        const clear=()=>{
+          cancelAnimationFrame(frame);
+          target?.removeAttribute('data-drop-target');
+          item.removeAttribute('data-moving');
+          grip.onpointermove=grip.onpointerup=grip.onlostpointercapture=null;
+        };
+        const locate=()=>{
+          cancelAnimationFrame(frame);
+          if(!item.isConnected)return clear();
+          const scroller=editor&&editor.scrollHeight>editor.clientHeight&&getComputedStyle(editor).overflowY!=='visible'?editor:document.scrollingElement;
+          const bounds=scroller===editor?editor.getBoundingClientRect():{top:0,bottom:innerHeight};
+          const before=scroller.scrollTop;
+          scroller.scrollTop+=y<Math.max(0,bounds.top)+48?-12:y>Math.min(innerHeight,bounds.bottom)-48?12:0;
+          target?.removeAttribute('data-drop-target');
+          target=items.find(el=>{
+            if(el.hidden)return false;
+            const r=el.getBoundingClientRect();
+            return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+          });
+          if(target&&target!==item)target.dataset.dropTarget='';
+          if(before!==scroller.scrollTop)frame=requestAnimationFrame(locate);
+        };
+        grip.onlostpointercapture=clear;
+        grip.onpointermove=ev=>{
+          x=ev.clientX;y=ev.clientY;
+          if(!dragged&&Math.hypot(x-e.clientX,y-e.clientY)<5)return;
+          dragged=true;item.dataset.moving='';locate();
+        };
+        grip.onpointerup=()=>{clear();if(dragged)save(item,target);};
+      };
+    }
   },
   _bindOverviewGroups(mode){
-    for(const root of this.shadowRoot.querySelectorAll('[data-list-order]'))this._bindOverviewOrder(root);
+    const first=this.shadowRoot.querySelector('[data-overview-group]');
+    if(first)this._bindOverviewOrder(first.parentElement,mode);
+    for(const grid of this.shadowRoot.querySelectorAll('.zone-cards')){
+      const toggle=grid.closest('[data-overview-group]')?.querySelector('[data-overview-toggle]');
+      this._bindOverviewOrder(grid,mode,toggle?.dataset.overviewToggle??'');
+    }
     if(mode==='none')return;
     const {key,ids}=this._collapsedGroups(mode);
     for(const button of this.shadowRoot.querySelectorAll('[data-overview-toggle]')){
@@ -104,8 +160,6 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         const id=button.dataset.overviewToggle;
         const grid=button.closest('[data-overview-group]').querySelector('.zone-cards');
         grid.hidden=!grid.hidden;
-        const order=button.closest('[data-overview-group]').querySelector('[data-light-order]');
-        if(order)order.hidden=grid.hidden;
         button.setAttribute('aria-expanded',String(!grid.hidden));
         if(grid.hidden)ids.add(id);
         else ids.delete(id);
@@ -117,8 +171,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const mode=this._overviewGrouping();
     const cards=(zones,hidden=false)=>`<div class="zone-cards" ${hidden?'hidden':''}>${zones.map(z=>this._overviewCard(z,mode)).join('')}</div>`;
     const orderedCards=(zones,id,hidden=false)=>{
-      const {items,editor}=this._orderOverview(zones.map(z=>({id:z.key,title:z.name,zone:z})),mode,id,hidden);
-      return editor+cards(items.map(x=>x.zone),hidden);
+      const items=this._orderOverview(zones.map(z=>({id:z.key,title:z.name,zone:z})),mode,id);
+      return cards(items.map(x=>x.zone),hidden);
     };
     if(mode==='none')return this._mode==='dashboard'?orderedCards(this._zones,''):cards(this._zones);
     const {ids}=this._collapsedGroups(mode);
@@ -132,8 +186,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       groups.get(id).zones.push(z);
     }
     const sorted=[...groups.values()].sort((a,b)=>Number(!a.id)-Number(!b.id)||a.title.localeCompare(b.title));
-    const {editor,items}=this._orderOverview(sorted,mode);
-    return editor+items.map(g=>{
+    const items=this._orderOverview(sorted,mode);
+    return items.map(g=>{
         const hidden=ids.has(g.id);
         return `<section data-overview-group><h3><button type="button" data-overview-toggle="${esc(g.id)}" aria-expanded="${!hidden}">${esc(g.title)}</button></h3>${orderedCards(g.zones,g.id,hidden)}</section>`;
       }).join('');
@@ -455,7 +509,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     };
   },
   _roomScenes(){
-    if(!this._entry||!this._zones.length)return `<div class="card"><h1>${this._html("LightLayer scenes")}</h1><p>${this._html("Add a light before creating a scene.")}</p><button class="btn" data-global="lights">${this._html("Lights")}</button></div>`;
+    if(!this._entry||!this._zones.length)return `<div class="card"><h1>${this._html("Scenes")}</h1><p>${this._html("Add a light before creating a scene.")}</p><button class="btn" data-global="lights">${this._html("Lights")}</button></div>`;
     const rooms=new Map(),roles=new Set(),all=this._entry.room_scenes||[],scenes=all.filter(s=>!s.targets);
     for(const z of this._zones){
       const id=this._entry.entity_areas?.[z.key];
@@ -472,7 +526,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     Object.keys(d?.roles||{}).forEach(r=>roles.add(r));
     const numbers=(v,r='')=>['brightness','kelvin'].map(k=>`<label class="field">${k==='brightness'?this._html("Brightness (%)"):this._html("Temperature (K)")}<input type="number" data-scene-value="${k}" data-scene-role="${esc(r)}" min="${k==='brightness'?0:1800}" max="${k==='brightness'?100:10000}" value="${esc(v[k])}"></label>`).join('');
     const button=(op,label,id='')=>`<button class="btn${op==='targeted'||op==='save'?' primary':''}" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
-    return `<div class="page-title"><h1>${this._html("LightLayer scenes")}</h1></div><section class="card" data-room-scenes>
+    return `<div class="page-title"><h1>${this._html("Scenes")}</h1></div><section class="card" data-room-scenes>
       ${!d?`<div class="inline">${button('targeted',this._t("New scene"))} ${all.filter(s=>s.targets).length>1?button('order',this._t("Scene order")):''}</div>
       <p class="hint">${this._html("New scenes start at the bottom of the list.")}</p>
       ${this._rankedScenes().map(s=>`<div class="row scene-row" role="group" aria-label="${esc(s.name)}"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(s.scope==='all'?this._t("Entire controller"):s.scope?.startsWith('area:')?this._areaName(s.scope.slice(5))||s.scope:Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
@@ -656,6 +710,117 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${this._field('keep_relay_power',this._t("Keep bulbs powered when switching lights OFF"),'check')}
       <p class="hint">${this._html("If unchecked, the relay switches off after the bulbs.")}</p></div>`;
   },
+  _outputCapabilities(ids,profiles){
+    const labels=this._bulbFeatures();
+    const rows=ids.map(id=>profiles[id]||{});
+    const result=[];
+    if(ids.length>1){
+      result.push(this._t("Supported outputs")+' · '+labels.map(([key,label])=>{
+        const count=rows.filter(p=>p[key]===true).length;
+        const unknown=rows.filter(p=>p[key]==null).length;
+        return label+' '+count+'/'+ids.length+(unknown?' ('+this._t("Unknown")+' '+unknown+')':'');
+      }).join(' · '));
+    }
+    ids.forEach((id,index)=>{
+      const p=rows[index],parts=[];
+      if(!p.available)parts.push(this._t("Unavailable"));
+      const supported=labels.filter(([k])=>p[k]===true).map(([k,label])=>
+        k==='brightness'&&p.brightness_source==='reported_value'?this._t("Dimming (observed brightness)"):label);
+      const unknown=labels.filter(([k])=>p[k]==null).map(([,label])=>label);
+      if(supported.length)parts.push(supported.join(', '));
+      if(p.color_modes?.length)parts.push(p.color_modes.join(', ').toUpperCase());
+      if(p.color_temperature&&(p.min_color_temp_kelvin||p.max_color_temp_kelvin))
+        parts.push((p.min_color_temp_kelvin??'?')+'–'+(p.max_color_temp_kelvin??'?')+' K');
+      if(unknown.length)parts.push(this._t("Unknown")+' · '+unknown.join(', '));
+      result.push(id+' — '+parts.join(' · '));
+    });
+    return result.join('\n');
+  },
+  _actionTargets(rule,outputs){
+    const targets=new Set();
+    for(const action of [rule.action,...rule.extra_actions||[]]){
+      if(!action)continue;
+      if(['automation','script','scene'].includes(action.type)){
+        const id=action[action.type+'_entity'];
+        targets.add(id?this._entityPill(id):this._graphItem(this._t("No outputs")));
+      }else if(action.type==='room_scene'){
+        const scene=this._entry?.room_scenes?.find(s=>s.id===action.room_scene_id);
+        targets.add(this._graphItem(scene?.name||action.room_scene_id||this._t("Scenes")));
+      }else if(action.type==='set_home_mode')targets.add(this._graphItem(action.home_mode));
+      else targets.add(outputs);
+    }
+    return [...targets].join('');
+  },
+  _switchSupport(source){
+    const labels={single:this._t("Single press"),double:this._t("Native double press"),triple:this._t("Triple press"),hold:this._t("Long press"),release:this._t("Release"),rotate:this._t("Wheel rotation")};
+    const profile=this._controlProfile(source);
+    const known=Object.keys(labels).filter(k=>['advertised','detected'].includes(this._capabilityStatus(source,k,profile)));
+    return this._html("Switch capabilities")+' · '+esc(known.map(k=>labels[k]).join(', ')||this._t(profile?"Not detected":"Not tested"));
+  },
+  _bulbFeatures(){
+    return [
+      ['on_off',this._t("On/off")],['brightness',this._t("Dimming")],
+      ['color_temperature',this._t("White temperature")],['rgb_color',this._t("Color")],
+      ['white_channel',this._t("White channel")],['effects',this._t("Effects")],
+      ['native_transition',this._t("Native transitions")]
+    ];
+  },
+  _capabilityLine(c){
+    const options=this._bulbFeatures();
+    const names=options.filter(([key])=>c[key]===true).map(([,label])=>label);
+    if(!c.available)names.unshift(this._t("Unavailable"));
+    if(c.color_temperature===false)names.push(this._t("No adjustable white temperature"));
+    if(c.color_temperature==null||c.brightness==null)names.push(this._t("Some capabilities are unknown"));
+    return names.join(' · ');
+  },
+  _schemeLine(z,id,c,settings){
+    const t=z.per_light?.[id]||{};
+    const dim=t.cap_brightness??c?.brightness,temp=t.cap_temperature??c?.color_temperature;
+    const result=(label,value)=>label+' — '+(!c?.available?this._t("Unavailable"):value==null?this._t("Unknown"):value?this._t("Applied"):this._t("Unsupported"));
+    const white=settings.set_color_temperature??z.set_color_temperature??true;
+    const info=[this._entityName(id)+' ('+id+')',result(this._t("Dimming"),dim),
+      white?result(this._t("White temperature"),temp):this._t("White temperature")+' — '+this._t("Disabled")];
+    const duration=t.fade_in>=0?t.fade_in:(settings.fade_in??z.fade_in);
+    const strategy=t.fade_strategy&&t.fade_strategy!=='auto'?t.fade_strategy:settings.fade_strategy??z.fade_strategy;
+    const support=strategy==='software'?dim:t.cap_transition??c?.native_transition;
+    const fade=duration>0&&strategy!=='instant';
+    if(fade)info.push(result(this._t("Fade IN")+' '+duration+' s',support));
+    return {text:info.join(' · '),limited:!c?.available||!dim||(white&&!temp)||(fade&&!support)};
+  },
+  _showSchemeSupport(box,lines){
+    if(!box)return;
+    const text=lines.map(row=>row.text).join('\n');
+    box.hidden=!text;
+    const summary=box.querySelector('summary');
+    summary.title=text;
+    summary.textContent=(lines.some(row=>row.limited)?'⚠ ':'')+this._t("Profile by bulb")+' ('+lines.length+')';
+    box.querySelector('div').textContent=text;
+  },
+  _schemeIndicator(){
+    return `<details data-scheme-support hidden class="minor-details"><summary>${this._html("Profile by bulb")}</summary><div class="hint" style="white-space:pre-line;overflow-wrap:anywhere"></div></details>`;
+  },
+  async _sharedSupport(){
+    const box=this.shadowRoot.querySelector('[data-shared-support] [data-scheme-support]');
+    const preset=this._sharedProfiles?.[this._editPreset];
+    if(!box||!preset||!this._hass?.user?.is_admin)return;
+    const rows=this._zones.filter(z=>preset.targets.includes(z.key)).flatMap(z=>(z.lights||[]).map(id=>({z,id})));
+    const ids=[...new Set(rows.map(r=>r.id))],caps={};
+    const token=this._schemeRequest={};
+    box.hidden=true;
+    try{
+      for(let i=0;i<ids.length;i+=100){
+        const result=await this._ws('light_capabilities',{entity_ids:ids.slice(i,i+100)});
+        if(token!==this._schemeRequest||!box.isConnected)return;
+        Object.assign(caps,result.lights);
+      }
+      this._showSchemeSupport(box,rows.map(({z,id})=>{
+        const row=this._schemeLine(z,id,caps[id],preset.settings||{});
+        return {...row,text:z.name+' · '+row.text};
+      }));
+    }catch{
+      if(token===this._schemeRequest)this._showSchemeSupport(box,[{text:this._t("Could not read capabilities."),limited:true}]);
+    }
+  },
   _profileSupport(lights){
     const root=this.shadowRoot,d=this._draft;
     if(!lights||!d?.lights?.length)return;
@@ -689,6 +854,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(missing.length)notes.push(this._entityName(id)+' · '+missing.join(' · '));
       return {id,dim,temp,native,role:t.role,method};
     });
+    this._showSchemeSupport(root.querySelector('[data-scheme-support]'),d.lights.map(id=>this._schemeLine(d,id,lights[id],v)));
     const box=root.querySelector('[data-profile-support]');
     if(box){
       box.hidden=!notes.length;
@@ -737,6 +903,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(this._outputDiscovery!==request)return;
       if(!lights||!ids.every(id=>lights[id]))throw Error('Missing output metadata');
       if(box.hasAttribute("data-output-capabilities"))box.textContent=this._t("Capabilities reported by Home Assistant")+'\n'+this._outputCapabilities(ids,lights);
+      for(const row of root.querySelectorAll('[data-bulb-info]'))row.textContent=this._capabilityLine(lights[row.dataset.bulbInfo]||{});
       this._previewRoles(lights);
       for(const select of root.querySelectorAll('[data-cap-id]')){
         const value=lights[select.dataset.capId]?.[select.dataset.feature];
@@ -1238,9 +1405,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       this._sharedRules[this._editRule].enabled=ren.checked;this._markSharedDirty();});
     const presetName=this.shadowRoot.querySelector('[data-preset-name]');if(presetName)presetName.addEventListener('change',()=>{
       this._sharedProfiles[this._editPreset].name=presetName.value;this._markSharedDirty();});
+    if(this._mode==='profiles')this._sharedSupport();
     this.shadowRoot.querySelectorAll('[data-preset-target]').forEach(x=>x.addEventListener('change',()=>{
       const p=this._sharedProfiles[this._editPreset];if(!p)return;p.targets=this._zones.filter(z=>this.shadowRoot.querySelector(`[data-preset-target="${z.key}"]`)?.checked).map(z=>z.key);
-      this._markSharedDirty();}));
+      this._sharedSupport();this._markSharedDirty();}));
     this.shadowRoot.querySelectorAll('[data-preset-field]').forEach(x=>x.addEventListener('change',()=>{
       const p=this._sharedProfiles[this._editPreset];if(!p)return;const k=x.dataset.presetField;
       p.settings[k]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
@@ -1881,6 +2049,28 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(entity&&!this._draft.sources.some(s=>s.entity_id===entity)){
         this._draft.sources.push({kind:entity.startsWith('event.')?'event':'entity',entity_id:entity});this._dirty=true;this._render();}
       return;}
+    if(action==='press-history'){
+      const key=this._zoneKey;
+      const dialog=document.createElement('dialog');
+      dialog.className='import-dialog';
+      dialog.setAttribute('aria-label',this._t("Press timing"));
+      dialog.innerHTML=`<div class="import-header"><h2>${esc(this._draft.name)}</h2></div><div class="import-body"></div><div class="import-footer"><button class="btn">${this._html("Refresh")}</button><button class="btn">${this._html("Close")}</button></div>`;
+      this.shadowRoot.append(dialog);
+      dialog.onclose=()=>dialog.remove();
+      const [refresh,close]=dialog.querySelectorAll('button'),body=dialog.querySelector('.import-body');
+      close.onclick=()=>dialog.close();
+      refresh.onclick=async()=>{
+        refresh.disabled=true;
+        try{
+          const data=await this._ws('activity',{entry_id:this._entryId});
+          body.innerHTML=this._pressTiming((data.events||[]).filter(e=>e.zone===key).reverse());
+          body.querySelector('details').open=true;
+        }catch{body.textContent=this._t("Could not load activity.");}
+        finally{refresh.disabled=false;}
+      };
+      dialog.showModal();await refresh.onclick();return;
+    }
+    if(action==='catalog-open'){await this._lightLibrary(true);return;}
     if(action==='light-library'){await this._lightLibrary();return;}
     if(action==='suite-open'){await this._suiteDialog();return;}
     if(action==='probe-bulb'){await this._probeDialog();return;}

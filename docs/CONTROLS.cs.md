@@ -130,11 +130,15 @@ Režim **Použít jednou** po odeslání povelů skončí bez obnovy. Režim **D
 
 V HA použijte `scene.turn_on` nebo `select.select_option` s entitou **LightLayer Scene**. Atribut `options` nabízí uložené názvy a `—` pro ukončení všech scén. Jednotlivé scény ukončíte v panelu. Výběr ukazuje aktivní scénu s nejvyšší prioritou. Souběh popisují atributy `active_scenes`, `waiting_scene_ids`, `override_scene_ids` a `scene_by_light`. Starší předvolby bez konkrétních cílů zůstávají v panelu. Pro automatizace sledujte událost `lightlayer_scene_changed` s údaji `entry_id`, `scene_id`, `name`, `phase` (`started` nebo `ended`) a `reason`. Událost popisuje změnu scény, fyzické rozsvícení tím není potvrzené.
 
-## Pořadí sekcí v Přehledu
+## Pořadí v Přehledu
 
-Vyberte seskupení a rozbalte **Pořadí sekcí**. Přetáhněte úchyt, použijte na něm šipky na klávesnici nebo klepněte na tlačítka nahoru a dolů. Změny platí hned i pro sekce skryté filtrem. Prohlížeč ukládá pořadí zvlášť pro každé seskupení, uživatele a instanci. Nové skupiny se zařadí za uložené. Tlačítko **Obnovit výchozí pořadí** vrátí řazení podle názvu a ponechá sbalené sekce sbalené.
+Přetáhněte tečkovaný úchyt vedle názvu sekce nebo světla. Na úchytu fungují i šipky na klávesnici. Klepnutím otevřete nabídku přesunu a obnovení výchozího pořadí. Každá sekce má vlastní pořadí světel. Prohlížeč si pamatuje pořadí zvlášť pro každé seskupení, uživatele a instanci. Změna neovlivní zapojení ani pořadí spínání žárovek.
 
-V rozbalené sekci otevřete **Pořadí světel** a přesuňte světla stejným způsobem. Každá sekce má vlastní pořadí. Bez seskupení se ukládá jeden seznam. Změna se týká jen Přehledu a neovlivní pořadí spínání žárovek.
+## Schopnosti zařízení a odezva
+
+V **Nastavení → Knihovna světel** vyhledejte model. Ve světle nebo ve schématu rozbalte **Použití profilu podle žárovek**. Náhled stmívání a teploty bílé se zobrazí také při najetí myší. Ruční nastavení schopností má přednost.
+
+V nastavení konkrétního světla otevřete **Vypínač → Časový průběh stisku**, stiskněte vypínač a obnovte výpis. Porovnejte čas odeslání povelu s prvním hlášením o rozsvícení. Měření začíná přijetím události v LightLayeru. HA nezměří první viditelné světlo.
 
 ## Úprava připojených zařízení
 

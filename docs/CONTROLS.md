@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc4`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc5`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 
@@ -271,3 +271,13 @@ A blocked manual attempt in the panel opens a dialog. Cancel discards the reques
 Apply once ends after dispatch without restoring. Until next action yields to the next command. Temporary and Keep active suppress ordinary motion and profile changes. A manual command wins over restoration for the affected light. End options restore known prior values, apply the current profile, turn off or release control. Active sessions and snapshots are discarded at restart.
 
 Call `scene.turn_on` on a targeted scene or use `select.select_option` on **LightLayer Scene**. Its `options` attribute contains the names and `—` to stop all scenes. Stop individual scenes in the panel. The selector shows the highest-ranked active scene. Its `active_scenes`, `waiting_scene_ids`, `override_scene_ids` and `scene_by_light` attributes expose concurrent activity. Portable presets without fixed targets remain separate. The event `lightlayer_scene_changed` includes `entry_id`, `scene_id`, `name`, `phase` (`started` or `ended`) and `reason`. These events describe session changes and cannot confirm physical illumination.
+
+## Overview section order
+
+Choose a grouping and expand **Section order**. Drag a handle, use its arrow keys or press the up and down buttons. Changes apply immediately, including to sections hidden by a filter. This browser remembers each grouping separately for your user and controller. New groups follow the saved groups. **Restore default order** returns to name order without expanding collapsed sections.
+
+Expand **Light order** in a section to rearrange its lights with the same controls. Each section remembers its own order. Ungrouped Overview has one list. This only changes Overview and leaves the bulb switching sequence intact.
+
+## Edit linked devices
+
+Choose **Edit** beside a switch or bulb. **Apply to draft** keeps the changes in the light draft. **Cancel** or Escape restores the draft as it was when the dialog opened. Save the light when finished.

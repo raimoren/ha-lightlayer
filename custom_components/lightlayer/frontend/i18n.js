@@ -2,7 +2,7 @@
  * English source messages are stable catalog keys. Values are display-only;
  * neither HA entity IDs nor user-configured names pass through this lookup.
  */
-const VERSION = '1.1.0rc4';
+const VERSION = '1.1.0rc5';
 const EMPTY = Object.freeze(Object.create(null));
 const cache = new Map();
 const tokens = /\{(\d+)\}/g;

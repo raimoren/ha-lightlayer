@@ -129,3 +129,13 @@ Při ručním spuštění z panelu upozorní dialog na konflikty. Po zrušení s
 Režim **Použít jednou** po odeslání povelů skončí bez obnovy. Režim **Do dalšího povelu** ukončí další akce na cílovém světle. Dočasná a trvalá scéna blokují běžné změny podle pohybu a profilu. Ruční povel má přednost a dotčené světlo se neobnovuje přes něj. Při ukončení lze obnovit známý předchozí stav, použít aktuální profil, zhasnout nebo ponechat hodnoty. Aktivní stav a snímky se při restartu zahodí.
 
 V HA použijte `scene.turn_on` nebo `select.select_option` s entitou **LightLayer Scene**. Atribut `options` nabízí uložené názvy a `—` pro ukončení všech scén. Jednotlivé scény ukončíte v panelu. Výběr ukazuje aktivní scénu s nejvyšší prioritou. Souběh popisují atributy `active_scenes`, `waiting_scene_ids`, `override_scene_ids` a `scene_by_light`. Starší předvolby bez konkrétních cílů zůstávají v panelu. Pro automatizace sledujte událost `lightlayer_scene_changed` s údaji `entry_id`, `scene_id`, `name`, `phase` (`started` nebo `ended`) a `reason`. Událost popisuje změnu scény, fyzické rozsvícení tím není potvrzené.
+
+## Pořadí sekcí v Přehledu
+
+Vyberte seskupení a rozbalte **Pořadí sekcí**. Přetáhněte úchyt, použijte na něm šipky na klávesnici nebo klepněte na tlačítka nahoru a dolů. Změny platí hned i pro sekce skryté filtrem. Prohlížeč ukládá pořadí zvlášť pro každé seskupení, uživatele a instanci. Nové skupiny se zařadí za uložené. Tlačítko **Obnovit výchozí pořadí** vrátí řazení podle názvu a ponechá sbalené sekce sbalené.
+
+V rozbalené sekci otevřete **Pořadí světel** a přesuňte světla stejným způsobem. Každá sekce má vlastní pořadí. Bez seskupení se ukládá jeden seznam. Změna se týká jen Přehledu a neovlivní pořadí spínání žárovek.
+
+## Úprava připojených zařízení
+
+U vypínače nebo žárovky zvolte **Upravit**. Volba **Použít v návrhu** ponechá změny v návrhu světla. Tlačítko **Zrušit** nebo klávesa Escape vrátí nastavení do stavu při otevření dialogu. Nakonec světlo uložte.

@@ -50,6 +50,7 @@ with sync_playwright() as pw:
     }''',[data,library,device])
     open_light(page,'hall')
     page.locator('#lightlayer-inputs').evaluate('el=>el.open=true')
+    page.locator('.input-group').filter(has=page.locator('[data-action="review-linked-switch"]')).locator('[data-edit-device]').click()
     page.locator('[data-action="review-linked-switch"]').click()
     apply=page.locator('[data-action="apply-inventory-mapping"][data-zone-key="hall"]')
     apply.wait_for()

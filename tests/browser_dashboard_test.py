@@ -40,15 +40,53 @@ with sync_playwright() as pw:
     assert headings.all_text_contents()[:2]==['Bedroom','Kitchen'] and headings.count()==3
     bedroom=page.locator('[data-overview-toggle="a"]')
     kitchen=page.locator('[data-overview-toggle="b"]')
+    section=page.locator('[data-overview-group]').filter(has=kitchen)
+    order=section.locator('[data-light-order]')
+    def keys():
+        return section.locator('.zone-card').evaluate_all('cards=>cards.map(c=>c.dataset.liveKey)')
+    original=keys()
+    assert sorted(original)==['binary','relay']
+    configured=page.evaluate('el._zones.map(z=>z.key)')
+    order.locator('summary').click()
+    grips=order.locator('[data-grip]')
+    grips.last.drag_to(grips.first)
+    assert keys()==original[::-1]
+    assert page.evaluate('el._zones.map(z=>z.key)')==configured
+    order.locator('summary').click()
     bedroom.click()
     assert bedroom.get_attribute('aria-expanded')=='false'
     assert page.locator('[data-live-control="bed"]').is_hidden()
     assert page.locator('[data-live-control="relay"]').is_visible()
+    editor=page.locator('[data-section-order]')
+    editor.locator('summary').click()
+    handles=editor.locator('[data-grip]')
+    assert handles.count()==3
+    page.set_viewport_size({'width':320,'height':800})
+    assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+    editor.evaluate("e=>e.scrollIntoView({block:'center'})")
+    start,end=handles.nth(1).bounding_box(),handles.first.bounding_box()
+    page.mouse.move(start['x']+16,start['y']+16)
+    page.mouse.down()
+    page.mouse.move(end['x']+16,end['y']+16,steps=6)
+    page.mouse.up()
+    assert headings.all_text_contents()[:2]==['Kitchen','Bedroom']
+    assert bedroom.get_attribute('aria-expanded')=='false'
+    handles.first.press('ArrowDown')
+    assert headings.first.inner_text()=='Bedroom'
+    editor.locator('[data-step="-1"]').nth(1).click()
+    assert headings.first.inner_text()=='Kitchen'
+    editor.locator('summary').click()
+    page.set_viewport_size({'width':1400,'height':1000})
     kitchen.press('Space')
     page.locator('[data-view-query]').fill('Ložnice')
     assert bedroom.get_attribute('aria-expanded')=='false'
     assert headings.all_text_contents()==['Bedroom']
+    editor.locator('summary').click()
+    assert handles.count()==3
+    editor.locator('summary').click()
+    assert page.evaluate('services.length')==0
     group.select_option('none')
+    assert editor.count()==0
     assert headings.count()==0 and page.locator('.zone-card:visible').count()==1
     page.locator('[data-view-query]').fill('')
     assert page.locator('.zone-card:visible').count()==len(zones)
@@ -61,9 +99,26 @@ with sync_playwright() as pw:
     page.reload()
     load_panel()
     assert group.input_value()=='scheme'
+    page.evaluate('()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"b"}}')
+    group.select_option('room')
+    assert order.is_hidden()
+    kitchen.click()
+    assert keys()==original[::-1]
+    order.locator('summary').click()
+    order.locator('[data-order-reset]').click()
+    assert keys()==original
+    kitchen.click()
+    group.select_option('scheme')
     page.evaluate('''()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"c"};el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Renamed"},{id:"c",name:"New"}]}''')
     group.select_option('room')
     assert bedroom.get_attribute('aria-expanded')==kitchen.get_attribute('aria-expanded')=='false'
+    assert headings.all_text_contents()[:2]==['Kitchen','Renamed']
+    assert headings.last.inner_text()=='New'
+    editor.locator('summary').click()
+    editor.locator('[data-order-reset]').click()
+    assert headings.all_text_contents()[:3]==['Kitchen','New','Renamed']
+    assert kitchen.get_attribute('aria-expanded')=='false'
+    editor.locator('summary').click()
     assert page.locator('[data-live-control="binary"]').is_visible()
     bedroom.press('Enter')
     assert page.locator('[data-live-control="bed"]').is_visible()
@@ -173,6 +228,27 @@ with sync_playwright() as pw:
     feedback.locator('summary').click()
     assert '250 ms' in feedback.inner_text() and '2/3' in feedback.inner_text()
     assert '<b>Hall</b>' in feedback.inner_text()
+    # Drag across more rows than fit in the mobile list.
+    page.reload()
+    load_panel()
+    page.set_viewport_size(dict(width=360,height=800))
+    page.evaluate('''()=>{
+      el._hass.user={id:'mobile'};
+      el._entry.managed_lights=Array.from({length:14},(_,i)=>({...el._zones[0],key:'zone'+i}));
+      el._entry.entity_areas=Object.fromEntries(el._zones.map(z=>[z.key,z.key]));
+      el._render();
+    }''')
+    editor.locator('summary').click()
+    editor.evaluate("e=>e.scrollIntoView({block:'center'})")
+    box=editor.locator('ol').bounding_box()
+    grip=handles.first.bounding_box()
+    page.mouse.move(grip['x']+16,grip['y']+16)
+    page.mouse.down()
+    page.mouse.move(grip['x']+16,box['y']+box['height']-6,steps=6)
+    page.wait_for_function("el.shadowRoot.querySelector('[data-section-order] ol').scrollTop>80")
+    page.mouse.up()
+    assert headings.first.inner_text()!='zone0'
+
     # Household slider survives a fresh HA state while being adjusted, and a
     # deferred commit is rejected if the entity becomes unavailable.
     page.close();page=browser.new_page(viewport={'width':700,'height':650});page.set_default_timeout(10000);page.on('pageerror',lambda e: errors.append(str(e)))

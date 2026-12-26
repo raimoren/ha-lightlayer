@@ -222,7 +222,13 @@ with sync_playwright() as pw:
  page.evaluate("()=>{const el=document.querySelector('lightlayer-panel');el.hass={...el._hass,states:window.savedStates};}")
  page.locator('[data-auto-fade=""]').evaluate("el=>{for(let p=el.parentElement;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;}}")
  page.locator('[data-auto-fade=""]').scroll_into_view_if_needed();page.screenshot(path=str(root/'automatic_preview.png'))
- assert page.locator('.timeline-row').count()==6;page.locator('[data-tuning="light.hall_2"][data-tune-key="fade_in"]').evaluate("el=>{el.closest('details').open=true;}");page.locator('[data-tuning="light.hall_2"][data-tune-key="fade_in"]').fill('6');page.locator('[data-tuning="light.hall_2"][data-tune-key="fade_in"]').press('Tab');page.locator('#lightlayer-timeline').evaluate('el=>el.open=true');assert '6.00s' in page.locator('[data-timeline]').inner_text();page.locator('[data-timeline]').scroll_into_view_if_needed();page.screenshot(path=str(root/'timeline.png'))
+ assert page.locator('.timeline-row').count()==6
+ edit=page.locator('[data-edit-device="bulb-1"]')
+ edit.evaluate("e=>{for(let p=e;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
+ edit.click()
+ page.locator('[data-tuning="light.hall_2"][data-tune-key="fade_in"]').evaluate("el=>{el.closest('details').open=true;}");page.locator('[data-tuning="light.hall_2"][data-tune-key="fade_in"]').fill('6');page.locator('[data-tuning="light.hall_2"][data-tune-key="fade_in"]').press('Tab')
+ page.locator('[data-device-dialog][open] [data-apply-device]').click()
+ page.locator('#lightlayer-timeline').evaluate('el=>el.open=true');assert '6.00s' in page.locator('[data-timeline]').inner_text();page.locator('[data-timeline]').scroll_into_view_if_needed();page.screenshot(path=str(root/'timeline.png'))
  assert page.locator('[data-field="hide_managed_lights"]').is_checked()
  assert not page.locator('[data-field="hide_managed_relays"]').is_checked()
  assert page.locator('#add-light option[value="light.bed"]').count()==0

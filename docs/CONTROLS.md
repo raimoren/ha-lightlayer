@@ -275,3 +275,9 @@ Call `scene.turn_on` on a targeted scene or use `select.select_option` on **Ligh
 ## Overview section order
 
 Choose a grouping and expand **Section order**. Drag a handle, use its arrow keys or press the up and down buttons. Changes apply immediately, including to sections hidden by a filter. This browser remembers each grouping separately for your user and controller. New groups follow the saved groups. **Restore default order** returns to name order without expanding collapsed sections.
+
+Expand **Light order** in a section to rearrange its lights with the same controls. Each section remembers its own order. Ungrouped Overview has one list. This only changes Overview and leaves the bulb switching sequence intact.
+
+## Edit linked devices
+
+Choose **Edit** beside a switch or bulb. **Apply to draft** keeps the changes in the light draft. **Cancel** or Escape restores the draft as it was when the dialog opened. Save the light when finished.

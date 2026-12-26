@@ -29,8 +29,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     return {key,ids:this._collapsedByView.get(key)};
   },
-  _orderOverview(groups,mode){
-    const key=this._overviewPreference()+'.order.'+mode;
+  _orderOverview(groups,mode,section=null,hidden=false){
+    const lights=section!==null;
+    const suffix=lights?'.lights.'+JSON.stringify([mode,section]):'.order.'+mode;
+    const key=this._overviewPreference()+suffix;
     this._sectionOrders??=new Map();
     if(!this._sectionOrders.has(key)){
       let saved;
@@ -39,11 +41,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     const rank=new Map(this._sectionOrders.get(key).map((id,i)=>[id,i]));
     const items=[...groups].sort((a,b)=>(rank.get(a.id)??rank.size)-(rank.get(b.id)??rank.size));
-    const editor=items.length<2?'':`<details id="overview-order-${mode}" data-section-order>
-      <summary>${this._html("Section order")}</summary>
-      <p class="hint">${this._html("Drag or use the arrows. Changes apply immediately to all sections in this grouping, including filtered sections.")}</p>
+    const editor=items.length<2?'':`<details data-list-order ${hidden?'hidden':''} id="overview-order-${esc(suffix)}" ${lights?'data-light-order':'data-section-order'} data-order-key="${esc(suffix)}">
+      <summary>${lights?this._html("Light order"):this._html("Section order")}</summary>
+      <p class="hint">${lights?this._html("Drag or use the arrows. Light order is saved in this browser."):this._html("Drag or use the arrows. Changes apply immediately to all sections in this grouping, including filtered sections.")}</p>
       <ol aria-live="polite">${items.map((g,i)=>`<li data-rank="${i}" data-original="${groups.indexOf(g)}">
-        <button type="button" class="btn" data-grip aria-label="${this._html("Move section")} ${esc(g.title)}" aria-keyshortcuts="ArrowUp ArrowDown">⠿</button>
+        <button type="button" class="btn" data-grip aria-label="${lights?this._html("Move light"):this._html("Move section")} ${esc(g.title)}" aria-keyshortcuts="ArrowUp ArrowDown">⠿</button>
         <strong>${esc(g.title)}</strong>
         <button type="button" class="btn" data-step="-1" aria-label="${this._html("Move up")} ${esc(g.title)}" ${i?'':'disabled'}>↑</button>
         <button type="button" class="btn" data-step="1" aria-label="${this._html("Move down")} ${esc(g.title)}" ${i===items.length-1?'disabled':''}>↓</button>
@@ -52,13 +54,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     </details>`;
     return {editor,items};
   },
-  _bindSectionOrder(mode){
-    const root=this.shadowRoot.querySelector('[data-section-order]');
-    if(!root)return;
-    const key=this._overviewPreference()+'.order.'+mode;
+  _bindOverviewOrder(root){
+    const key=this._overviewPreference()+root.dataset.orderKey;
     const list=root.querySelector('ol');
-    const pairs=[...this.shadowRoot.querySelectorAll('[data-overview-group]')].map((section,i)=>({
-      section,row:list.children[i],id:section.querySelector('[data-overview-toggle]').dataset.overviewToggle
+    const lights=root.hasAttribute('data-light-order');
+    const parent=lights?root.nextElementSibling:root.parentElement;
+    const children=parent.querySelectorAll(lights?':scope > [data-live-key]':':scope > [data-overview-group]');
+    const pairs=[...children].map((section,i)=>({
+      section,row:list.children[i],id:lights?section.dataset.liveKey:section.querySelector('[data-overview-toggle]').dataset.overviewToggle
     }));
     const apply=reset=>{
       const ids=reset?[]:pairs.map(p=>p.id);
@@ -67,10 +70,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         if(reset)localStorage.removeItem(key);
         else localStorage.setItem(key,JSON.stringify(ids));
       }catch{}
-      let previous=root;
+      let previous=lights?null:root;
       pairs.forEach(({section,row},i)=>{
         if(list.children[i]!==row)list.insertBefore(row,list.children[i]);
-        if(previous.nextElementSibling!==section)previous.after(section);
+        const next=previous?previous.nextElementSibling:parent.firstElementChild;
+        if(next!==section)parent.insertBefore(section,next);
         previous=section;
         row.dataset.rank=i;
         row.querySelector('[data-step="-1"]').disabled=i===0;
@@ -92,14 +96,16 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     };
   },
   _bindOverviewGroups(mode){
+    for(const root of this.shadowRoot.querySelectorAll('[data-list-order]'))this._bindOverviewOrder(root);
     if(mode==='none')return;
-    this._bindSectionOrder(mode);
     const {key,ids}=this._collapsedGroups(mode);
     for(const button of this.shadowRoot.querySelectorAll('[data-overview-toggle]')){
       button.onclick=()=>{
         const id=button.dataset.overviewToggle;
         const grid=button.closest('[data-overview-group]').querySelector('.zone-cards');
         grid.hidden=!grid.hidden;
+        const order=button.closest('[data-overview-group]').querySelector('[data-light-order]');
+        if(order)order.hidden=grid.hidden;
         button.setAttribute('aria-expanded',String(!grid.hidden));
         if(grid.hidden)ids.add(id);
         else ids.delete(id);
@@ -110,7 +116,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   _overviewCards(){
     const mode=this._overviewGrouping();
     const cards=(zones,hidden=false)=>`<div class="zone-cards" ${hidden?'hidden':''}>${zones.map(z=>this._overviewCard(z,mode)).join('')}</div>`;
-    if(mode==='none')return cards(this._zones);
+    const orderedCards=(zones,id,hidden=false)=>{
+      const {items,editor}=this._orderOverview(zones.map(z=>({id:z.key,title:z.name,zone:z})),mode,id,hidden);
+      return editor+cards(items.map(x=>x.zone),hidden);
+    };
+    if(mode==='none')return this._mode==='dashboard'?orderedCards(this._zones,''):cards(this._zones);
     const {ids}=this._collapsedGroups(mode);
     const groups=new Map();
     for(const z of this._zones){
@@ -125,7 +135,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const {editor,items}=this._orderOverview(sorted,mode);
     return editor+items.map(g=>{
         const hidden=ids.has(g.id);
-        return `<section data-overview-group><h3><button type="button" data-overview-toggle="${esc(g.id)}" aria-expanded="${!hidden}">${esc(g.title)}</button></h3>${cards(g.zones,hidden)}</section>`;
+        return `<section data-overview-group><h3><button type="button" data-overview-toggle="${esc(g.id)}" aria-expanded="${!hidden}">${esc(g.title)}</button></h3>${orderedCards(g.zones,g.id,hidden)}</section>`;
       }).join('');
   },
   _pressTiming(list){
@@ -283,7 +293,59 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const check=root.querySelector('[data-action="guided-profiles"]');
     if(check)check.disabled=!!this._dirty;
   },
+  _deviceEditButton(key,title){
+    return `<button type="button" class="btn" data-edit-device="${key}" aria-haspopup="dialog" aria-label="${this._html("Edit")} ${esc(title)}">${this._html("Edit")}</button>`;
+  },
+  _deviceDialogStart(key,title){
+    return `<dialog class="import-dialog device-editor" data-device-dialog="${key}" aria-label="${esc(title)}">
+      <div class="import-header"><h2>${esc(title)}</h2><p class="hint">${this._html("Changes stay in the draft until you save the light.")}</p></div>
+      <div class="import-body">`;
+  },
+  _deviceDialogEnd(){
+    return `</div><div class="import-footer">
+      <button type="button" class="btn" data-cancel-device>${this._html("Cancel")}</button>
+      <button type="button" class="btn primary" data-apply-device>${this._html("Apply to draft")}</button>
+    </div></dialog>`;
+  },
+  _bindDeviceEditors(){
+    const root=this.shadowRoot;
+    const saved=this._deviceEdit;
+    this._deviceEdit=null;
+    for(const button of root.querySelectorAll('[data-edit-device]')){
+      const key=button.dataset.editDevice;
+      const dialog=button.closest('[data-device-row]').querySelector('dialog');
+      const body=dialog.querySelector('.import-body');
+      const show=state=>{
+        this._deviceEdit=state;
+        dialog.showModal();
+        body.scrollTop=state.scroll;
+        body.onscroll=()=>state.scroll=body.scrollTop;
+      };
+      button.onclick=()=>show({key,draft:this._draft,before:this._clone(this._draft),dirty:this._dirty,scroll:0});
+      const finish=cancel=>{
+        const state=this._deviceEdit;
+        this._deviceEdit=null;
+        dialog.close();
+        if(cancel){
+          this._draft=state.before;
+          this._dirty=state.dirty;
+          this._render();
+        }
+        root.querySelector('[data-edit-device="'+key+'"]')?.focus({preventScroll:true});
+      };
+      dialog.oncancel=e=>{e.preventDefault();finish(true);};
+      dialog.querySelector('[data-cancel-device]').onclick=()=>finish(true);
+      dialog.querySelector('[data-apply-device]').onclick=()=>finish(false);
+      // Commands that navigate to a different editor keep the current draft.
+      dialog.addEventListener('click',e=>{
+        const command=e.target.closest('[data-action],[data-scroll]');
+        if(command&&!['reset-capabilities','reset-light-tuning'].includes(command.dataset.action))finish(false);
+      },true);
+      if(saved?.draft===this._draft&&saved?.key===key)show(saved);
+    }
+  },
   _bindPanelNavigation(restoreFocus){
+    this._bindDeviceEditors();
     const nav=this.shadowRoot.getElementById('settings-nav');
     if(!nav)return;
     const side=nav.closest('.sidebar');

@@ -203,6 +203,9 @@ with sync_playwright() as pw:
  page.screenshot(path=str(root/'conflicts.png'))
  page.locator('[data-global="rules"]').click();page.locator('[data-action="edit-rule"]').first.click();assert page.locator('[data-rule-field="home_mode"]').input_value()=='sleep';assert page.locator('[data-rule-field="mode"]').input_value()=='sleep';page.locator('[data-action="simulate-rule"]').click();assert 'Would execute' in page.locator('.simulation').inner_text();page.locator('.simulation').scroll_into_view_if_needed();page.screenshot(path=str(root/'simulation.png'));choose_value(page.locator('[data-rule-field="home_mode"]'), 'away');assert page.locator('.simulation-results').count()==0
  open_light(page, 'hall')
+ for key in ['day_start','day_brightness','power_ready_timeout']:
+  field=page.locator(f'[data-field="{key}"]').first
+  assert field.evaluate('(n)=>n.labels.length>0 && n.labels[0].control===n')
  assert page.locator('[data-field="power_ready_timeout"]').input_value()=='20'
  assert not page.locator('[data-field="keep_relay_power"]').is_checked()
  page.locator('[data-field="keep_relay_power"]').check()

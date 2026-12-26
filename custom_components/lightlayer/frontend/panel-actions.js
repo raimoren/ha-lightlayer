@@ -202,6 +202,17 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelector('[data-scene-result]')?.remove();
     if(!key||['scope','mode','duration_mode','preset','source'].includes(key))this._render();
   },
+  _bindPanelNavigation(restoreFocus){
+    const nav=this.shadowRoot.getElementById('settings-nav');
+    if(!nav)return;
+    const side=nav.closest('.sidebar');
+    if(restoreFocus)side.querySelector('[aria-current=page]')?.focus({preventScroll:true});
+    nav.ontoggle=()=>{
+      if(side.scrollWidth<=side.clientWidth||!nav.isConnected)return;
+      const link=nav.open?nav.querySelector('.active')||nav.querySelector('button'):nav.querySelector('summary');
+      link?.scrollIntoView({block:'nearest',inline:'nearest'});
+    };
+  },
   _rankedScenes(){
     return (this._entry.room_scenes||[]).filter(s=>s.targets).sort((a,b)=>(b.priority??50)-(a.priority??50));
   },
@@ -297,11 +308,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const room=this._sceneRoom,d=this._sceneEdit,res=this._sceneResult;
     Object.keys(d?.roles||{}).forEach(r=>roles.add(r));
     const numbers=(v,r='')=>['brightness','kelvin'].map(k=>`<label class="field">${k==='brightness'?this._html("Brightness (%)"):this._html("Temperature (K)")}<input type="number" data-scene-value="${k}" data-scene-role="${esc(r)}" min="${k==='brightness'?0:1800}" max="${k==='brightness'?100:10000}" value="${esc(v[k])}"></label>`).join('');
-    const button=(op,label,id='')=>`<button class="btn" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
+    const button=(op,label,id='')=>`<button class="btn${op==='targeted'||op==='save'?' primary':''}" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
     return `<div class="page-title"><h1>${this._html("LightLayer scenes")}</h1></div><section class="card" data-room-scenes>
       ${!d?`<div class="inline">${button('targeted',this._t("New scene"))} ${all.filter(s=>s.targets).length>1?button('order',this._t("Scene order")):''}</div>
       <p class="hint">${this._html("New scenes start at the bottom of the list.")}</p>
-      ${this._rankedScenes().map(s=>`<div class="row"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(s.scope==='all'?this._t("Entire controller"):s.scope?.startsWith('area:')?this._areaName(s.scope.slice(5))||s.scope:Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
+      ${this._rankedScenes().map(s=>`<div class="row scene-row" role="group" aria-label="${esc(s.name)}"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(s.scope==='all'?this._t("Entire controller"):s.scope?.startsWith('area:')?this._areaName(s.scope.slice(5))||s.scope:Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
         <div class="inline">${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}
         <span data-scene-running="${esc(s.id)}" hidden><b></b> ${button('stop',this._t("Stop"),s.id)}</span>
         ${button('edit',this._t("Edit"),s.id)}</div></div>`).join('')}`:''}

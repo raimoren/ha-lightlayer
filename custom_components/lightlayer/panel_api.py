@@ -1388,6 +1388,10 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
             raise ValueError('Invalid preferred double-click mode')
         if source.get('press_edge', 'both') not in ('both', 'on', 'off'):
             raise ValueError('Invalid physical input press edge')
+        if 'long_press_ms' in source:
+            ms = source['long_press_ms']
+            if type(ms) is not int or ms != 0 and not 100 <= ms <= 5000:
+                raise ValueError('Invalid long press duration')
         if source['kind'] == 'mqtt_device':
             if (not isinstance(source.get('device_id'), str) or not 1 <= len(source['device_id']) <= 128
                     or not isinstance(source.get('subtype'), str) or not 1 <= len(source['subtype']) <= 128
@@ -1425,7 +1429,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         'mqtt_device': {'kind', 'device_id', 'subtype'},
         'z2m_action': {'kind', 'topic', 'subtype'},
         'tasmota_action': {'kind','device_id','topic','subtype'},
-        'entity': {'kind', 'entity_id', 'press_edge', 'device_id'},
+        'entity': {'kind', 'entity_id', 'press_edge', 'device_id', 'long_press_ms'},
         'event': {'kind', 'entity_id', 'device_id', 'event_type', 'button', 'remote_role'},
     }
     values['sources'] = sources = [{k: v for k, v in src.items() if k in source_fields[src['kind']] or k in ('preferred_double', 'expose_gestures', 'gesture_mode')} for src in sources]

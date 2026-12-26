@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc2`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc3`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 
@@ -249,3 +249,11 @@ takes priority, including during recovery. If control is lost or the device
 does not report the expected state, inspect the bulb directly. A restart of HA
 during a test can prevent recovery. Restoring OFF cannot restore the bulb's
 internal last-on memory.
+
+## Setup, scenes and press timing
+
+Import a JSON backup on the welcome page or start guided setup. Choose visibility and a room preset, then preview brightness, white temperature and fades before saving your first light. The preview sends no commands. Open Scenes to manage room favorites.
+
+When only a single press is assigned, a recognized double or long press runs it once. Explicit gestures keep their own actions. For momentary entities select the active edge and set the long press threshold (100–5000 ms). Release before the threshold for a short press. Zero keeps immediate response. Devices that send only a completed gesture decide the duration themselves.
+
+Open Activity and expand Press timing after refreshing history. Offsets start at the input callback. Compare the gesture decision, relay waits and outgoing request with matching HA reports. Transition time is requested duration. HA can report ON before a fade ends or omit the matching context entirely.

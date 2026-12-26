@@ -12,7 +12,7 @@ export function guidedView(esc){return {
       <p><label><input type="checkbox" data-builder="dynamic" ${o.dynamic?'checked':''}> ${this._html("All lights including future additions")}</label></p>
       ${o.dynamic?'':`<div class="grid cols2">${this._zones.map(z=>`<label><input type="checkbox" data-view-light="${esc(z.key)}" ${o.keys.includes(z.key)?'checked':''} ${this._entry.light_entity_ids?.[z.key]?'':'disabled'}> ${esc(z.name)}</label>`).join('')}</div>`}
       <p>${btn('preview',this._html("Preview view"))}</p>
-      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.0rc2</code></p>`}
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.0rc3</code></p>`}
       ${b.view?`<section id="view-review">
         <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
         <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
@@ -73,7 +73,7 @@ export function guidedView(esc){return {
     try{
       const result=await this._ws('dashboard_view',{entry_id:b.id,operation:op,options,...(write?{dashboard,confirmed:true,preview:undo?b.receipt.view:b.view}:{})});
       if(result.registered&&!customElements.get('lightlayer-household-card')){
-        try{await import('./household-card.js?v=1.1.0rc2');}catch{/* Export remains usable. */}
+        try{await import('./household-card.js?v=1.1.0rc3');}catch{/* Export remains usable. */}
       }
       if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
       if(write)b.view=null;
@@ -84,22 +84,72 @@ export function guidedView(esc){return {
     return s?.version===1&&(s.state==='active'||(s.state==='new'&&!this._zones.length&&
       !e.standalone_controls?.length&&!e.shared_behaviors?.length&&!e.lighting_schemes?.length));
   },
+  _starter(){
+    if(this._starterData?.entry!==this._entryId){
+      this._starterData={entry:this._entryId,name:'',preset:'',policy:'review',fade_in:2,fade_out:.6,
+        day_start:'07:00',evening_start:'18:00',night_start:'22:00',
+        day_brightness:85,evening_brightness:50,night_brightness:10,day_kelvin:4000,evening_kelvin:3000,night_kelvin:2200};
+    }
+    return this._starterData;
+  },
+  _starterOptions(){
+    const a=this._starter(),v=this._visibilityDraft||(this._visibilityDraft=this._clone(this._visibilityPolicy()));
+    const select=(id,options,value)=>`<select id="${id}">${options.map(([k,label])=>`<option value="${k}" ${value===k?'selected':''}>${label}</option>`).join('')}</select>`;
+    const hint={zone:this._html("Each managed light decides which outputs to hide."),visible:this._html("Keep the original entities available in the HA interface."),hide:this._html("Hide original entities in HA. LightLayer still controls them. Individual exceptions are kept.")};
+    return `<label class="field">${this._html("Device visibility")}${select('vis-default',[['visible',this._html("Keep all used entities visible")],['hide',this._html("Hide all used entities")],['zone',this._html("Use individual light settings (legacy)")]],v.default)}</label>
+      <p class="hint">${hint[v.default]}</p>
+      <h3>${this._html("Defaults for your first light")}</h3>
+      <label class="field">${this._html("Room preset")}${select('starter-preset',[['',this._html("Standard")],...this._examples().map((r,i)=>[String(i),r[0]])],a.preset)}</label>
+      <p class="hint">${[a.day_brightness,a.evening_brightness,a.night_brightness].join('% → ')}% · ${this._html("Day, evening and night. Adjust these on the next page.")}</p>
+      <label class="field">${this._html("Switch recipe updates")}${select('starter-policy',[['review',this._html("Review updates first")],['custom',this._html("Keep my mapping")]],a.policy)}</label>
+      <p class="hint">${this._html("Recipes map switch events to buttons. Review changes before applying them or keep a fixed copy. Existing mappings stay unchanged.")}</p>`;
+  },
+  _starterScheme(){
+    const a=this._starter();
+    const slider=(k,title)=>`<label class="field">${title} <output id="out-${k}">${a[k]} s</output><input type="range" min="0" max="15" step="0.1" data-start-key="${k}" value="${a[k]}"></label>`;
+    return `<p>${this._html("The scheme sets brightness and white temperature by time of day. A lower Kelvin value is warmer. Bulbs use only supported settings.")}</p>
+      <label class="field">${this._html("New shared scheme (leave blank for custom)")}<input maxlength="90" data-start-key="name" value="${esc(a.name)}"></label>
+      ${[['day',this._html("Day")],['evening',this._html("Evening")],['night',this._html("Night")]].map(([k,title])=>`<fieldset style="min-width:0;border:1px solid var(--lightlayer-line);border-radius:10px"><legend>${title}</legend><div class="grid">
+      ${[['start',this._html("Start time"),'type="time"'],['brightness',this._html("Brightness (%)"),'type="number" min="1" max="100"'],['kelvin',this._html("Temperature (K)"),'type="number" min="1800" max="10000"']].map(([part,label,attrs])=>`<label class="field">${label}<input required ${attrs} data-start-key="${k}_${part}" value="${esc(a[k+'_'+part])}"></label>`).join('')}</div></fieldset>`).join('')}
+      <p>${this._html("Fade in raises brightness after ON. Fade out lowers it before OFF. Zero means instant. The preview uses daytime brightness and never controls a bulb.")}</p>
+      <svg viewBox="0 0 360 96" width="100%" role="img" aria-label="${this._html("Fade preview")}" style="max-height:160px"><path d="M10 80 H350 M10 10 H350" stroke="currentColor" opacity=".3"/><path id="starter-curve" stroke="var(--primary-color,#0c979a)" stroke-width="3" fill="none"/></svg>
+      <div class="grid cols2">${slider('fade_in',this._html("Fade in"))}${slider('fade_out',this._html("Fade out"))}</div>
+      <p class="hint">${this._html("These values are copied to the first light draft. Save the light to keep them. Finish later discards the draft.")}</p>`;
+  },
+  _bindStarter(){
+    const root=this.shadowRoot;
+    if(!root.querySelector('#setup-guide'))return;
+    const a=this._starter(),preset=root.getElementById('starter-preset'),policy=root.getElementById('starter-policy');
+    if(preset)preset.onchange=()=>{
+      a.preset=preset.value;
+      const ex=a.preset===''?[null,85,50,10]:this._examples()[Number(a.preset)];
+      ['day','evening','night'].forEach((k,i)=>a[k+'_brightness']=ex[i+1]);
+      this._render();
+    };
+    if(policy)policy.onchange=()=>{a.policy=policy.value;};
+    const draw=()=>{
+      const path=root.getElementById('starter-curve');
+      if(!path)return;
+      const y=80-.7*a.day_brightness;
+      path.setAttribute('d',`M10 80 L${10+10*a.fade_in} ${y} H${350-10*a.fade_out} L350 80`);
+      for(const k of ['fade_in','fade_out'])root.getElementById('out-'+k).textContent=a[k]+' s';
+    };
+    root.querySelectorAll('[data-start-key]').forEach(x=>x.oninput=()=>{
+      a[x.dataset.startKey]=['number','range'].includes(x.type)?Number(x.value):x.value;draw();
+    });
+    draw();
+  },
   _setupSteps(){
     return [
-      {id:'welcome',title:this._html("Welcome to LightLayer"),body:()=>this._html("Choose physical bulbs and relays. LightLayer creates one light for your dashboard and automations. You can still use the original devices.")},
-      {id:'configuration',title:this._html("Start or restore"),body:()=>`
-        <p>${this._html("Keep current settings or preview a LightLayer backup. Check missing devices and choose sections before confirming the import.")}</p>
+      {id:'welcome',title:this._html("Welcome to LightLayer"),body:()=>`
+        <p>${this._html("One managed light brings bulbs, a power relay and wall buttons together. Use the managed light on your dashboard and in automations.")}</p>
+        <p>${this._html("A button chooses what happens. A lighting scheme sets the brightness and warmth. Shared behaviors can control several lights at once.")}</p>
+        <p class="hint">${this._html("Start with one room or preview a LightLayer JSON backup before importing.")}</p>
         <button class="btn" data-action="choose-backup" data-entry-id="${esc(this._entryId)}">${this._html("Import existing LightLayer settings")}</button>
         <input hidden type="file" accept="application/json,.json" data-import-controller="${esc(this._entryId)}">`},
-      {id:'visibility',title:this._html("Device visibility"),applies:()=>!!this._entry.visibility_policy,body:()=>`
-        <p>${this._html("Hidden devices still work in automations. Keep the current policy to preserve imported choices. Review individual overrides before applying changes.")}</p>
-        ${this._visibilityView(false)}`},
-      {id:'summary',title:this._html("Review setup"),body:()=>{
-        const v=this._visibilityPolicy();
-        return `<p>${this._entry.initial_setup?.imported?this._html("Backup imported"):this._html("Current configuration")} · ${this._html("Lights")} (${this._zones.length})</p>
-        <p>${v.default==='hide'?this._html("Hide all used entities"):v.default==='visible'?this._html("Keep all used entities visible"):this._html("Use individual light settings (legacy)")} · ${this._html("Overrides")} (${Object.keys(v.overrides).length})</p>`;
-      }}
-    ].filter(s=>!s.applies||s.applies());
+      {id:'visibility',title:this._html("Controller defaults"),body:()=>this._starterOptions()},
+      {id:'summary',title:this._html("Your first lighting scheme"),body:()=>this._starterScheme()}
+    ];
   },
   _setupView(){
     const steps=this._setupSteps(),s=this._entry?.initial_setup;
@@ -110,7 +160,7 @@ export function guidedView(esc){return {
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px">
       ${i?btn('back',this._html("Back")):''}
       ${step.id==='summary'?btn('guided',this._html("Add a light with guidance"),true)+btn('normal',this._html("Add light normally"))+btn('finish',this._html("Finish and configure later")):
-        btn('next',step.id==='configuration'&&!this._zones.length&&!s?.imported?this._html("Start from scratch"):this._visibilityDirty?this._html("Apply visibility and continue"):this._html("Next"),true)+btn('skip',this._html("Skip for now"))}
+        btn('next',step.id==='welcome'?this._html("Start setup"):this._visibilityDirty?this._html("Apply visibility and continue"):this._html("Next"),true)+btn('skip',this._html("Skip for now"))}
       </div></section>`;
   },
   async _saveCursor(step,state='active',imported=this._entry.initial_setup?.imported===true){
@@ -140,13 +190,28 @@ export function guidedView(esc){return {
       this._visibilityDraft=null;this._visibilityDirty=false;
     }
     const done=['guided','normal','finish'].includes(id);
-    const target=id==='open'&&s?.state==='completed'?0:i+(id==='next'?1:id==='back'?-1:0);
+    if(id==='guided'||id==='normal'){
+      for(const field of this.shadowRoot.querySelectorAll('[data-start-key]'))if(!field.reportValidity())return;
+      const a=this._starter();
+      if(!(a.day_start<a.evening_start&&a.evening_start<a.night_start)){
+        this._error=this._t("Choose distinct times in day, evening and night order.");this._render();return;
+      }
+    }
+    const target=id==='open'&&['completed','skipped'].includes(s?.state)?0:i+(id==='next'?1:id==='back'?-1:0);
     this._busy=true;
     try{
       await this._saveCursor(steps[target].id,done?'completed':id==='skip'?'skipped':'active',target>0&&!!s?.imported);
     }finally{this._busy=false;}
+    if(id==='finish')this._starterData=null;
     if(done||id==='skip')this._global('dashboard');
-    if(id==='guided'||id==='normal')this._newZone(id==='guided');
+    if(id==='guided'||id==='normal'){
+      const {entry,preset,policy,name,...values}=this._starter();
+      for(const k of ['day_start','evening_start','night_start'])values[k]+=':00';
+      this._newZone(id==='guided');
+      Object.assign(this._draft,values,{schedule_mode:'fixed',schedule_periods:[]});
+      this._starterDraft=this._draft;this._starterPolicy=policy;this._newScheme=name.trim();
+      this._starterData=null;this._render();
+    }
     else{this._render();this.shadowRoot.querySelector('#setup-guide h1')?.focus();}
   },
   _tourPanel(step){

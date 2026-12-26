@@ -22,6 +22,8 @@ def _intents(source, zone, event_types, *, suggestions=False):
     """Runtime intents; for wildcard events, use declarations if available."""
     kind = source.get('kind')
     if kind == 'entity':
+        if zone.get('entity_behavior') != 'follow' and source.get('long_press_ms') and source.get('press_edge') in ('on','off'):
+            return {'toggle','long'}
         return {'on', 'off'} if zone.get('entity_behavior') == 'follow' else {'toggle'}
     if kind == 'event':
         role = source.get('remote_role')

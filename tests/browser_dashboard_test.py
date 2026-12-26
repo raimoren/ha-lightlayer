@@ -25,11 +25,37 @@ def launch(pw):
 
 with sync_playwright() as pw:
     browser=launch(pw); page=browser.new_page(viewport={'width':1400,'height':1000});page.set_default_timeout(10000);errors=[];page.on('pageerror',lambda e: errors.append(str(e)))
-    page.set_content('<html><body style="margin:0"><lightlayer-panel style="height:100vh"></lightlayer-panel></body></html>')
-    page.evaluate('''cs=>{window.fetch=async()=>({ok:true,json:async()=>cs});window.confirm=()=>true;}''',cs)
-    page.add_script_tag(content=frontend_script())
-    page.evaluate('''([data,states])=>{const el=document.querySelector('lightlayer-panel');window.el=el;window.services=[];window.calls=[];window.more=[];el.addEventListener('hass-more-info',e=>more.push(e.detail.entityId));el.hass={locale:{language:'cs'},states,callWS:async msg=>{calls.push(msg);return data},callService:async(...a)=>{services.push(a);if(window.fail)throw Error('Rejected <img data-test-probe src=x>');if(window.hold)await new Promise(r=>window.release=r);}};window.state=(id,value,attrs)=>{const prev=el._hass.states[id];el.hass={...el._hass,states:{...el._hass.states,[id]:{state:value,attributes:{...prev.attributes,...attrs}}}}};}''',[data,states])
-    page.get_by_role('heading',name='Přehled osvětlení').wait_for()
+    page.route('http://panel.test/',lambda route:route.fulfill(content_type='text/html',body='<html><body style="margin:0"><lightlayer-panel style="height:100vh"></lightlayer-panel></body></html>'))
+    page.goto('http://panel.test/')
+    def load_panel():
+        page.evaluate('''cs=>{window.fetch=async()=>({ok:true,json:async()=>cs});window.confirm=()=>true;}''',cs)
+        page.add_script_tag(content=frontend_script())
+        page.evaluate('''([data,states])=>{const el=document.querySelector('lightlayer-panel');window.el=el;window.services=[];window.calls=[];window.more=[];el.addEventListener('hass-more-info',e=>more.push(e.detail.entityId));el.hass={locale:{language:'cs'},states,callWS:async msg=>{calls.push(msg);return data},callService:async(...a)=>{services.push(a);if(window.fail)throw Error('Rejected <img data-test-probe src=x>');if(window.hold)await new Promise(r=>window.release=r);}};window.state=(id,value,attrs)=>{const prev=el._hass.states[id];el.hass={...el._hass,states:{...el._hass.states,[id]:{state:value,attributes:{...prev.attributes,...attrs}}}}};}''',[data,states])
+        page.get_by_role('heading',name='Přehled osvětlení').wait_for()
+    load_panel()
+    group=page.locator('[data-overview-grouping]')
+    assert group.input_value()=='room'
+    page.evaluate('''()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"b"};el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Bedroom"}];el._render()}''')
+    headings=page.locator('[data-overview-group]:visible h3')
+    assert headings.all_text_contents()[:2]==['Bedroom','Kitchen'] and headings.count()==3
+    page.locator('[data-view-query]').fill('Ložnice')
+    assert headings.all_text_contents()==['Bedroom']
+    group.select_option('none')
+    assert headings.count()==0 and page.locator('.zone-card:visible').count()==1
+    page.locator('[data-view-query]').fill('')
+    assert page.locator('.zone-card:visible').count()==len(zones)
+    group.select_option('type')
+    assert headings.count()>=2
+    page.evaluate('''()=>{el._sharedProfiles=[{id:'p',name:'Morning',targets:['bed','binary']}] }''')
+    group.select_option('scheme')
+    assert headings.count()==2 and headings.first.inner_text()=='Morning'
+    page.reload()
+    load_panel()
+    assert group.input_value()=='scheme'
+    group.select_option('room')
+    page.set_viewport_size({'width':320,'height':800})
+    assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+    page.set_viewport_size({'width':1400,'height':1000})
     open_lights(page, cards=True)
     bed=page.locator('[data-live-control="bed"]');relay=page.locator('[data-live-control="relay"]');missing=page.locator('[data-live-control="missing"]');stale=page.locator('[data-live-control="stale"]');binary=page.locator('[data-live-control="binary"]');supply=page.locator('[data-live-control="supply"]')
     on=lambda card:card.locator('[data-control-command="on"]')

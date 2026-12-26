@@ -1,5 +1,40 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _overviewPreference(){
+    return 'lightlayer.overview.'+JSON.stringify([this._hass?.user?.id||'',this._entryId]);
+  },
+  _overviewGrouping(){
+    if(this._mode!=='dashboard')return 'none';
+    const key=this._overviewPreference();
+    this._groupPreferences??=new Map();
+    if(!this._groupPreferences.has(key)){
+      let value;
+      try{value=localStorage.getItem(key);}catch{}
+      this._groupPreferences.set(key,['none','scheme','type'].includes(value)?value:'room');
+    }
+    return this._groupPreferences.get(key);
+  },
+  _overviewSelector(){
+    const mode=this._overviewGrouping();
+    const options=[['room',this._t("Room")],['none',this._t("None")],['scheme',this._t("Lighting scheme")],['type',this._t("Wiring type")]];
+    return `<label class="overview-grouping">${this._html("Group by")} <select data-overview-grouping>${options.map(([id,title])=>`<option value="${id}" ${mode===id?'selected':''}>${esc(title)}</option>`).join('')}</select></label>`;
+  },
+  _overviewCards(){
+    const mode=this._overviewGrouping();
+    const cards=zones=>`<div class="zone-cards">${zones.map(z=>this._overviewCard(z,mode)).join('')}</div>`;
+    if(mode==='none')return cards(this._zones);
+    const groups=new Map();
+    for(const z of this._zones){
+      const area=this._entry?.entity_areas?.[z.key],scheme=this._scheme(z);
+      const [id,title]=mode==='type'?[this._lightingType(z),this._typeLabel(z)]:
+        mode==='scheme'?[scheme?.id||'',scheme?.name||this._t("Custom")]:
+        [area||'',this._areaName(area)||area||this._t("Unassigned")];
+      if(!groups.has(id))groups.set(id,{id,title,zones:[]});
+      groups.get(id).zones.push(z);
+    }
+    return [...groups.values()].sort((a,b)=>Number(!a.id)-Number(!b.id)||a.title.localeCompare(b.title))
+      .map(g=>`<section data-overview-group><h3>${esc(g.title)}</h3>${cards(g.zones)}</section>`).join('');
+  },
   _pressTiming(list){
     const traces=new Map();
     for(const e of list){
@@ -641,6 +676,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelectorAll('[data-gesture-mode]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.gestureMode,true,x.value)));
     this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));
     this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindGuide();this._bindStarter();this._bindBuilder();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
+    const grouping=this.shadowRoot.querySelector('[data-overview-grouping]');
+    if(grouping)grouping.onchange=()=>{
+      const key=this._overviewPreference();
+      this._groupPreferences.set(key,grouping.value);
+      try{localStorage.setItem(key,grouping.value);}catch{}
+      this._render();
+    };
     this.shadowRoot.querySelectorAll('[data-view-filter]').forEach(bar=>{bar.querySelectorAll('input,select').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',()=>this._applyViewFilter(bar)));this._applyViewFilter(bar);});
     this.shadowRoot.querySelectorAll('[data-import-controller]').forEach(x=>x.addEventListener('change',()=>this._importBackup(x)));
     this.shadowRoot.querySelectorAll('[data-global]').forEach(x=>x.addEventListener('click',()=>{if(x.dataset.libraryTab)this._switchLibraryTab=x.dataset.libraryTab;this._global(x.dataset.global);}));

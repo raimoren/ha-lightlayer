@@ -192,12 +192,44 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         return `<section data-overview-group><h3><button type="button" data-overview-toggle="${esc(g.id)}" aria-expanded="${!hidden}">${esc(g.title)}</button></h3>${orderedCards(g.zones,g.id,hidden)}</section>`;
       }).join('');
   },
+  _threshold(title,value,attrs,fallback,min,max){
+    const dynamic=typeof value==='string';
+    const control=()=>{
+      if(!dynamic)return `<input aria-label="${esc(title)}" ${attrs} type="number" step="any" min="${min}" max="${max}" value="${esc(value??fallback)}">`;
+      const ids=Object.keys(this._hass?.states||{}).filter(id=>/^(input_number|number|sensor)\./.test(id)).sort();
+      if(value&&!ids.includes(value))ids.unshift(value);
+      return `<select aria-label="${esc(title)}" ${attrs}><option value="">—</option>${ids.map(id=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(id)}</option>`).join('')}</select>`;
+    };
+    return `<div class="field"><label>${esc(title)}<select data-threshold-mode="${fallback}"><option value="fixed">${this._html("Fixed number")}</option><option value="entity" ${dynamic?'selected':''}>${this._html("Value of an entity")}</option></select></label>${control()}</div>`;
+  },
+  _switchThreshold(mode){
+    const field=mode.closest('.field').lastElementChild,d=field.dataset;
+    const value=mode.value==='entity'?'':Number(mode.dataset.thresholdMode);
+    if(d.luxField){
+      this._periodSettings(d.scheduleScope)[d.luxField]=value;
+      this._periodChanged(d.scheduleScope);return;
+    }
+    if(d.ifKey){
+      this._conditionRule(field).when.conditions[Number(d.ifIndex)].threshold=value;
+      this._conditionChanged(field,true);return;
+    }
+    if(d.ruleField){
+      this._sharedRules[this._editRule].trigger.threshold=value;
+      this._markSharedDirty();
+    }else{
+      const item=this._draft[d.behaviorScope][Number(d.behaviorIndex)];
+      if(d.behaviorPath==='lux_threshold')item.lux_threshold=value;
+      else item.trigger.threshold=value;
+      this._dirty=true;
+    }
+    this._render();
+  },
   _luxFields(v,scope){
     if(v?.schedule_mode!=='illuminance'||v.schedule_periods?.length)return '';
     const sensors=Object.keys(this._hass?.states||{}).filter(id=>id.startsWith('sensor.')&&this._hass.states[id].attributes?.device_class==='illuminance').sort();
     if(v.schedule_sensor&&!sensors.includes(v.schedule_sensor))sensors.unshift(v.schedule_sensor);
     const attr=key=>`data-lux-field="${key}" data-schedule-scope="${scope}"`;
-    const field=(key,title,fallback)=>`<label class="field">${esc(title)}<input type="number" step="any" min="0" ${attr(key)} value="${esc(v[key]??fallback)}"></label>`;
+    const field=(key,title,fallback)=>key!=='schedule_margin'?this._threshold(title,v[key],attr(key),fallback,0,1e9):`<label class="field">${esc(title)}<input type="number" step="any" min="0" ${attr(key)} value="${esc(v[key]??fallback)}"></label>`;
     return `<div class="grid"><label class="field">${this._html("Illuminance sensor")}<select ${attr('schedule_sensor')}><option value="">—</option>${sensors.map(id=>`<option value="${esc(id)}" ${id===v.schedule_sensor?'selected':''}>${esc(id)}</option>`).join('')}</select></label>
       ${field('schedule_low',this._t("Night below (lx)"),20)}
       ${field('schedule_high',this._t("Day above (lx)"),200)}
@@ -1332,6 +1364,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.getElementById('em-reload')?.addEventListener('change',e=>{this._entityReload=e.target.checked;});
     this.shadowRoot.querySelectorAll('[data-rename-file]').forEach(x=>x.addEventListener('change',()=>{const i=Number(x.dataset.renameFile);this._entitySelected=this._entitySelected.filter(v=>v!==i);if(x.checked)this._entitySelected.push(i);}));
     this._updateSleepStatus();
+    this.shadowRoot.querySelectorAll('[data-threshold-mode]').forEach(x=>x.addEventListener('change',()=>this._switchThreshold(x)));
     this.shadowRoot.querySelectorAll('[data-lux-field]').forEach(x=>x.addEventListener('change',()=>{
       const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);
       v[x.dataset.luxField]=x.type==='number'&&x.value!==''?Number(x.value):x.value;
@@ -1389,7 +1422,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       this._draft[x.id.substring(4)]=x.value;this._dirty=true;this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-rule-field]').forEach(x=>x.addEventListener('change',()=>{
       const r=this._sharedRules[this._editRule];if(!r)return;const key=x.dataset.ruleField;if(key==='brightness_mode')return;
-      const v=['debounce','cooldown','threshold','brightness_pct','kelvin','transition','step_pct','step_kelvin'].includes(key)?num(x.value):x.value;
+      const v=key==='threshold'&&x.type!=='number'?x.value:['debounce','cooldown','threshold','brightness_pct','kelvin','transition','step_pct','step_kelvin'].includes(key)?num(x.value):x.value;
       if(key==='name')r.name=v;
       else if(key==='type'){
         r.trigger= {type:v,...(v==='media'?{entity_id:'',media_source:'',playback:'playing',debounce:1,restore:false}:v==='input'?this._newPhysicalTrigger(this._ruleSources.map(x=>x.source),true):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};this._render();

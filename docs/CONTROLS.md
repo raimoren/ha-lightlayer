@@ -289,3 +289,9 @@ Choose **Edit** beside a switch or bulb. **Apply to draft** keeps the changes in
 ### Illuminance schedules
 
 Choose **Illuminance sensor** as the time basis of a three-period scheme. By default, below 20 lx is Night, above 200 lx is Day and the range in between is Evening. With 5 lx hysteresis, Night lasts until 25 lx and resumes below 15 lx. Keep the margin below the lower threshold and below half the gap. A missing or invalid reading uses the clock times. LightLayer reads current lux on start and when selecting a period. Continuous updates use the existing minute check.
+
+### Entity thresholds
+
+In a numeric trigger, an additional numeric IF condition, the Motion & Presence ambient light limit or either illuminance boundary, choose **Fixed number** or **Value of an entity**. Select an `input_number`, `number` or `sensor` in the same units. Only a change of the watched value can trigger the rule. LightLayer compares both readings with the current threshold. Shared IF conditions use one snapshot across targets.
+
+If a threshold is missing or nonnumeric, the trigger or condition does not match and a motion limit blocks turn-on. A scheme uses clock times while its thresholds are unavailable, reversed or too close for its hysteresis.

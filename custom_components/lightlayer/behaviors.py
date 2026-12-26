@@ -78,7 +78,12 @@ def normalize_behaviors(items, zone):
             entity('motion_entity',True,('binary_sensor',)); entity('lux_entity',False,('sensor',))
             choice('motion_mode','standard',('standard','presence'))
             number('motion_timeout',120,0,7200); number('motion_on_brightness',0,0,100)
-            number('motion_on_transition',-1,-1,60); number('lux_threshold',40,0,100000)
+            number('motion_on_transition',-1,-1,60)
+            from .rule_conditions import threshold_entity
+            if threshold_entity(r.get('lux_threshold')):
+                b['lux_threshold'] = r['lux_threshold']
+            else:
+                number('lux_threshold',40,0,100000)
             number('manual_hold_minutes',15,0,1440)
             flag('motion_adaptive',False)
             number('motion_max_timeout',600,0,7200)

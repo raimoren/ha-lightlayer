@@ -46,7 +46,13 @@ def normalize_schedule(settings):
         if not isinstance(sensor, str) or not re.fullmatch(r'sensor\.[a-z0-9_]+', sensor):
             raise ValueError('Select an illuminance sensor')
         low, high, margin = _limits(settings)
-        if not all(type(v) in (float, int) and 0 <= v <= 1e9 for v in (low, high, margin)) or not _ordered(low, high, margin):
+        from .rule_conditions import threshold_entity
+        if type(margin) not in (int, float) or not 0 <= margin < 1e9:
+            raise ValueError('Invalid hysteresis')
+        for limit in (low, high):
+            if not threshold_entity(limit) and not (type(limit) in (float, int) and margin < limit <= 1e9):
+                raise ValueError('Invalid illuminance threshold')
+        if not isinstance(low, str) and not isinstance(high, str) and not _ordered(low, high, margin):
             raise ValueError('Use positive, increasing lux thresholds and a smaller hysteresis')
         normalized.update(schedule_sensor=sensor, schedule_low=low, schedule_high=high, schedule_margin=margin)
     return normalized
@@ -74,6 +80,11 @@ def illuminance_period(settings, hass, previous=None):
     if not math.isfinite(lux) or lux < 0:
         return None
     low, high, margin = _limits(settings)
+    from .rule_conditions import threshold_value
+    low = threshold_value(low, hass.states)
+    high = threshold_value(high, hass.states)
+    if low is None or high is None or high > 1e9 or not _ordered(low, high, margin):
+        return None
     if previous:
         low += margin if previous == 'night' else -margin
         high += -margin if previous == 'day' else margin

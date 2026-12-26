@@ -62,6 +62,10 @@ with sync_playwright() as pw:
  page.locator('[data-lux-field="schedule_high"]').fill('250')
  page.locator('[data-lux-field="schedule_high"]').press('Tab')
  assert '250 lx' in page.locator('[data-preset-schedule]').inner_text()
+ page.evaluate("document.querySelector('lightlayer-panel')._hass.states['number.low']={state:'20',attributes:{}}")
+ page.locator('[data-threshold-mode="20"]').select_option('entity')
+ page.locator('[data-lux-field="schedule_low"]').select_option('number.low')
+ assert 'number.low' in page.locator('[data-preset-schedule]').inner_text()
  page.locator('[data-preset-name]').fill('Quiet evening');page.locator('[data-preset-name]').press('Tab');page.locator('[data-preset-field="set_color_temperature"]').uncheck();assert page.locator('[data-preset-field="day_kelvin"]').count()==0;page.locator('[data-preset-field="night_brightness"]').fill('5');page.locator('[data-preset-field="night_brightness"]').press('Tab');assert '5%' in page.locator('[data-preset-schedule]').inner_text();page.locator('[data-preset-name]').scroll_into_view_if_needed();page.screenshot(path=str(root/'scheme_central.png'));page.locator('[data-action="save-shared"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).profiles.at(-1).targets.length")==0
  open_light(page, 'bed');assert page.locator('[data-field="scheme_id"] option').count()==3;page.set_viewport_size({'width':390,'height':844});page.locator('[data-field="scheme_id"]').scroll_into_view_if_needed();page.screenshot(path=str(root/'scheme_mobile.png'));assert not errors,errors;browser.close()
  print('Lighting scheme UI passed: central unassigned scheme, save, inheritance, custom restoration, adaptive types, mobile, no JS errors.')

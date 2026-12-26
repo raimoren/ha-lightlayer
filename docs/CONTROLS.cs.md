@@ -102,3 +102,11 @@ V editoru světla otevřete část **Světlo**. Kliknutím na ID entity otevřet
 Pokud chytré žárovky napájí relé, LightLayer ho při rozsvícení podle potřeby zapne. V části **Nastavení napájení** určíte, zda má relé zůstat zapnuté po zhasnutí. Přehled viditelnosti ukazuje výchozí nastavení i výjimky pro jednotlivé entity. Skryté výstupy může LightLayer dál ovládat.
 
 U profilu najdete omezení jednotlivých žárovek. Ve skupině zůstávají dostupné volby, které využije alespoň jedna žárovka. U nepodporované volby se uložená hodnota zachová. Pokud stmívatelná žárovka neumí vlastní přechody, vyberte softwarové kroky a nastavte dobu přechodu.
+
+## První nastavení, scény a časování stisku
+
+Na úvodní stránce lze načíst zálohu JSON nebo spustit průvodce. Zvolte viditelnost a předvolbu místnosti. Před uložením prvního světla si můžete prohlédnout jas, teplotu bílé a přechody. Náhled neposílá povely. Oblíbené scény místností najdete v sekci Scény.
+
+Pokud je nastaven jen jednoduchý stisk, rozpoznaný dvojstisk nebo dlouhý stisk provede stejnou akci jednou. Vlastní přiřazení mají přednost. U tlačítek hlásících stisk i uvolnění vyberte aktivní hranu a práh dlouhého stisku (100–5000 ms). Dřívější uvolnění znamená krátký stisk. Nula zachová okamžitou odezvu. U zařízení hlásících pouze výsledné gesto rozhoduje o délce zařízení.
+
+V aktivitě obnovte historii a rozbalte časování stisku. Časy začínají přijetím vstupu. Porovnejte rozpoznání gesta, čekání na relé a odeslání povelu s odpovědí HA. Doba přechodu je požadovaná hodnota. HA může ohlásit zapnutí před koncem přechodu nebo nepředat údaje pro spárování odpovědi.

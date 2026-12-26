@@ -9,6 +9,8 @@ from __future__ import annotations
 from .color_effect import ColorEffect
 
 import asyncio
+from contextvars import ContextVar
+from uuid import uuid4
 from inspect import isawaitable
 from collections import deque
 from datetime import datetime, timedelta
@@ -138,6 +140,10 @@ class SmartZone(LightEntity, RestoreEntity):
         self.hass = hass
         self._entry_id = entry_id
         self._rule_dispatch = dispatch
+        self._press_trace = ContextVar('lightlayer_press', default=None)
+        self._press_contexts = deque(maxlen=64)
+        self._measuring = {}
+        self._single_history = {}
         self._settings = settings
         self._lights: list[str] = list(settings.get('lights', []))
         # Each relay output must be an independently addressable HA switch entity.
@@ -430,6 +436,9 @@ class SmartZone(LightEntity, RestoreEntity):
         }
 
     def _record(self, event: str, *, publish: bool = True, **detail: Any) -> None:
+        trace = self._press_trace.get()
+        if trace:
+            detail.update(press_id=trace[0], offset_ms=round((time.monotonic()-trace[1])*1000, 1))
         item = {'at': dt_util.utcnow().isoformat(), 'event': event, **detail}
         self._events.append(item)
         notify_runtime(self, event, **detail)
@@ -1147,6 +1156,15 @@ class SmartZone(LightEntity, RestoreEntity):
         eid = event.data.get('entity_id') or getattr(after or before,'entity_id','')
         context = getattr(after,'context',None)
         own = getattr(context,'id',None) in self._own_output_contexts or getattr(context,'parent_id',None) in self._own_output_contexts
+        if changed and after and own:
+            for ctx, trace in reversed(self._press_contexts):
+                if ctx in (getattr(context,'id',None), getattr(context,'parent_id',None)):
+                    token = self._press_trace.set(trace)
+                    try:
+                        self._record('output_state_reported', publish=False, light=eid, state=after.state)
+                    finally:
+                        self._press_trace.reset(token)
+                    break
         if self._color_effect.target==eid:
             if not own:
                 self._color_effect.changed(eid,before,after)
@@ -1235,6 +1253,7 @@ class SmartZone(LightEntity, RestoreEntity):
 
     @callback
     def _receive_source(self, source: dict, action: str) -> None:
+        token = self._press_trace.set((uuid4().hex, time.monotonic()))
         self._record('input_callback_received', publish=False, source=source_identity(source), action=action)
         try:
             self._receive_source_impl(source, action)
@@ -1242,11 +1261,55 @@ class SmartZone(LightEntity, RestoreEntity):
             _LOGGER.exception('Input processing failed for %s / %s', self._attr_name, source_identity(source))
             self._record('input_processing_failed', source=source_identity(source), action=action, error=str(exc), traceback=traceback.format_exc(limit=12))
 
-    def _receive_source_impl(self, source: dict, action: str) -> None:
+        finally:
+            self._press_trace.reset(token)
+
+    def _measure_press(self, source, signature, action, now):
+        edge = source['press_edge']
+        threshold = source['long_press_ms']
+        if action == edge:
+            if signature in self._measuring:
+                return
+            trace = self._press_trace.get()
+            @callback
+            def held(_):
+                row = self._measuring.get(signature)
+                if not row or row[0] != now or row[1] is None:
+                    return
+                self._measuring[signature] = (now, None, trace)
+                if self.management_enabled and not input_test_active(self.hass, source):
+                    self._record('input_received', source=signature, intent='long', threshold_ms=threshold)
+                    self._dispatch_input(signature, 'long', source=source)
+            self._measuring[signature] = (now, async_call_later(self.hass, threshold/1000, held), trace)
+            self._record('hold_timer_started', source=signature, threshold_ms=threshold)
+            return
+        row = self._measuring.pop(signature, None)
+        if not row:
+            return
+        started, cancel, trace = row
+        token = self._press_trace.set(trace)
+        try:
+            if not cancel:
+                self._single_history.pop(gesture_source_key(source), None)
+            elapsed = round((now-started)*1000, 3)
+            self._record('button_released', source=signature, duration_ms=elapsed)
+            if cancel:
+                cancel()
+                if elapsed < threshold:
+                    self._receive_source_impl(source, edge, measured=True)
+                else:
+                    self._dispatch_input(signature, 'long', source=source)
+        finally:
+            self._press_trace.reset(token)
+
+    def _receive_source_impl(self, source: dict, action: str, *, measured=False) -> None:
         if not self.management_enabled:
             return
         signature = source_identity(source)
         if input_test_active(self.hass, source):
+            pending = self._measuring.pop(signature, None)
+            if pending and pending[1]:
+                pending[1]()
             self._record('input_test_suppressed', source=signature, action=action)
             return
         now = time.monotonic()
@@ -1283,6 +1346,9 @@ class SmartZone(LightEntity, RestoreEntity):
         # debounce, gesture counting, alerts and output interruption.
         if source.get('kind') == 'entity' and self._settings.get('entity_behavior') != 'follow':
             edge = source.get('press_edge', 'both')
+            if not measured and edge in ('on','off') and source.get('long_press_ms'):
+                self._measure_press(source, signature, action, now)
+                return
             if edge in ('on', 'off') and action != edge:
                 self._record('input_release_ignored', source=signature, action=action, press_edge=edge)
                 return
@@ -1386,10 +1452,46 @@ class SmartZone(LightEntity, RestoreEntity):
             publish_gesture(self, source, intent, synthetic=synthetic, count=count)
             if self._is_added and self._follow_power():
                 self._reconcile_idle(force=not bool(source and source.get('remote_role') and intent == 'rotate'))
+            if source and intent in ('toggle','double','long','release') and self._single_only(source):
+                family = gesture_source_key(source)
+                now = time.monotonic()
+                previous, when = self._single_history.get(family, ('', float('-inf')))
+                window = self._settings.get('double_press_window_ms', 650)/1000
+                if intent == 'release':
+                    self._single_history.pop(family, None)
+                    return
+                if ((intent == 'long' and previous == 'long' and now-when < 2)
+                        or (previous == 'toggle' and now-when <= window and not self._behaviors.active
+                            and (intent != 'toggle' or self._settings.get('debounce_ms',250) or now-when >= .05)
+                            and (source.get('kind') != 'entity' or source.get('press_edge','both') != 'both'))):
+                    self._single_history[family] = (intent if intent == 'long' else 'paired', now)
+                    self._record('duplicate_suppressed', source=signature, action=intent, reason='single_only')
+                    return
+                self._single_history[family] = (intent, now)
+                if intent in ('long','double'):
+                    self._record('single_press_fallback', source=signature, gesture=intent)
+                    intent = 'toggle'
             self._dispatch_input_impl(signature, intent, synthetic=synthetic, source=source, count=count)
         except Exception as exc:
             _LOGGER.exception('Gesture dispatch failed for %s / %s / %s', self._attr_name, signature, intent)
             self._record('gesture_dispatch_failed', source=signature, gesture=intent, error=str(exc), traceback=traceback.format_exc(limit=12))
+
+    def _single_only(self, source):
+        family = gesture_source_key(source)
+        members = {source_identity(s) for s in self._settings.get('sources', [])
+                   if gesture_source_key(s) == family}
+        if not members or members.intersection(self._rule_only_sources):
+            return False
+        gestures = {r['trigger'].get('gesture', 'any') for r in self._rules
+                    if r.get('enabled', True) and r['trigger']['type'] == 'input'
+                    and r['trigger'].get('source') in members}
+        if gestures:
+            return gestures == {'toggle'}
+        return (not source.get('remote_role') and not self._settings.get('standalone')
+                and self._settings.get('default_when_enabled', True)
+                and any(source_identity(s) in members and action_intent(
+                    s.get('subtype') or s.get('event_type') or 'toggle') == 'toggle'
+                        for s in self._settings.get('sources', [])))
 
     def _dispatch_input_impl(self, signature: str, intent: str, *, synthetic: bool = False, source=None, count: int = 1) -> None:
         sources = {source_identity(s): s for s in self._settings.get('sources', [])}
@@ -1505,6 +1607,12 @@ class SmartZone(LightEntity, RestoreEntity):
             self._last_synthetic_double.pop(family, None)
 
     def _cancel_pending_presses(self, reason: str = 'cleanup') -> None:
+        if reason in ('management_disabled','unload','cleanup'):
+            for _, cancel, _ in self._measuring.values():
+                if cancel:
+                    cancel()
+            self._measuring.clear()
+            self._single_history.clear()
         for decoder in self._tasmota_decoders.values():
             decoder.reset()
         pending_presses = list(self._pending_presses.values())
@@ -2138,7 +2246,10 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._record('power_recovery_failed', reason='relay_on_not_confirmed')
             return False
         if was_off:
-            await asyncio.sleep(float(self._settings.get('relay_on_settle_ms', 500)) / 1000)
+            settle = self._settings.get('relay_on_settle_ms', 500)
+            if self._press_trace.get():
+                self._record('relay_settling', publish=False, duration_ms=settle)
+            await asyncio.sleep(float(settle) / 1000)
         waited = bool(targets and any(self._is_missing(eid) for eid in targets))
         if waited:
             self._record('power_waiting_for_lights', targets=targets)
@@ -2365,6 +2476,10 @@ class SmartZone(LightEntity, RestoreEntity):
             self._sleep_expected[entity_id] = {'operation': operation,
                 'low': round(pct * 255 / 100) if isinstance(pct, (int, float)) else None,
                 'high': old}
+        if trace := self._press_trace.get():
+            self._press_contexts.append((kwargs['context'].id, trace))
+            self._record('output_dispatched', publish=False, light=entity_id, operation=operation,
+                         transition_ms=round(attrs.get('transition', 0)*1000))
         self._own_output_contexts.append(kwargs['context'].id)
         await self.hass.services.async_call(domain, operation,
                                             {'entity_id': entity_id, **attrs}, blocking=True, **kwargs)
@@ -2617,7 +2732,10 @@ class SmartZone(LightEntity, RestoreEntity):
             slow_off = not desired and generation == self._slow_off_generation
             if not slow_off:
                 fade = fade_duration(self._settings, entity_id, desired, fade)
-            await asyncio.sleep(max(0, sequence_delay + float(tuning.get('extra_delay_ms', 0)) / 1000))
+            wait = max(0, sequence_delay + float(tuning.get('extra_delay_ms', 0)) / 1000)
+            if wait and self._press_trace.get():
+                self._record('output_spacing', publish=False, light=entity_id, duration_ms=round(wait*1000))
+            await asyncio.sleep(wait)
             if generation != self._generation:
                 return
             if desired and self._lights and self._relay_outputs and not all(self.hass.states.is_state(eid, STATE_ON) for eid in self._relay_outputs):

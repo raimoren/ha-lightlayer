@@ -18,6 +18,11 @@ with sync_playwright() as pw:
     page.evaluate('''([data,states])=>{window.el=document.querySelector('lightlayer-panel');window.calls=[];window.services=[];window.allowRemove=false;window.confirm=()=>window.allowRemove;el.hass={states,callService:async(...a)=>services.push(a),callWS:async m=>{calls.push(structuredClone(m));if(m.type.endsWith('/room_scene')){if(m.operation==='save')return {room_scenes:[{...m.scene,id:'one'}],scene_version:'1'};return {rows:[],missing:['accent'],skipped:[]};}if(m.type.endsWith('/manage_lights')){const e=data.entries[0];if(m.preview)return {changed:m.light_keys.length,rows:e.managed_lights.filter(z=>m.light_keys.includes(z.key)).map(z=>({name:z.name,status:m.operation}))};if(m.operation==='remove')e.managed_lights=e.managed_lights.filter(z=>!m.light_keys.includes(z.key));else for(const z of e.managed_lights)if(m.light_keys.includes(z.key))z.management_enabled=m.operation==='enable';e.revision='r2';return {changed:m.light_keys.length,token:"batch",keys:m.light_keys};}return structuredClone(data);}};}''',[data,states])
     page.get_by_role('heading',name='Lighting overview').wait_for();assert page.locator('.sidebar [data-zone]').count()==0;assert page.locator('[data-light-row]').count()==0
     assert page.locator('.zone-card').count()==3;assert page.locator('[data-live-control]').count()==3;assert page.locator('[data-bulk-toolbar]').count()==0
+    for width in [320,390,768]:
+        page.set_viewport_size(dict(width=width,height=880))
+        assert page.locator('[data-view-area]').first.evaluate('(n)=>n.offsetWidth>=120')
+        assert page.locator('.editor').evaluate('(n)=>n.scrollWidth<=n.clientWidth+1')
+    page.set_viewport_size(dict(width=1400,height=1000))
     # Hold the HA service promise, then emulate the asynchronous hardware sequence.
     # Neither indicators nor verification text may move the card/row/power control.
     def bounds(locator, command):
@@ -49,6 +54,19 @@ with sync_playwright() as pw:
     page.locator('[data-live-filter=on]').click();assert page.locator('[data-live-key=a]').is_visible();assert page.locator('[data-live-key=b]').is_hidden();assert page.locator('[data-live-key=c]').is_hidden()
     page.locator('[data-live-filter=all]').click();assert page.locator('[data-live-key=b]').is_visible()
     open_lights(page);assert page.locator('[data-light-row]').count()==3
+    assert page.locator('[data-lights-layout=list]').evaluate('(b)=>b===b.getRootNode().activeElement')
+    for width in [360,768]:
+        page.set_viewport_size(dict(width=width,height=880))
+        assert page.locator('.lights-tools select').first.evaluate('(n)=>n.offsetHeight>=40')
+        page.locator('#settings-nav summary').press('Enter')
+        page.locator('.sidebar [data-global=controllers]').press('Enter')
+        active=page.locator('.sidebar [aria-current=page]')
+        assert active.get_attribute('data-global')=='controllers'
+        assert active.evaluate('(n)=>n===n.getRootNode().activeElement')
+        assert page.locator('.sidebar').evaluate('(n)=>n.offsetHeight<=72')
+        assert page.locator('.editor').evaluate('(n)=>n.clientHeight>650')
+        open_lights(page)
+    page.set_viewport_size(dict(width=1400,height=1000))
     toolbar=page.locator('[data-bulk-toolbar]');assert toolbar.is_hidden()
     page.locator('.sidebar [data-global=scenes]').click()
     page.locator('[data-scene-op=new]').click()

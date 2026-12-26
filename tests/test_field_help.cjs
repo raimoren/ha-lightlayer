@@ -42,6 +42,7 @@ class El {
     return sel.split(',').some(s=>s.trim().toUpperCase()===this.tagName||s.trim().startsWith('.')&&this.className.split(' ').includes(s.trim().slice(1)));
   }
   closest(sel){return this.matches(sel)?this:this.parentElement?.closest(sel)||null;}
+  getElementById(id){return this.id===id?this:this.children.map(child=>child.getElementById(id)).find(Boolean)||null;}
   querySelectorAll(sel){return this.children.flatMap(e=>[...(e.matches(sel)?[e]:[]),...e.querySelectorAll(sel)])}
   querySelector(sel){return this.querySelectorAll(sel)[0]||null;}
   cloneNode(deep){const copy=new El(this.tagName,this._text);copy.className=this.className;if(deep)copy.append(...this.children.map(c=>c.cloneNode(true)));return copy;}
@@ -80,6 +81,8 @@ for(const language of [en,cs]){
  const buttons=root.querySelectorAll('.field-help-button'),tips=root.querySelectorAll('.field-help-tip');
  assert.equal(buttons.length,5,'Only technical fields receive help');
  assert.equal(simple.querySelectorAll('.field-help-button').length,0);
+ assert.ok(actionLabel.htmlFor);
+ assert.equal(root.getElementById(actionLabel.htmlFor),action.querySelector('select'));
  assert.equal(actionLabel.parentElement.className,'field-help-label');
  assert.equal(wrapped.parentElement.className,'field-help-label field-help-wrapped');
  assert.equal(action.querySelector('select').tagName,'SELECT');

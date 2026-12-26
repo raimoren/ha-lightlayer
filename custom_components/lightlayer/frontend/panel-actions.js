@@ -202,6 +202,23 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelector('[data-scene-result]')?.remove();
     if(!key||['scope','mode','duration_mode','preset','source'].includes(key))this._render();
   },
+  _patchPreview(node,html){
+    // Compare the source, since the browser normalizes markup when reading innerHTML.
+    if(node._llPreview===html)return;
+    node.innerHTML=html;
+    node._llPreview=html;
+  },
+  _syncSaveBar(){
+    const root=this.shadowRoot,save=root.querySelector('[data-action="save-zone"]');
+    if(!save)return;
+    save.disabled=!this._dirty||this._busy;
+    const discard=root.querySelector('.bar [data-action="discard"]');
+    if(discard)discard.disabled=!this._dirty||this._busy;
+    const status=root.querySelector('.bar .small');
+    if(status)status.textContent=this._dirty?this._t("● Unsaved light changes"):this._t("All light settings saved");
+    const check=root.querySelector('[data-action="guided-profiles"]');
+    if(check)check.disabled=!!this._dirty;
+  },
   _bindPanelNavigation(restoreFocus){
     const nav=this.shadowRoot.getElementById('settings-nav');
     if(!nav)return;
@@ -996,7 +1013,23 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
       if(x.dataset.field==='area_id')this._setAreaSelection(x.value);
       else this._draft[x.dataset.field]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
-      if(x.dataset.field==='lighting_type')this._error='';this._dirty=true;if(['hide_managed_lights','hide_managed_relays','area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume','external_policy','external_on','external_off','external_brightness','external_temperature'].includes(x.dataset.field))this._render();else this._updateSave();}));
+      this._dirty=true;
+      if(x.dataset.field==='lighting_type')this._error='';
+      // These scalar values affect only the saved settings, never the light preview.
+      if(['verify_attempts','verify_timeout','verify_brightness_tolerance','verify_kelvin_tolerance','scheme_hold_minutes'].includes(x.dataset.field)){
+        this._syncSaveBar();
+        return;
+      }
+      if(x.dataset.field==='verify_outputs'||x.dataset.field==='scheme_resume'){
+        const verify=x.dataset.field==='verify_outputs';
+        const group=this.shadowRoot.querySelector(verify?'[data-verification-fields]':'[data-hold-fields]');
+        if(group){
+          group.hidden=verify?!x.checked&&!(this._draft.lights.length&&this._externalModes().includes('enforce')):x.value!=='timed';
+          this._syncSaveBar();
+          return;
+        }
+      }
+      if(['hide_managed_lights','hide_managed_relays','area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume','external_policy','external_on','external_off','external_brightness','external_temperature'].includes(x.dataset.field))this._render();else this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-recipe-policy]').forEach(x=>x.addEventListener('change',()=>{
       const link=(this._draft.recipe_links||[]).find(l=>l.group===x.dataset.recipePolicy);if(!link)return;
       if(x.value==='auto'&&!window.confirm(this._t("Automatically apply compatible library mapping updates when the overview or switch library is opened? The controller may reload and active timers may stop."))){x.value=link.policy;return;}

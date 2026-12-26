@@ -166,6 +166,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._scheme_hold_reason = None
         self._scheme_last_values = None
         self._schedule_cache = None
+        self._lux_period = None
         self._scheme_resume_pending = False
         self._own_output_contexts: deque[str] = deque(maxlen=256)
         self._feedback = OutputFeedback()
@@ -789,12 +790,13 @@ class SmartZone(LightEntity, RestoreEntity):
         return state.state == 'above_horizon'
 
     def _schedule_values(self):
-        from .schedule import resolve_schedule, ha_solar
+        from .schedule import resolve_schedule, ha_solar, illuminance_period
         now = dt_util.now()
         above = self._sun_above()
-        key = (now.replace(second=0,microsecond=0).timestamp(),above)
+        self._lux_period = illuminance_period(self._settings, self.hass, self._lux_period)
+        key = (now.replace(second=0,microsecond=0).timestamp(), above, self._lux_period)
         if self._schedule_cache is None or self._schedule_cache[0] != key:
-            self._schedule_cache = (key,resolve_schedule(self._settings,now,sun_above=above,
+            self._schedule_cache = (key,resolve_schedule(self._settings,now,sun_above=above,lux_period=self._lux_period,
                                     solar=lambda anchor,date: ha_solar(self.hass,anchor,date)))
         return self._schedule_cache[1]
 

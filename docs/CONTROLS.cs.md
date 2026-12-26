@@ -143,3 +143,7 @@ V nastavení konkrétního světla otevřete **Vypínač → Časový průběh s
 ## Úprava připojených zařízení
 
 U vypínače nebo žárovky zvolte **Upravit**. Volba **Použít v návrhu** ponechá změny v návrhu světla. Tlačítko **Zrušit** nebo klávesa Escape vrátí nastavení do stavu při otevření dialogu. Nakonec světlo uložte.
+
+### Rozvrh podle osvětlenosti
+
+U schématu se třemi obdobími zvolte **Senzor osvětlenosti**. Výchozí hranice jsou pod 20 lx pro noc a nad 200 lx pro den. Mezi nimi platí večer. Při hysterezi 5 lx trvá noc až do 25 lx a vrátí se pod 15 lx. Rezerva musí být menší než dolní práh i polovina rozdílu mezi prahy. Při výpadku čidla platí časy v rozvrhu. LightLayer čte aktuální hodnotu při startu a výběru období. Průběžné změny kontroluje každou minutu.

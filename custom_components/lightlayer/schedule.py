@@ -5,6 +5,7 @@ until the next start, across midnight. Interpolate between starts in real time.
 """
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import math
 import re
 
 @dataclass(frozen=True)
@@ -39,7 +40,46 @@ def normalize_schedule(settings):
             slots.add(slot); days.add(d)
         result.append(dict(name=name.strip(),category=category,anchor=anchor,time=clock,offset=offset,weekdays=sorted(weekdays),brightness=b,kelvin=k))
     if periods and days!=set(range(7)): raise ValueError('Include at least one period for every weekday')
-    return {'schedule_periods':result,'schedule_interpolation':interpolation}
+    normalized = {'schedule_periods':result,'schedule_interpolation':interpolation}
+    if settings.get('schedule_mode') == 'illuminance':
+        sensor = settings.get('schedule_sensor')
+        if not isinstance(sensor, str) or not re.fullmatch(r'sensor\.[a-z0-9_]+', sensor):
+            raise ValueError('Select an illuminance sensor')
+        low, high, margin = _limits(settings)
+        if not all(type(v) in (float, int) and 0 <= v <= 1e9 for v in (low, high, margin)) or not _ordered(low, high, margin):
+            raise ValueError('Use positive, increasing lux thresholds and a smaller hysteresis')
+        normalized.update(schedule_sensor=sensor, schedule_low=low, schedule_high=high, schedule_margin=margin)
+    return normalized
+
+
+def _limits(settings):
+    return settings.get('schedule_low', 20), settings.get('schedule_high', 200), settings.get('schedule_margin', 5)
+
+
+def _ordered(low, high, margin):
+    return 0 <= margin < low and low + 2 * margin < high
+
+
+def illuminance_period(settings, hass, previous=None):
+    """Return None for clock fallback, clearing hysteresis on sensor loss."""
+    if settings.get('schedule_mode') != 'illuminance' or settings.get('schedule_periods') or hass is None:
+        return None
+    state = hass.states.get(settings.get('schedule_sensor'))
+    if state is None or state.attributes.get('device_class') != 'illuminance':
+        return None
+    try:
+        lux = float(state.state)
+    except (ValueError, TypeError):
+        return None
+    if not math.isfinite(lux) or lux < 0:
+        return None
+    low, high, margin = _limits(settings)
+    if previous:
+        low += margin if previous == 'night' else -margin
+        high += -margin if previous == 'day' else margin
+    if lux < low:
+        return 'night'
+    return 'day' if lux > high else 'evening'
 
 
 def ha_solar(hass, anchor, date):
@@ -50,11 +90,11 @@ def ha_solar(hass, anchor, date):
         return None
 
 
-def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=None):
+def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=None, hass=None, lux_period=None):
     from .logic import get_profile_name
     periods=settings.get('schedule_periods') or []
     if not periods:
-        name=get_profile_name(settings,now,sun_above=sun_above)
+        name = lux_period or illuminance_period(settings, hass) or get_profile_name(settings,now,sun_above=sun_above)
         return Resolved(name.title(),name,int(settings[f'{name}_brightness']),int(settings[f'{name}_kelvin']))
     events = _schedule_events(periods, now, solar)
     t=now.timestamp(); past=[e for e in events if e[0]<=t]; future=[e for e in events if e[0]>t]

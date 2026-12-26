@@ -1,6 +1,11 @@
 /* LightLayer panel styles, kept separate to reduce the entry module size. */
 export const STYLES = `
-[data-order] ol{padding:0}
+[data-order] ol,[data-section-order] ol{padding:0}
+[data-section-order]{margin:8px 0 12px}
+[data-section-order]>summary{cursor:pointer;font-size:14px;font-weight:600;min-height:36px;padding:9px 0}
+[data-section-order][open]{background:var(--card-background-color,#20232b);border:1px solid var(--lightlayer-line);border-radius:12px;padding:4px 12px 12px}
+[data-section-order] ol{max-height:46vh;overflow:auto;margin:8px 0 12px;padding:4px;scroll-padding:4px}
+[data-section-order] [data-rank]{padding:5px 0;font-size:14px}
 [data-rank]{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:10px 0;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere}
 [data-rank] .btn{min-width:40px;padding:8px;min-height:42px}
 [data-rank] [data-grip]{touch-action:none;cursor:grab;font-size:20px;user-select:none}

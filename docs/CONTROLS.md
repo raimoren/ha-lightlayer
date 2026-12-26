@@ -249,3 +249,11 @@ takes priority, including during recovery. If control is lost or the device
 does not report the expected state, inspect the bulb directly. A restart of HA
 during a test can prevent recovery. Restoring OFF cannot restore the bulb's
 internal last-on memory.
+
+## Setup, scenes and press timing
+
+Import a JSON backup on the welcome page or start guided setup. Choose visibility and a room preset, then preview brightness, white temperature and fades before saving your first light. The preview sends no commands. Open Scenes to manage room favorites.
+
+When only a single press is assigned, a recognized double or long press runs it once. Explicit gestures keep their own actions. For momentary entities select the active edge and set the long press threshold (100–5000 ms). Release before the threshold for a short press. Zero keeps immediate response. Devices that send only a completed gesture decide the duration themselves.
+
+Open Activity and expand Press timing after refreshing history. Offsets start at the input callback. Compare the gesture decision, relay waits and outgoing request with matching HA reports. Transition time is requested duration. HA can report ON before a fade ends or omit the matching context entirely.

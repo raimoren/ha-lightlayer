@@ -1,7 +1,37 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _pressTiming(list){
+    const traces=new Map();
+    for(const e of list){
+      if(!e.press_id||!Number.isFinite(e.offset_ms))continue;
+      if(!traces.has(e.press_id))traces.set(e.press_id,[]);
+      traces.get(e.press_id).push(e);
+    }
+    const names={
+      input_callback_received:this._t("Input received"),input_received:this._t("Gesture recognized"),
+      single_press_fallback:this._t("Using single press"),output_dispatched:this._t("Request sent to HA"),
+      output_state_reported:this._t("State reported by HA"),output_confirmed:this._t("Target confirmed"),
+      hold_timer_started:this._t("Measuring press"),button_released:this._t("Button released")
+    };
+    return `<details class="card" data-press-timing><summary>${this._html("Press timing")}</summary>
+      <p class="hint">${this._html("Times start when LightLayer receives the input. HA can report ON before a fade ends. Physical light output is not measured.")}</p>
+      ${[...traces.values()].slice(0,20).map(items=>{
+        const events=items.reverse(),first=events[0],sent=events.find(e=>e.event==='output_dispatched'),on=events.find(e=>e.event==='output_state_reported'&&e.state==='on');
+        return `<details class="minor-details"><summary>${esc(new Date(first.at).toLocaleTimeString())} · ${esc(first.zone_name)} · ${esc(first.action||first.source||'')}
+          ${sent?' · '+this._html("Request sent to HA")+' +'+sent.offset_ms+' ms':''}${on?' · HA ON +'+on.offset_ms+' ms':''}</summary>
+          <p>${esc(first.source)}</p>${events.map(e=>{
+            const info=['intent','gesture','operation','state','light','relay','reason','rule','candidates','method','strategy','error','status'].map(k=>e[k]).filter(Boolean);
+            for(const k of ['window_ms','debounce_ms','threshold_ms','duration_ms','transition_ms','fade','seconds'])if(e[k]!=null)info.push(k.replace('_ms','')+' '+e[k]+(k.endsWith('_ms')?' ms':' s'));
+            return `<div class="row"><code>+${e.offset_ms} ms</code><div class="grow">${esc(names[e.event]||this._eventTitle(e)||e.event)}<div class="meta">${esc(info.join(' · '))}</div></div></div>`;
+          }).join('')}</details>`;
+      }).join('')||this._html("Press a switch and refresh history.")}</details>`;
+  },
+  _holdInput(s,i){
+    if(this._draft.entity_behavior==='follow'||!['on','off'].includes(s.press_edge))return '';
+    return `<label class="field">${this._html("Long press threshold (ms)")}<input type="number" step="1" min="0" max="5000" data-long-ms="${i}" value="${esc(s.long_press_ms||0)}"></label><p class="hint">${this._html("Use 100–5000 ms. Release sooner for a single press. Zero keeps immediate response.")}</p>`;
+  },
   _roomScenes(){
-    if(!this._entry||!this._zones.length)return '';
+    if(!this._entry||!this._zones.length)return `<div class="card"><h1>${this._html("LightLayer scenes")}</h1><p>${this._html("Add a light before creating a scene.")}</p><button class="btn" data-global="lights">${this._html("Lights")}</button></div>`;
     const rooms=new Map(),roles=new Set(),scenes=this._entry.room_scenes||[];
     for(const z of this._zones){
       const id=this._entry.entity_areas?.[z.key];
@@ -9,14 +39,15 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       Object.keys(z.output_roles||{}).forEach(r=>roles.add(r));
     }
     if(this._sceneController!==this._entryId){
-      this._sceneController=this._entryId;this._sceneEdit=null;this._sceneResult=null;this._sceneOpen=false;
+      this._sceneController=this._entryId;this._sceneEdit=null;this._sceneResult=null;
     }
     if(!rooms.has(this._sceneRoom))this._sceneRoom=rooms.keys().next().value;
     const room=this._sceneRoom,d=this._sceneEdit,res=this._sceneResult;
     Object.keys(d?.roles||{}).forEach(r=>roles.add(r));
     const numbers=(v,r='')=>['brightness','kelvin'].map(k=>`<label class="field">${k==='brightness'?this._html("Brightness (%)"):this._html("Temperature (K)")}<input type="number" data-scene-value="${k}" data-scene-role="${esc(r)}" min="${k==='brightness'?0:1800}" max="${k==='brightness'?100:10000}" value="${esc(v[k])}"></label>`).join('');
     const button=(op,label,id='')=>`<button class="btn" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
-    return `<details class="card" data-room-scenes ${this._sceneOpen?'open':''}><summary>${this._html("LightLayer scenes")}</summary>
+    return `<div class="page-title"><h1>${this._html("LightLayer scenes")}</h1></div><section class="card" data-room-scenes>
+      <p class="hint">${this._html("Choose a room to preview or apply a scene. A star runs a favorite in this room.")}</p>
       <label class="field">${this._html("Room")}<select data-scene-room>${[...rooms].map(([id,name])=>`<option value="${esc(id)}" ${room===id?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
       ${d?`<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
       <p class="hint">${this._html("Default for all bulbs. Set brightness to 0 for OFF. Role values override these defaults.")}</p>
@@ -28,12 +59,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${scenes.map(s=>`<div class="inline"><b>${esc(s.name)}</b>${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}${button('edit',this._t("Edit"),s.id)}</div>`).join('')}` }
       ${res?`<div data-scene-result><p>${this._html("Output plan · unsupported values appear as —")}</p>
       ${res.rows.map(x=>`<p>${esc(x.entity)} · ${esc(x.role||'')} · ${!x.available?this._html("Unavailable"):x.brightness===0?'OFF':(x.brightness??'—')+' % / '+(x.kelvin??'—')+' K'}</p>`).join('')}
-      <p>${this._html("Missing roles")} · ${esc(res.missing.join(', ')||'—')}</p><p>${this._html("Skipped")} · ${esc(res.skipped.join(', ')||'—')}</p></div>`:''}</details>`;
+      <p>${this._html("Missing roles")} · ${esc(res.missing.join(', ')||'—')}</p><p>${this._html("Skipped")} · ${esc(res.skipped.join(', ')||'—')}</p></div>`:''}</section>`;
   },
   _bindRoomScenes(){
     const root=this.shadowRoot.querySelector('[data-room-scenes]');if(!root)return;
     const d=this._sceneEdit;
-    root.ontoggle=()=>{if(root.isConnected)this._sceneOpen=root.open;};
     root.oninput=e=>{
       const x=e.target,k=x.dataset.sceneValue,r=x.dataset.sceneRole;
       if(k)(r?d.roles[r]:d)[k]=x.value===''?null:Number(x.value);
@@ -46,12 +76,12 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       else if(r){if(x.checked)d.roles[r]={brightness:d.brightness,kelvin:d.kelvin};else delete d.roles[r];}
       else if(x.hasAttribute('data-scene-favorite'))d.favorites=x.checked?[...d.favorites,this._sceneRoom]:d.favorites.filter(a=>a!==this._sceneRoom);
       else return;
-      this._sceneResult=null;this._sceneOpen=true;this._render();
+      this._sceneResult=null;this._render();
     };
     for(const b of root.querySelectorAll('[data-scene-op]'))b.onclick=async()=>{
       if(this._busy)return;
       const op=b.dataset.sceneOp,id=b.dataset.id,entry=this._entry,scene=entry.room_scenes?.find(s=>s.id===id);
-      this._sceneOpen=true;this._sceneResult=null;this._message='';this._error='';
+      this._sceneResult=null;this._message='';this._error='';
       if(op==='new')this._sceneEdit={name:'',brightness:60,kelvin:3000,roles:{},favorites:[]};
       else if(op==='edit')this._sceneEdit=this._clone(scene);
       else if(op==='cancel')this._sceneEdit=null;
@@ -610,7 +640,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelectorAll('[data-expose-gestures]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.exposeGestures,x.checked)));
     this.shadowRoot.querySelectorAll('[data-gesture-mode]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.gestureMode,true,x.value)));
     this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));
-    this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindGuide();this._bindBuilder();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
+    this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindGuide();this._bindStarter();this._bindBuilder();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
     this.shadowRoot.querySelectorAll('[data-view-filter]').forEach(bar=>{bar.querySelectorAll('input,select').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',()=>this._applyViewFilter(bar)));this._applyViewFilter(bar);});
     this.shadowRoot.querySelectorAll('[data-import-controller]').forEach(x=>x.addEventListener('change',()=>this._importBackup(x)));
     this.shadowRoot.querySelectorAll('[data-global]').forEach(x=>x.addEventListener('click',()=>{if(x.dataset.libraryTab)this._switchLibraryTab=x.dataset.libraryTab;this._global(x.dataset.global);}));
@@ -642,7 +672,12 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(x.value==='auto'&&!window.confirm(this._t("Automatically apply compatible library mapping updates when the overview or switch library is opened? The controller may reload and active timers may stop."))){x.value=link.policy;return;}
       link.policy=x.value;this._dirty=true;this._updateSave();
     }));
-    this.shadowRoot.querySelectorAll('[data-press-edge]').forEach(x=>x.addEventListener('change',()=>{this._draft.sources[Number(x.dataset.pressEdge)].press_edge=x.value;this._dirty=true;this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-long-ms]').forEach(x=>x.onchange=()=>{
+      const v=Number(x.value);
+      if(!Number.isInteger(v)||v!==0&&(v<100||v>5000)){x.setCustomValidity(this._t("Enter 0 or 100–5000 ms."));x.reportValidity();return;}
+      this._draft.sources[Number(x.dataset.longMs)].long_press_ms=v;this._dirty=true;this._render();
+    });
+    this.shadowRoot.querySelectorAll('[data-press-edge]').forEach(x=>x.addEventListener('change',()=>{this._draft.sources[Number(x.dataset.pressEdge)].press_edge=x.value;this._dirty=true;this._render();}));
     this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action=this._newLocalAction(x.value);}if(path[0]==='extra_actions'&&key==='type')r.extra_actions[path[1]]=this._newLocalAction(x.value);this._dirty=true;if(path[0]==='extra_actions'||['automation_entity','scene_entity','script_entity','behavior_id'].includes(key)||['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','wake_target','hold_mode','color_mode','lux_entity','target','motion_adaptive'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-cap-id]').forEach(x=>x.onchange=()=>{
       const id=x.dataset.capId,key=x.dataset.capKey,t=this._draft.per_light[id]??={};

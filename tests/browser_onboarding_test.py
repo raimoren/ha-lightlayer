@@ -37,8 +37,16 @@ with sync_playwright() as pw:
     page.locator('[data-action="choose-backup"]').wait_for()
     action('next')
     assert page.locator('#vis-default').input_value()=='visible'
+    page.locator('#starter-preset').select_option('1')
+    page.locator('#starter-policy').select_option('custom')
     action('next')
+    assert page.locator('[data-start-key=evening_brightness]').input_value()=='65'
+    before=page.locator('#starter-curve').get_attribute('d')
+    page.locator('[data-start-key=fade_in]').press('ArrowRight')
+    assert page.locator('#starter-curve').get_attribute('d')!=before
+    assert page.locator('#setup-guide').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
     action('guided')
+    assert page.evaluate("panel._draft.fade_in===2.1&&panel._starterPolicy==='custom'&&panel._draft.evening_brightness===65")
     page.locator('[data-field=name]').fill('Desk')
     action('tour')
     action('tour')

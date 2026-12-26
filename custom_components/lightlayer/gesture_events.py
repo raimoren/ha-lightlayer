@@ -51,6 +51,9 @@ def exposed_gestures(settings: dict) -> dict[str, GestureEndpoint]:
                 types.add('rotate')
             elif role == 'button_initial' or source['kind'] == 'entity':
                 types.add('single_press')
+                if (source.get('long_press_ms') and source.get('press_edge') in ('on','off')
+                        and settings.get('entity_behavior') != 'follow'):
+                    types.add('long_press')
             elif source['kind'] == 'event' and not label:
                 # Wildcard subscriptions can also report firmware gestures.
                 types.update(('single_press', 'double_press', 'triple_press', 'long_press', 'release'))

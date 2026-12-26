@@ -192,6 +192,18 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         return `<section data-overview-group><h3><button type="button" data-overview-toggle="${esc(g.id)}" aria-expanded="${!hidden}">${esc(g.title)}</button></h3>${orderedCards(g.zones,g.id,hidden)}</section>`;
       }).join('');
   },
+  _luxFields(v,scope){
+    if(v?.schedule_mode!=='illuminance'||v.schedule_periods?.length)return '';
+    const sensors=Object.keys(this._hass?.states||{}).filter(id=>id.startsWith('sensor.')&&this._hass.states[id].attributes?.device_class==='illuminance').sort();
+    if(v.schedule_sensor&&!sensors.includes(v.schedule_sensor))sensors.unshift(v.schedule_sensor);
+    const attr=key=>`data-lux-field="${key}" data-schedule-scope="${scope}"`;
+    const field=(key,title,fallback)=>`<label class="field">${esc(title)}<input type="number" step="any" min="0" ${attr(key)} value="${esc(v[key]??fallback)}"></label>`;
+    return `<div class="grid"><label class="field">${this._html("Illuminance sensor")}<select ${attr('schedule_sensor')}><option value="">—</option>${sensors.map(id=>`<option value="${esc(id)}" ${id===v.schedule_sensor?'selected':''}>${esc(id)}</option>`).join('')}</select></label>
+      ${field('schedule_low',this._t("Night below (lx)"),20)}
+      ${field('schedule_high',this._t("Day above (lx)"),200)}
+      ${field('schedule_margin',this._t("Hysteresis (lx)"),5)}</div>
+      <p class="hint">${this._html("Between the thresholds the evening settings apply. Hysteresis adds a margin on either side to prevent flicker. Clock times take over if the sensor is unavailable.")}</p>`;
+  },
   _pressTiming(list){
     const traces=new Map();
     for(const e of list){
@@ -1320,6 +1332,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.getElementById('em-reload')?.addEventListener('change',e=>{this._entityReload=e.target.checked;});
     this.shadowRoot.querySelectorAll('[data-rename-file]').forEach(x=>x.addEventListener('change',()=>{const i=Number(x.dataset.renameFile);this._entitySelected=this._entitySelected.filter(v=>v!==i);if(x.checked)this._entitySelected.push(i);}));
     this._updateSleepStatus();
+    this.shadowRoot.querySelectorAll('[data-lux-field]').forEach(x=>x.addEventListener('change',()=>{
+      const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);
+      v[x.dataset.luxField]=x.type==='number'&&x.value!==''?Number(x.value):x.value;
+      this._periodChanged(scope);
+    }));
     this.shadowRoot.querySelectorAll('[data-period-field],[data-period-day],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];if(x.hasAttribute('data-period-day')){const day=Number(x.dataset.periodDay);p.weekdays=p.weekdays.filter(d=>d!==day);if(x.checked)p.weekdays.push(day);}else p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;}this._periodChanged(scope);}));
     if(!this._scheduleDayListener){this._scheduleDayListener=e=>{const x=e.target;if(x.matches('[data-schedule-day]')){this._scheduleDay=Number(x.value);this._render();}};this.shadowRoot.addEventListener('change',this._scheduleDayListener);}
     this.shadowRoot.querySelectorAll('[data-field]').forEach(x=>x.addEventListener('change',()=>{
@@ -1877,7 +1894,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='remove-rule'){this._sharedRules.splice(Number(button.dataset.index),1);this._editRule=-1;this._markSharedDirty();this._render();return;}
     if(action==='new-preset'){
       const sourceZone=this._zones.find(z=>z.key===this._zoneKey);
-      const settings={};for(const k of ['schedule_mode','profile_apply_mode','day_start','day_brightness','day_kelvin','evening_start','evening_brightness','evening_kelvin','night_start','night_brightness','night_kelvin','fade_in','fade_out','delay_ms','fade_strategy','reverse_off'])settings[k]=sourceZone?.[k]??this._defaults[k];
+      const settings={};for(const k of ['schedule_sensor','schedule_low','schedule_high','schedule_margin','schedule_mode','profile_apply_mode','day_start','day_brightness','day_kelvin','evening_start','evening_brightness','evening_kelvin','night_start','night_brightness','night_kelvin','fade_in','fade_out','delay_ms','fade_strategy','reverse_off'])settings[k]=sourceZone?.[k]??this._defaults[k];
       const initialZone=[];settings.schedule_periods=this._clone(sourceZone?.schedule_periods||[]);settings.schedule_interpolation=sourceZone?.schedule_interpolation||'step';settings.set_color_temperature=sourceZone?.set_color_temperature??true;
       this._sharedProfiles.push({id:'',name:this._t("New lighting scheme"),targets:initialZone,settings});
       this._editPreset=this._sharedProfiles.length-1;this._markSharedDirty();this._render();return;}

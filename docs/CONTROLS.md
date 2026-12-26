@@ -285,3 +285,7 @@ For one light, open **Switch → Press timing**, press the switch and refresh. C
 ## Edit linked devices
 
 Choose **Edit** beside a switch or bulb. **Apply to draft** keeps the changes in the light draft. **Cancel** or Escape restores the draft as it was when the dialog opened. Save the light when finished.
+
+### Illuminance schedules
+
+Choose **Illuminance sensor** as the time basis of a three-period scheme. By default, below 20 lx is Night, above 200 lx is Day and the range in between is Evening. With 5 lx hysteresis, Night lasts until 25 lx and resumes below 15 lx. Keep the margin below the lower threshold and below half the gap. A missing or invalid reading uses the clock times. LightLayer reads current lux on start and when selecting a period. Continuous updates use the existing minute check.

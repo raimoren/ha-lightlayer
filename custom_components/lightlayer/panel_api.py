@@ -1485,7 +1485,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         value = values.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not minimum <= value <= maximum:
             raise ValueError(f'{key} is out of range ({minimum}–{maximum})')
-    if values.get('schedule_mode') not in ('fixed', 'sun', 'sun_binary'):
+    if values.get('schedule_mode') not in ('fixed', 'sun', 'sun_binary', 'illuminance'):
         raise ValueError('Invalid lighting schedule mode')
     for field, choices in (
         ('fade_strategy', ('auto', 'native', 'hybrid', 'two_step', 'software', 'instant')),
@@ -3258,7 +3258,7 @@ async def ws_simulate(hass, connection, msg):
             target_ids = settings['lights'] or settings['relay_outputs']
             desired = actual.is_on if actual else any(hass.states.is_state(e,'on') for e in target_ids)
             if state_override!='current': desired=state_override=='on'
-            active = resolve_schedule(settings,dt_util.now(),sun_above=above,solar=lambda anchor,date:ha_solar(hass,anchor,date))
+            active = actual._schedule_values() if actual and settings.get('schedule_mode') == 'illuminance' else resolve_schedule(settings,dt_util.now(),hass=hass,sun_above=above,solar=lambda anchor,date:ha_solar(hass,anchor,date))
             profile = active.category if profile_override=='current' else profile_override
             elapsed = lambda rid: time.monotonic() - (actual._rule_last_fired.get(rid,float('-inf')) if actual else float('-inf'))
             chosen, failure = choose_rule(settings['rules'],candidate,mode=mode,profile=profile,desired=desired,elapsed_for=elapsed,snapshot=snapshot)

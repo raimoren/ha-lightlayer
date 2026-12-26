@@ -9,6 +9,7 @@ DEFAULTS = {
     'lighting_type': 'auto', 'source_kind': 'mqtt_device', 'entity_behavior': 'toggle', 'default_when_enabled': True,
     'day_start': '07:00:00', 'evening_start': '18:00:00', 'night_start': '22:00:00',
     'schedule_mode': 'fixed',
+    'schedule_sensor': '', 'schedule_low': 20, 'schedule_high': 200, 'schedule_margin': 5,
     'day_brightness': 85, 'evening_brightness': 45, 'night_brightness': 15,
     'day_kelvin': 4000, 'evening_kelvin': 3000, 'night_kelvin': 2200,
     'fade_in': 2.0, 'fade_out': 0.6, 'delay_ms': 0, 'debounce_ms': 250,

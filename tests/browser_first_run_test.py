@@ -75,6 +75,17 @@ with sync_playwright() as pw:
     page.wait_for_function("()=>panel.shadowRoot.querySelector('[data-output-capabilities]').textContent.includes('2200–6000 K')")
     assert page.evaluate("panel._draft.per_light['light.rgb'].kelvin_offset")==100
     cap=page.locator('[data-cap-id="light.rgb"][data-cap-key="cap_temperature"]')
+    edit=page.locator('[data-device-row]').filter(has=cap).locator('[data-edit-device]')
+    edit.evaluate("e=>{for(let p=e;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
+    before=page.evaluate('[panel._draft,panel._dirty]')
+    edit.click()
+    cap.evaluate("e=>e.closest('details').open=true")
+    cap.select_option('yes')
+    assert page.locator('[data-device-dialog][open]').is_visible()
+    page.keyboard.press('Escape')
+    assert page.evaluate('[panel._draft,panel._dirty]')==before
+    assert edit.evaluate('e=>e.getRootNode().activeElement===e')
+    edit.click()
     cap.evaluate("e=>{for(let p=e;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
     assert 'Unsupported' in cap.locator('option').first.inner_text()
     cap.select_option('yes')
@@ -82,6 +93,7 @@ with sync_playwright() as pw:
     assert page.locator('[data-tuning="light.rgb"][data-tune-key="kelvin_offset"]').is_enabled()
     page.locator('[data-action="reset-capabilities"]').click()
     assert page.evaluate("panel._draft.per_light['light.rgb']")=={'kelvin_offset':100,'role':'ambient'}
+    page.locator('[data-device-dialog][open] [data-apply-device]').click()
     assert not page.locator('[data-action="guided-profiles"]').count()
     page.evaluate("""()=>{
       const ws=panel._hass.callWS;

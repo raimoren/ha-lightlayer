@@ -40,6 +40,19 @@ with sync_playwright() as pw:
     assert headings.all_text_contents()[:2]==['Bedroom','Kitchen'] and headings.count()==3
     bedroom=page.locator('[data-overview-toggle="a"]')
     kitchen=page.locator('[data-overview-toggle="b"]')
+    section=page.locator('[data-overview-group]').filter(has=kitchen)
+    order=section.locator('[data-light-order]')
+    def keys():
+        return section.locator('.zone-card').evaluate_all('cards=>cards.map(c=>c.dataset.liveKey)')
+    original=keys()
+    assert sorted(original)==['binary','relay']
+    configured=page.evaluate('el._zones.map(z=>z.key)')
+    order.locator('summary').click()
+    grips=order.locator('[data-grip]')
+    grips.last.drag_to(grips.first)
+    assert keys()==original[::-1]
+    assert page.evaluate('el._zones.map(z=>z.key)')==configured
+    order.locator('summary').click()
     bedroom.click()
     assert bedroom.get_attribute('aria-expanded')=='false'
     assert page.locator('[data-live-control="bed"]').is_hidden()
@@ -50,7 +63,7 @@ with sync_playwright() as pw:
     assert handles.count()==3
     page.set_viewport_size({'width':320,'height':800})
     assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
-    editor.scroll_into_view_if_needed()
+    editor.evaluate("e=>e.scrollIntoView({block:'center'})")
     start,end=handles.nth(1).bounding_box(),handles.first.bounding_box()
     page.mouse.move(start['x']+16,start['y']+16)
     page.mouse.down()
@@ -86,6 +99,16 @@ with sync_playwright() as pw:
     page.reload()
     load_panel()
     assert group.input_value()=='scheme'
+    page.evaluate('()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"b"}}')
+    group.select_option('room')
+    assert order.is_hidden()
+    kitchen.click()
+    assert keys()==original[::-1]
+    order.locator('summary').click()
+    order.locator('[data-order-reset]').click()
+    assert keys()==original
+    kitchen.click()
+    group.select_option('scheme')
     page.evaluate('''()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"c"};el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Renamed"},{id:"c",name:"New"}]}''')
     group.select_option('room')
     assert bedroom.get_attribute('aria-expanded')==kitchen.get_attribute('aria-expanded')=='false'
@@ -216,7 +239,7 @@ with sync_playwright() as pw:
       el._render();
     }''')
     editor.locator('summary').click()
-    editor.scroll_into_view_if_needed()
+    editor.evaluate("e=>e.scrollIntoView({block:'center'})")
     box=editor.locator('ol').bounding_box()
     grip=handles.first.bounding_box()
     page.mouse.move(grip['x']+16,grip['y']+16)

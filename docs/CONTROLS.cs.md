@@ -133,3 +133,9 @@ V HA použijte `scene.turn_on` nebo `select.select_option` s entitou **LightLaye
 ## Pořadí sekcí v Přehledu
 
 Vyberte seskupení a rozbalte **Pořadí sekcí**. Přetáhněte úchyt, použijte na něm šipky na klávesnici nebo klepněte na tlačítka nahoru a dolů. Změny platí hned i pro sekce skryté filtrem. Prohlížeč ukládá pořadí zvlášť pro každé seskupení, uživatele a instanci. Nové skupiny se zařadí za uložené. Tlačítko **Obnovit výchozí pořadí** vrátí řazení podle názvu a ponechá sbalené sekce sbalené.
+
+V rozbalené sekci otevřete **Pořadí světel** a přesuňte světla stejným způsobem. Každá sekce má vlastní pořadí. Bez seskupení se ukládá jeden seznam. Změna se týká jen Přehledu a neovlivní pořadí spínání žárovek.
+
+## Úprava připojených zařízení
+
+U vypínače nebo žárovky zvolte **Upravit**. Volba **Použít v návrhu** ponechá změny v návrhu světla. Tlačítko **Zrušit** nebo klávesa Escape vrátí nastavení do stavu při otevření dialogu. Nakonec světlo uložte.

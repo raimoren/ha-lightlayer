@@ -57,6 +57,12 @@ class SceneChoice(SelectEntity):
     @property
     def extra_state_attributes(self):
         return {'controller_id':self.manager.entry.entry_id,
+                'active_scene_ids': list(self.manager.active_ids),
+                'active_scenes': [self.manager.scenes[s]['name'] for s in self.manager.active_ids],
+                'waiting_scene_ids': [s for s in self.manager.runs if s not in self.manager.active_ids],
+                'override_scene_ids': [s for s,r in self.manager.runs.items() if r.override],
+                'scene_by_light': {z._settings['key']:self.manager.scenes[s]['name']
+                                   for z,s in self.manager.winners.items()},
                 'active_scene_id':self.manager.active['id'] if self.manager.active else None}
 
     async def async_added_to_hass(self):

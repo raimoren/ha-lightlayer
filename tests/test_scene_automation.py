@@ -40,6 +40,7 @@ class TestSceneAutomation(IsolatedAsyncioTestCase):
         self.sid = next(iter(self.m.scenes))
 
     def change(self,value):
+        self.h.states['switch.projector'].state=value
         self.m.changed(NS(data=dict(entity_id='switch.projector',new_state=NS(state=value))))
 
     async def settle(self):
@@ -85,11 +86,11 @@ class TestSceneAutomation(IsolatedAsyncioTestCase):
         self.setup_scene(duration_mode='timer',seconds=10,finish='off')
         with patch('lightlayer_runtime_test.scene_runtime.async_call_later',return_value=Mock()) as later:
             await _execute(self.zones[0],dict(type='room_scene',room_scene_id=self.sid),'physical',0,True,None)
-        self.assertTrue(self.m.cancel)
+        self.assertTrue(self.m.runs[self.sid].timer)
         later.call_args.args[2](None)
         await self.settle()
         self.assertTrue(all(not z._desired_on for z in self.zones))
-        self.assertIsNone(self.m.cancel)
+        self.assertNotIn(self.sid,self.m.runs)
 
     async def test_selector_native_scene_and_effect(self):
         with patch.dict(sys.modules,{'homeassistant.components.select':NS(SelectEntity=object),
@@ -149,3 +150,110 @@ class TestSceneAutomation(IsolatedAsyncioTestCase):
         self.change('off')
         await self.settle()
         self.assertNotIn('light.other',[x['entity_id'] for x in self.calls('light')])
+
+    def layered(self, quiet=30, cinema=70):
+        self.setup_scene(priority=cinema,scope='area:living',targets={},default=dict(mode='rgb',rgb='#801020',brightness=20))
+        data = {**self.h.entry.data,**self.h.entry.options}
+        rows = edit_scenes(data,'save','',dict(name='Quiet',scope='all',priority=quiet,
+            duration_mode='hold',targets={},default=dict(mode='white',brightness=10)))
+        data['room_scenes'] = rows
+        self.h.entry.options['room_scenes'] = edit_scenes(data,'save','',dict(name='Reading',
+            scope='area:bed',priority=80,duration_mode='hold',targets={},default=dict(brightness=85)))
+        self.quiet,self.reading = [s['id'] for s in self.h.entry.options['room_scenes'][1:]]
+        self.m.configure()
+        areas = patch('lightlayer_runtime_test.panel_api._zone_entity_area',
+                      side_effect=lambda h,e,k:{'a':'living','b':'bed'}[k])
+        areas.start()
+        self.addCleanup(areas.stop)
+
+    async def test_independent_rooms_and_underlying_scene(self):
+        self.layered()
+        self.m.start(self.quiet,'panel')
+        await self.settle()
+        self.change('on')
+        await self.settle()
+        a,b = self.zones
+        self.assertEqual(self.m.winners,{a:self.sid,b:self.quiet})
+        self.assertEqual(len(self.calls('light')),3)
+        self.m.start(self.reading,'panel')
+        await self.settle()
+        self.assertEqual(self.m.winners,{a:self.sid,b:self.reading})
+        self.change('off')
+        await self.settle()
+        self.assertEqual(self.m.winners,{a:self.quiet,b:self.reading})
+        self.assertEqual(self.calls('light')[-1]['brightness_pct'],10)
+        self.m.stop('panel',self.reading)
+        await self.settle()
+        self.assertEqual(self.m.winners,{a:self.quiet,b:self.quiet})
+        self.m.stop('selector')
+        await self.settle()
+        self.assertFalse(self.m.winners)
+
+    async def test_fully_blocked_source_only_starts_when_still_on(self):
+        self.layered(90)
+        self.m.start(self.quiet,'panel')
+        await self.settle()
+        self.change('on')
+        await self.settle()
+        self.assertFalse(self.calls('automation'))
+        self.assertEqual(len(self.calls('light')),2)
+        self.m.stop('panel',self.quiet)
+        await self.settle()
+        self.assertEqual(self.m.active_ids,[self.sid])
+        self.assertEqual(len(self.calls('automation')),1)
+        self.m.start(self.quiet,'panel')
+        await self.settle()
+        self.change('off')
+        self.m.stop('panel',self.quiet)
+        await self.settle()
+        self.assertFalse(self.m.runs)
+        self.assertEqual(len(self.calls('automation')),2)
+
+    async def test_manual_warning_cancel_and_temporary_override(self):
+        self.layered(90)
+        self.m.start(self.quiet,'panel')
+        await self.settle()
+        c = Mock()
+        msg = dict(id=1,entry_id='demo',version='',operation='apply',scene_id=self.sid)
+        await ws_room_scene(self.h,c,msg)
+        warning = c.send_result.call_args.args[1]
+        self.assertEqual(next(iter(warning['conflicts'].values()))['scene'],'Quiet')
+        self.assertNotIn(self.sid,self.m.runs)
+        self.m.stop('panel',self.quiet)
+        await self.settle()
+        self.assertFalse(self.m.active)
+        self.m.start(self.quiet,'panel')
+        await self.settle()
+        msg.update(conflict_choice='override',blockers=list(warning['conflicts']))
+        await ws_room_scene(self.h,c,msg)
+        self.assertNotIn(self.sid,self.m.runs)
+        msg.update(blockers=list(c.send_result.call_args.args[1]['conflicts']))
+        await ws_room_scene(self.h,c,msg)
+        await self.settle()
+        a,b = self.zones
+        self.assertEqual(self.m.winners,{a:self.sid,b:self.quiet})
+        self.assertEqual(self.m.scenes[self.sid]['priority'],70)
+        self.m.stop('panel',self.sid)
+        await self.settle()
+        self.assertEqual(self.m.winners,{a:self.quiet,b:self.quiet})
+        with self.assertRaises(ValueError):
+            self.m.start(self.sid,'gesture')
+
+    async def test_equal_priority_and_free_lights_only(self):
+        self.layered(70)
+        self.m.start(self.quiet,'panel')
+        self.change('on')
+        await self.settle()
+        self.assertEqual(self.m.winners[self.zones[0]],self.sid)
+        self.m.stop('selector')
+        await self.settle()
+        self.m.start(self.reading,'panel')
+        self.m.start(self.quiet,'panel',available_only=True)
+        await self.settle()
+        self.assertEqual(self.m.winners[self.zones[1]],self.reading)
+        self.m.stop('panel',self.reading)
+        await self.settle()
+        self.assertNotIn(self.zones[1],self.m.winners)
+        for value in (True,101,-1,0.5):
+            with self.assertRaises(ValueError):
+                self.setup_scene(priority=value)

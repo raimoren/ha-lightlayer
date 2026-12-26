@@ -13,6 +13,28 @@ _TIME = re.compile(r'(?:[01]\d|2[0-3]):[0-5]\d')
 _UNKNOWN = (None, '', 'unknown', 'unavailable')
 
 
+def threshold_entity(value):
+    return isinstance(value, str) and len(value) <= 255 and bool(
+        re.fullmatch(r'(?:sensor|number|input_number)\.[a-z0-9_]+', value)
+    )
+
+
+def threshold_value(value, states):
+    """Read either an HA state or a captured snapshot without subscribing."""
+    if isinstance(value, str):
+        if states is None or not threshold_entity(value):
+            return None
+        raw = states.get(value)
+        value = getattr(raw, 'state', raw)
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def normalize_conditions(raw, mode='all'):
     if mode not in ('all', 'any'):
         raise ValueError('Choose All or Any additional conditions')
@@ -37,7 +59,9 @@ def normalize_conditions(raw, mode='all'):
             else:
                 compare = item.get('compare', 'above')
                 threshold = item.get('threshold')
-                if compare not in ('above', 'below', 'at_least', 'at_most') or isinstance(threshold, bool) or not isinstance(threshold, (float, int)) or not -1e12 <= threshold <= 1e12:
+                if compare not in ('above', 'below', 'at_least', 'at_most') or not (
+                    threshold_entity(threshold) or type(threshold) in (float, int) and -1e12 <= threshold <= 1e12
+                ):
                     raise ValueError('Enter a valid numeric IF threshold and comparison')
                 condition.update(compare=compare, threshold=threshold)
         elif kind == 'time':
@@ -52,9 +76,15 @@ def normalize_conditions(raw, mode='all'):
 
 
 def condition_entity_ids(rules):
-    return {c['entity_id'] for r in rules if r.get('enabled', True)
-            for c in r.get('when', {}).get('conditions', [])
-            if c.get('type') in ('state', 'numeric') and c.get('entity_id')}
+    ids = set()
+    for rule in rules:
+        if rule.get('enabled', True):
+            for c in rule.get('when', {}).get('conditions', []):
+                if c.get('type') in ('state', 'numeric') and c.get('entity_id'):
+                    ids.add(c['entity_id'])
+                if c.get('type') == 'numeric' and threshold_entity(c.get('threshold')):
+                    ids.add(c['threshold'])
+    return ids
 
 
 @dataclass(frozen=True)
@@ -89,7 +119,9 @@ def condition_matches(condition, snapshot):
         return False
     if not math.isfinite(value):
         return False
-    threshold = condition['threshold']
+    threshold = threshold_value(condition['threshold'], snapshot.states)
+    if threshold is None:
+        return False
     return {'above': value > threshold, 'below': value < threshold,
             'at_least': value >= threshold, 'at_most': value <= threshold}[condition['compare']]
 

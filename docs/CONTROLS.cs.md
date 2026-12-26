@@ -147,3 +147,9 @@ U vypínače nebo žárovky zvolte **Upravit**. Volba **Použít v návrhu** pon
 ### Rozvrh podle osvětlenosti
 
 U schématu se třemi obdobími zvolte **Senzor osvětlenosti**. Výchozí hranice jsou pod 20 lx pro noc a nad 200 lx pro den. Mezi nimi platí večer. Při hysterezi 5 lx trvá noc až do 25 lx a vrátí se pod 15 lx. Rezerva musí být menší než dolní práh i polovina rozdílu mezi prahy. Při výpadku čidla platí časy v rozvrhu. LightLayer čte aktuální hodnotu při startu a výběru období. Průběžné změny kontroluje každou minutu.
+
+### Prahy z entit
+
+U číselného spouštěče, doplňující číselné podmínky, limitu osvětlení při pohybu i obou hranic osvětlenosti ve schématu lze vybrat **Pevné číslo** nebo **Hodnota entity**. Zvolte `input_number`, `number` nebo `sensor` ve stejných jednotkách. Pravidlo spouští pouze změna sledované hodnoty. Obě měření se porovnají se stejným aktuálním prahem. Sdílené podmínky používají pro všechny cíle hodnoty ze stejného okamžiku.
+
+Pokud práh chybí nebo není číselný, spouštěč ani podmínka se nesplní a pohyb světlo nerozsvítí. Při nedostupných, přehozených nebo příliš blízkých hranicích vzhledem k hysterezi přejde schéma na časový rozvrh.

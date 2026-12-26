@@ -63,6 +63,13 @@ with sync_playwright() as pw:
         el._hass.states['switch.projector']={state:'off',attributes:{}}}''')
     page.locator('[data-scene-op=targeted]').click()
     page.locator('[data-scene-name]').fill('Cinema')
+    scope=page.locator('[data-plan-field=scope]')
+    scope.select_option('area:k')
+    assert page.locator('[data-plan-zone]').count()==2
+    scope.select_option('all')
+    assert page.locator('[data-plan-zone]').count()==3
+    scope.select_option('custom')
+    page.locator('[data-plan-field=priority]').fill('75')
     page.locator('[data-plan-zone=a] [data-plan-target]').check()
     page.locator('[data-plan-zone=b] [data-plan-target]').check()
     page.locator('[data-plan-zone=b] [data-plan-field=mode]').select_option('off')
@@ -81,6 +88,19 @@ with sync_playwright() as pw:
     draft=page.evaluate("calls.filter(c=>c.operation==='save').at(-1).scene")
     assert draft['targets']['a']['outputs']['light.a']['rgb']=='#2244ff'
     assert draft['targets']['b']['mode']=='off'
+    assert draft['priority']==75 and draft['scope']=='custom'
+    page.evaluate('''()=>{const old=el._hass.callWS;el._hass.callWS=async m=>{
+      if(m.operation==='apply'&&!m.conflict_choice)return {conflicts:{'1:a':{scene:'Quiet',light:'Ceiling',priority:90}},scene_id:'one',available:1};
+      return old(m)}}''')
+    for action in ['dismiss','override']:
+        page.locator('[data-scene-op=apply]').click()
+        dialog=page.locator('[data-scene-warning]')
+        dialog.wait_for()
+        assert 'Quiet' in dialog.inner_text() and 'Ceiling' in dialog.inner_text()
+        assert dialog.locator('[data-scene-op=available]').is_visible()
+        dialog.locator(f'[data-scene-op={action}]').click()
+        dialog.wait_for(state='hidden')
+    assert page.evaluate("calls.filter(c=>c.conflict_choice).map(c=>c.blockers)")==[['1:a']]
     assert draft['source']=='switch.projector' and draft['on_end']=='automation.cinema_end'
     page.locator('[data-scene-op=edit]').click()
     page.set_viewport_size({'width':360,'height':800})

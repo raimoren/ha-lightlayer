@@ -103,7 +103,7 @@ async def _execute(zone, raw, reason, generation, ordered, timer_request):
             from .room_scenes import activate
             scenes = entry.options.get('room_scenes',entry.data.get('room_scenes',[]))
             scene = next((s for s in scenes if s['id']==action['room_scene_id']),None)
-            if scene and scene.get('targets'):
+            if scene and 'targets' in scene:
                 from .scene_runtime import runtime
                 manager = runtime(zone.hass,zone._entry_id)
                 if not manager:
@@ -113,7 +113,7 @@ async def _execute(zone, raw, reason, generation, ordered, timer_request):
                 except ValueError:
                     return 'scene_unavailable'
                 if ordered:
-                    await asyncio.gather(*(asyncio.shield(z._active_task) for z in manager.owned if z._active_task),return_exceptions=True)
+                    await asyncio.gather(*(asyncio.shield(z._active_task) for z,owner in manager.winners.items() if owner==scene['id'] and z._active_task),return_exceptions=True)
                 return None
             skipped = activate(zone,scene,reason)
         else:

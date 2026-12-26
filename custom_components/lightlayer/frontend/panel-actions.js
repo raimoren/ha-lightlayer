@@ -119,16 +119,27 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         ${v.mode==='effect'?select('effect',this._t("Effect"),[['','—'],...effects.map(e=>[e,e])],v.effect):''}
         ${ids.length&&v.mode!=='keep'?number('fade',this._t("Transition (s)"),0,300,0.1):''}</div>`;
     };
-    const zones=this._zones.map(z=>{
+    d.scope??='custom';
+    d.priority??=50;
+    d.default??={mode:'white',brightness:60,kelvin:3000,fade:1};
+    const scoped=this._zones.filter(z=>this._inSceneScope(z,d.scope));
+    const zones=scoped.map(z=>{
       const v=d.targets[z.key],ids=z.lights||[],area=this._areaName(this._entry.entity_areas?.[z.key]);
       return `<div class="card" data-plan-zone="${esc(z.key)}">
-        <label class="zone-check"><input type="checkbox" data-plan-target ${v?'checked':''}>${esc(z.name)} ${area?' · '+esc(area):''}</label>
+        <label class="zone-check"><input type="checkbox" data-plan-target ${v?'checked':''}>${d.scope==='custom'?'':this._html("Customize")+' · '}${esc(z.name)} ${area?' · '+esc(area):''}</label>
         ${v?settings(v,ids):''}
         ${v&&ids.length?`<details id="scene-bulbs-${esc(z.key)}"><summary>${this._html("Individual bulbs")}</summary>
         ${ids.map(id=>`<div data-plan-bulb="${esc(id)}"><label class="zone-check"><input type="checkbox" data-plan-override ${v.outputs[id]?'checked':''}>${esc(this._entityName(id))}</label>${v.outputs[id]?settings(v.outputs[id],[id]):''}</div>`).join('')}</details>`:''}</div>`;
     }).join('');
     return `<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
-      <p class="hint">${this._html("Select lights from any room. Capture reads only selected lights and replaces their draft values.")}</p>
+      <div class="grid">
+        ${field('scope',this._t("Scene scope"),[['custom',this._t("Selected lights")],['all',this._t("Entire controller")],...this._areas.map(a=>['area:'+a.id,a.name])])}
+        <label class="field">${this._html("Priority (0–100)")}<input type="number" min="0" max="100" step="1" data-plan-field="priority" value="${esc(d.priority)}"></label>
+      </div>
+      <p class="hint">${this._html("Higher priority wins per light. For equal priorities the latest scene wins.")}</p>
+      ${d.scope==='custom'?`<p class="hint">${this._html("Select lights from any room. Capture reads only selected lights and replaces their draft values.")}</p>`:
+        `<div class="card" data-plan-default><b>${this._html("Default for all lights in scope")}</b>${settings(d.default,scoped.flatMap(z=>z.lights||[]))}</div>`}
+
       <div class="inline">${button('capture',this._t("Capture current state"))}
       ${select('preset',this._t("Starting preset"),[['','—'],['cinema','Cinema'],['relax','Relax'],['reading',this._t("Reading")],['gaming','Gaming'],['night',this._t("Night")]],d.preset||'')}</div>
       ${zones}
@@ -141,6 +152,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${entity('on_start',this._t("Automation on start"),'automation')}${entity('on_end',this._t("Automation on end"),'automation')}</div>
       <p class="hint">lightlayer_scene_changed · started / ended</p></details>`;
   },
+  _inSceneScope(z,scope){
+    return scope==='custom'||scope==='all'||scope==='area:'+this._entry.entity_areas?.[z.key];
+  },
   _sceneDefaults(zone){
     const [brightness,kelvin]=({cinema:[15,2200],relax:[35,2700],reading:[90,4000],gaming:[45,3500],night:[5,2000]})[this._sceneEdit.preset]||[60,3000];
     const white=zone.lights?.some(id=>this._hass.states[id]?.attributes?.supported_color_modes?.includes('color_temp'));
@@ -148,6 +162,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   },
   _sceneCapture(d){
     for(const z of this._zones){
+      if(!this._inSceneScope(z,d.scope))continue;
+      if(d.scope!=='custom')d.targets[z.key]??={...d.default,outputs:{}};
       const v=d.targets[z.key];
       if(!v)continue;
       for(const id of z.lights?.length?z.lights:z.relay_outputs||[]){
@@ -168,23 +184,26 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const key=x.dataset.planField,z=x.closest('[data-plan-zone]')?.dataset.planZone,id=x.closest('[data-plan-bulb]')?.dataset.planBulb;
     const zone=this._zones.find(a=>a.key===z),v=d.targets[z];
     if(x.hasAttribute('data-plan-target')){
-      if(x.checked)d.targets[z]=this._sceneDefaults(zone);
+      if(x.checked)d.targets[z]=d.scope==='custom'?this._sceneDefaults(zone):{...d.default,outputs:{}};
       else delete d.targets[z];
     }else if(x.hasAttribute('data-plan-override')){
       if(x.checked){const {outputs,...base}=v;v.outputs[id]={...base};}
       else delete v.outputs[id];
     }else if(key){
-      const row=id?v.outputs[id]:v||d;
+      const row=x.closest('[data-plan-default]')?d.default:id?v.outputs[id]:v||d;
       if(row!==d)delete row.captured;
       row[key]=x.type==='number'?x.valueAsNumber:x.value.trim();
       if(key==='mode'&&row.mode==='rgb')row.rgb??='#7852cc';
-      if(key==='preset')for(const a of this._zones)if(d.targets[a.key])d.targets[a.key]=this._sceneDefaults(a);
+      if(key==='preset'){
+        if(d.scope!=='custom')d.default=this._sceneDefaults({lights:this._zones.filter(a=>this._inSceneScope(a,d.scope)).flatMap(a=>a.lights||[])});
+        for(const a of this._zones)if(d.targets[a.key]&&this._inSceneScope(a,d.scope))d.targets[a.key]=this._sceneDefaults(a);
+      }
       if(key==='source'&&d.source&&d.duration_mode==='once')d.duration_mode='hold';
       if(key==='duration_mode'&&d.duration_mode==='once')d.source='';
     }else return;
     this._sceneResult=null;
     this.shadowRoot.querySelector('[data-scene-result]')?.remove();
-    if(!key||['mode','duration_mode','preset','source'].includes(key))this._render();
+    if(!key||['scope','mode','duration_mode','preset','source'].includes(key))this._render();
   },
   _roomScenes(){
     if(!this._entry||!this._zones.length)return `<div class="card"><h1>${this._html("LightLayer scenes")}</h1><p>${this._html("Add a light before creating a scene.")}</p><button class="btn" data-global="lights">${this._html("Lights")}</button></div>`;
@@ -204,10 +223,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const button=(op,label,id='')=>`<button class="btn" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
     return `<div class="page-title"><h1>${this._html("LightLayer scenes")}</h1></div><section class="card" data-room-scenes>
       ${!d?`<div class="inline">${button('targeted',this._t("New scene"))}</div>
-      <p class="hint">${this._html("One active scene per controller. A new scene replaces the current one.")}</p>
-      ${all.filter(s=>s.targets).map(s=>`<div class="row"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
+      <p class="hint">${this._html("Higher priority wins per light. For equal priorities the latest scene wins.")}</p>
+      ${all.filter(s=>s.targets).map(s=>`<div class="row"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${this._html("Priority")} ${esc(s.priority??50)} · ${esc(s.scope==='all'?this._t("Entire controller"):s.scope?.startsWith('area:')?this._areaName(s.scope.slice(5))||s.scope:Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
         <div class="inline">${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}
-        <span data-scene-running="${esc(s.id)}" hidden>${button('stop',this._t("Stop"),s.id)}</span>
+        <span data-scene-running="${esc(s.id)}" hidden><b></b> ${button('stop',this._t("Stop"),s.id)}</span>
         ${button('edit',this._t("Edit"),s.id)}</div></div>`).join('')}`:''}
       ${!d?.targets?`<h2>${this._html("Room presets")}</h2>
       <p class="hint">${this._html("Choose a room to preview or apply a scene. A star runs a favorite in this room.")}</p>
@@ -222,18 +241,36 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       <div class="inline">${button('preview',this._t("Preview"))}${button('save',this._t("Save"))}${button('cancel',this._t("Cancel"))}${d.id?button('delete',this._t("Delete")):''}</div>`:
       `<div class="inline">${scenes.filter(s=>s.favorites.includes(room)).map(s=>button('apply','★ '+s.name,s.id)).join('')}${button('new',this._t("New room preset"))}</div>
       ${scenes.map(s=>`<div class="inline"><b>${esc(s.name)}</b>${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}${button('edit',this._t("Edit"),s.id)}${button('convert',this._t("New scene"),s.id)}</div>`).join('')}` }
-      ${res?`<div data-scene-result><p>${this._html("Output plan · unsupported values appear as —")}</p>
+      ${res?.conflicts?`<dialog aria-labelledby="scene-warning-title" data-scene-warning style="max-width:min(440px,84vw);color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:14px">
+        <b id="scene-warning-title">${esc(all.find(s=>s.id===res.scene_id)?.name)} · ${this._html("Blocked by a higher priority scene")}</b>
+        ${Object.values(res.conflicts).map(c=>`<p>${esc(c.light)} → ${esc(c.scene)} · ${c.override?this._html("Temporary override"):esc(c.priority)}</p>`).join('')}
+        <p>${this._html("Override only for this run. Saved priorities will not change.")}</p>
+        <div class="inline">${button('dismiss',this._t("Cancel"))}
+        ${res.available?button('available',this._t("Apply to available lights"),res.scene_id):''}
+        ${button('override',this._t("Override temporarily"),res.scene_id)}</div></dialog>`:''}
+      ${res&&!res.conflicts?`<div data-scene-result>
+      ${Object.values(res.blocked_by||{}).map(c=>`<p>${esc(c.light)} → ${esc(c.scene)} · ${this._html("Priority")} ${esc(c.priority)}</p>`).join('')}<p>${this._html("Output plan · unsupported values appear as —")}</p>
       ${res.rows.map(x=>`<p>${esc(x.entity)} · ${esc(x.role||'')} · ${!x.available?this._html("Unavailable"):x.brightness===0?'OFF':(x.brightness??'—')+' % / '+(x.kelvin??'—')+' K'} ${esc(x.rgb?.join(', ')||x.effect||'')} ${x.fade!=null?esc(x.fade)+' s':''}</p>`).join('')}
       <p>${this._html("Missing roles")} · ${esc(res.missing.join(', ')||'—')}</p><p>${this._html("Skipped")} · ${esc(res.skipped.join(', ')||'—')}</p></div>`:''}</section>`;
   },
   _sceneStatus(){
     if(this._mode!=='scenes')return;
-    const active=Object.values(this._hass.states).find(s=>s.attributes?.controller_id===this._entryId&&Object.hasOwn(s.attributes,'active_scene_id'))?.attributes.active_scene_id;
-    for(const item of this.shadowRoot.querySelectorAll('[data-scene-running]'))item.hidden=item.dataset.sceneRunning!==active;
+    const info=Object.values(this._hass.states).find(s=>s.attributes?.controller_id===this._entryId&&Object.hasOwn(s.attributes,'active_scene_id'))?.attributes;
+    for(const item of this.shadowRoot.querySelectorAll('[data-scene-running]')){
+      const id=item.dataset.sceneRunning,waiting=info?.waiting_scene_ids?.includes(id);
+      item.hidden=!waiting&&!info?.active_scene_ids?.includes(id)&&info?.active_scene_id!==id;
+      const title=waiting?this._t("Waiting for priority"):info?.override_scene_ids?.includes(id)?this._t("Temporary override"):this._t("Active");
+      if(item.querySelector('b').textContent!==title)item.querySelector('b').textContent=title;
+    }
   },
   _bindRoomScenes(){
     const root=this.shadowRoot.querySelector('[data-room-scenes]');if(!root)return;
     this._sceneStatus();
+    const warning=root.querySelector('[data-scene-warning]');
+    if(warning){
+      warning.oncancel=()=>{this._sceneResult=null;};
+      warning.showModal();
+    }
     const d=this._sceneEdit;
     root.oninput=e=>{
       const x=e.target,k=x.dataset.sceneValue,r=x.dataset.sceneRole;
@@ -254,7 +291,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     for(const b of root.querySelectorAll('[data-scene-op]'))b.onclick=async()=>{
       if(this._busy)return;
       const op=b.dataset.sceneOp,id=b.dataset.id,entry=this._entry,scene=entry.room_scenes?.find(s=>s.id===id);
+      const conflict=['available','override'].includes(op)?{operation:'apply',conflict_choice:op,blockers:Object.keys(this._sceneResult?.conflicts||{})}:{};
       this._sceneResult=null;this._message='';this._error='';
+      if(op==='dismiss'){this._render();return;}
       if(op==='targeted'||op==='convert'){
         this._sceneEdit={name:'',targets:{},duration_mode:'hold',finish:'restore',seconds:900,source:'',match:'on',on_start:'',on_end:''};
         if(op==='convert'){
@@ -279,7 +318,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         if(op==='delete'&&!window.confirm(this._t("Delete this LightLayer scene?")))return;
         this._busy=true;
         try{
-          const result=await this._ws('room_scene',{entry_id:entry.id,version:entry.scene_version||'',operation:op,scene_id:id||d?.id||'',room:this._sceneRoom,scene:d||scene||{}});
+          const result=await this._ws('room_scene',{entry_id:entry.id,version:entry.scene_version||'',operation:op,scene_id:id||d?.id||'',room:this._sceneRoom,scene:d||scene||{},...conflict});
           if(result.room_scenes){Object.assign(entry,result);this._sceneEdit=null;}
           else if(op!=='stop')this._sceneResult=result;
         }catch(e){this._error=String(e.message||e);}

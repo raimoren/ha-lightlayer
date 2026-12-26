@@ -37,7 +37,12 @@ def setting(raw):
 def normalize(raw, zones):
     known = {z['key']: z for z in zones}
     targets = raw['targets']
-    check(isinstance(targets, dict) and targets and targets.keys() <= known.keys())
+    scope = raw.get('scope','custom')
+    priority = raw.get('priority',50)
+    check(type(priority) is int and 0 <= priority <= 100)
+    check(isinstance(scope,str) and (scope in ('custom','all') or re.fullmatch('area:[a-z0-9_]+',scope)))
+    check(isinstance(targets, dict) and (targets or scope!='custom') and targets.keys() <= known.keys())
+    default = setting(raw.get('default',dict(mode='white',brightness=60)))
     result = {}
     for key, row in targets.items():
         check(isinstance(row, dict))
@@ -60,7 +65,7 @@ def normalize(raw, zones):
         check(isinstance(value,str) and (not value or re.fullmatch('automation[.][a-z0-9_]+',value)))
         hooks[field] = value
     check(raw.get('name','').strip() not in (IDLE,'unknown','unavailable'))
-    return dict(targets=result, duration_mode=mode, finish=end, seconds=seconds,
+    return dict(targets=result, scope=scope, priority=priority, default=default, duration_mode=mode, finish=end, seconds=seconds,
                 source=source, match=match.strip(), **hooks)
 
 

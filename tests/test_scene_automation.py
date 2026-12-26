@@ -125,7 +125,7 @@ class TestSceneAutomation(IsolatedAsyncioTestCase):
     async def test_cancelled_timer_cannot_stop_replacement(self):
         self.setup_scene(duration_mode='timer')
         other = self.h.entry.options['room_scenes'] = edit_scenes(
-            {**self.h.entry.data,**self.h.entry.options},'save','',dict(self.raw,name='Next',source=''))
+            {**self.h.entry.data,**self.h.entry.options},'save','',dict(self.raw,name='Next',source='',priority=80))
         self.m.configure()
         with patch('lightlayer_runtime_test.scene_runtime.async_call_later',return_value=Mock()) as later:
             self.change('on')
@@ -165,6 +165,42 @@ class TestSceneAutomation(IsolatedAsyncioTestCase):
                       side_effect=lambda h,e,k:{'a':'living','b':'bed'}[k])
         areas.start()
         self.addCleanup(areas.stop)
+
+    def test_append_below_zero_and_preserve_portable_preset(self):
+        self.layered(0)
+        data = {**self.h.entry.data,**self.h.entry.options}
+        preset = dict(id='preset',name='Portable',brightness=50,kelvin=3000)
+        data['room_scenes'] = [*data['room_scenes'],preset]
+        new = dict(self.raw,name='Last',source='')
+        rows = edit_scenes(data,'save','',new)
+        self.assertEqual(rows[-2],preset)
+        self.assertLess(rows[-1]['priority'],rows[1]['priority'])
+        data['room_scenes'] = rows
+        edited = edit_scenes(data,'save',rows[-1]['id'],dict(new,name='Renamed'))
+        self.assertEqual(edited[-1]['priority'],rows[-1]['priority'])
+
+    async def test_scene_order(self):
+        self.layered()
+        self.m.start(self.quiet,'panel')
+        self.change('on')
+        await self.settle()
+        a,b = self.zones
+        order = [self.quiet,self.sid,self.reading]
+        c = Mock()
+        msg = dict(id=1,entry_id='demo',version='',operation='reorder')
+        for invalid in [order[:-1],order+[self.sid],[self.sid,self.sid,self.reading],['bad',*order[1:]]]:
+            await ws_room_scene(self.h,c,dict(msg,order=invalid))
+        self.assertEqual(c.send_error.call_count,4)
+        self.assertEqual(self.m.winners,{a:self.sid,b:self.quiet})
+        await ws_room_scene(self.h,c,dict(msg,order=order))
+        await self.settle()
+        c.send_result.assert_called_once()
+        self.assertEqual(self.m.winners,{a:self.quiet,b:self.quiet})
+        await ws_room_scene(self.h,c,dict(msg,order=order[::-1]))
+        self.assertEqual(c.send_error.call_count,5)
+        await ws_room_scene(self.h,c,dict(msg,order=order[::-1],version=self.h.entry.options['scene_version']))
+        await self.settle()
+        self.assertEqual(self.m.winners,{a:self.sid,b:self.quiet})
 
     async def test_independent_rooms_and_underlying_scene(self):
         self.layered()

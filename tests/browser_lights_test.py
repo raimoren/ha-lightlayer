@@ -69,7 +69,7 @@ with sync_playwright() as pw:
     scope.select_option('all')
     assert page.locator('[data-plan-zone]').count()==3
     scope.select_option('custom')
-    page.locator('[data-plan-field=priority]').fill('75')
+    assert not page.locator('[data-plan-field=priority]').count()
     page.locator('[data-plan-zone=a] [data-plan-target]').check()
     page.locator('[data-plan-zone=b] [data-plan-target]').check()
     page.locator('[data-plan-zone=b] [data-plan-field=mode]').select_option('off')
@@ -88,7 +88,7 @@ with sync_playwright() as pw:
     draft=page.evaluate("calls.filter(c=>c.operation==='save').at(-1).scene")
     assert draft['targets']['a']['outputs']['light.a']['rgb']=='#2244ff'
     assert draft['targets']['b']['mode']=='off'
-    assert draft['priority']==75 and draft['scope']=='custom'
+    assert 'priority' not in draft and draft['scope']=='custom'
     page.evaluate('''()=>{const old=el._hass.callWS;el._hass.callWS=async m=>{
       if(m.operation==='apply'&&!m.conflict_choice)return {conflicts:{'1:a':{scene:'Quiet',light:'Ceiling',priority:90}},scene_id:'one',available:1};
       return old(m)}}''')
@@ -106,6 +106,37 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':360,'height':800})
     assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
     page.locator('[data-scene-op=cancel]').click()
+    page.evaluate('''()=>{
+      el._entry.room_scenes.push({id:'two',name:'Quiet',priority:90,scope:'all',targets:{},default:{mode:'white'}});
+      const old=el._hass.callWS;
+      el._hass.callWS=async m=>{
+        if(m.operation!=='reorder')return old(m);
+        calls.push(m);
+        return {room_scenes:el._entry.room_scenes.map(s=>({...s,priority:100-m.order.indexOf(s.id)})),scene_version:'2'};
+      };
+      el._render();
+    }''')
+    order=page.locator('[data-scene-op=order]')
+    order.click()
+    grips=page.locator('[data-grip]')
+    assert page.locator('.yielded').count()==2
+    assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+    grips.last.press('ArrowUp')
+    assert 'Cinema' in page.locator('[data-rank]').first.inner_text()
+    assert '→ Cinema' in page.locator('.yielded').first.inner_text()
+    page.locator('[data-cancel-order]').click()
+    order.click()
+    assert 'Quiet' in page.locator('[data-rank]').first.inner_text()
+    grips.first.scroll_into_view_if_needed()
+    a,b=grips.first.bounding_box(),grips.last.bounding_box()
+    page.mouse.move(a['x']+12,a['y']+12)
+    page.mouse.down()
+    page.mouse.move(b['x']+12,b['y']+12,steps=10)
+    page.mouse.up()
+    assert 'Cinema' in page.locator('[data-rank]').first.inner_text()
+    assert not page.evaluate("calls.some(c=>c.operation==='reorder')")
+    page.locator('[data-save-order]').click()
+    assert page.evaluate("calls.filter(c=>c.operation==='reorder').map(c=>c.order)")==[['one','two']]
     page.set_viewport_size({'width':1400,'height':1000})
     open_lights(page)
     row=lambda k:page.locator(f'[data-light-row="{k}"]')

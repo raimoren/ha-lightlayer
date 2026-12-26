@@ -120,7 +120,6 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         ${ids.length&&v.mode!=='keep'?number('fade',this._t("Transition (s)"),0,300,0.1):''}</div>`;
     };
     d.scope??='custom';
-    d.priority??=50;
     d.default??={mode:'white',brightness:60,kelvin:3000,fade:1};
     const scoped=this._zones.filter(z=>this._inSceneScope(z,d.scope));
     const zones=scoped.map(z=>{
@@ -134,9 +133,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     return `<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
       <div class="grid">
         ${field('scope',this._t("Scene scope"),[['custom',this._t("Selected lights")],['all',this._t("Entire controller")],...this._areas.map(a=>['area:'+a.id,a.name])])}
-        <label class="field">${this._html("Priority (0–100)")}<input type="number" min="0" max="100" step="1" data-plan-field="priority" value="${esc(d.priority)}"></label>
       </div>
-      <p class="hint">${this._html("Higher priority wins per light. For equal priorities the latest scene wins.")}</p>
       ${d.scope==='custom'?`<p class="hint">${this._html("Select lights from any room. Capture reads only selected lights and replaces their draft values.")}</p>`:
         `<div class="card" data-plan-default><b>${this._html("Default for all lights in scope")}</b>${settings(d.default,scoped.flatMap(z=>z.lights||[]))}</div>`}
 
@@ -205,6 +202,84 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelector('[data-scene-result]')?.remove();
     if(!key||['scope','mode','duration_mode','preset','source'].includes(key))this._render();
   },
+  _rankedScenes(){
+    return (this._entry.room_scenes||[]).filter(s=>s.targets).sort((a,b)=>(b.priority??50)-(a.priority??50));
+  },
+  _sceneOrderView(){
+    const {items}=this._sceneOrder, owners=new Map(), saved=this._rankedScenes();
+    const tied=saved.some((s,i)=>i&&(s.priority??50)===(saved[i-1].priority??50));
+    const rows=items.map((s,i)=>{
+      const lights=[];
+      for(const z of this._zones){
+        if(z.management_enabled===false||!this._inSceneScope(z,s.scope||'custom'))continue;
+        const row=s.targets[z.key]||(s.scope&&s.scope!=='custom'?s.default:null);
+        if(!row||!(z.lights?.length?z.lights.some(id=>(row.outputs?.[id]||row).mode!=='keep'):z.relay_outputs?.length&&row.mode!=='keep'))continue;
+        const owner=owners.get(z.key);
+        if(!owner)owners.set(z.key,s.name);
+        lights.push(`<span class="${owner?'yielded':'owned'}">${owner?'':'✓ '}${esc(z.name)}${owner?' → '+esc(owner):''}</span>`);
+      }
+      return `<li data-rank="${i}">
+        <button class="btn" data-grip aria-label="${this._html("Move scene")} ${esc(s.name)}" aria-keyshortcuts="ArrowUp ArrowDown">⠿</button>
+        <strong>${esc(s.name)}</strong>
+        <button class="btn" data-step="-1" aria-label="${this._html("Move up")} ${esc(s.name)}" ${i?'':'disabled'}>↑</button>
+        <button class="btn" data-step="1" aria-label="${this._html("Move down")} ${esc(s.name)}" ${i===items.length-1?'disabled':''}>↓</button>
+        <div>${lights.join('')||this._html("No matching lights")}</div></li>`;
+    });
+    return `<section class="card" data-room-scenes data-order>
+      <h1>${this._html("Scene order")}</h1>
+      <p>${this._html("Drag scenes or use the arrows. The first matching scene controls each light.")}</p>
+      <p class="hint">${this._html("Preview with all scenes active and no overrides. ✓ marks controlled lights. Arrows point to the scene that takes over.")}</p>
+      ${tied?`<p>${this._html("Some scenes share a priority. Save this order to resolve ties.")}</p>`:''}
+      <ol aria-live="polite">${rows.join('')}</ol>
+      <p class="hint">${this._html("Saving can change active lights and trigger linked automations.")}</p>
+      <div class="inline"><button class="btn primary" data-save-order ${!tied&&items.every((s,i)=>s.id===saved[i]?.id)?'disabled':''}>${this._html("Save order")}</button>
+      <button class="btn" data-cancel-order>${this._html("Cancel")}</button></div></section>`;
+  },
+  _bindSceneOrder(root){
+    const order=this._sceneOrder,entry=this._entry,rows=[...root.querySelectorAll('[data-rank]')];
+    const move=(from,to)=>{
+      if(this._busy||from===to||!rows[to])return;
+      order.items.splice(to,0,order.items.splice(from,1)[0]);
+      this._render();
+      this.shadowRoot.querySelector(`[data-rank="${to}"] [data-grip]`)?.focus();
+    };
+    rows.forEach((row,i)=>{
+      for(const b of row.querySelectorAll('[data-step]'))b.onclick=()=>move(i,i+Number(b.dataset.step));
+      const grip=row.querySelector('[data-grip]');
+      grip.onkeydown=e=>{
+        if(['ArrowUp','ArrowDown'].includes(e.key)){
+          e.preventDefault();move(i,i+(e.key==='ArrowUp'?-1:1));
+        }
+      };
+      grip.onpointerdown=e=>{
+        if(!e.isPrimary||e.button!==0||this._busy)return;
+        grip.setPointerCapture(e.pointerId);
+        let to=i;
+        const clear=()=>{delete rows[to].dataset.drop;row.classList.remove('dragging');grip.onpointermove=grip.onpointerup=null;};
+        grip.onlostpointercapture=clear;
+        row.classList.add('dragging');
+        grip.onpointermove=ev=>{
+          if(ev.pointerId!==e.pointerId)return;
+          delete rows[to].dataset.drop;
+          to=rows.findIndex(r=>ev.clientY<r.getBoundingClientRect().bottom);
+          if(to<0)to=rows.length-1;
+          if(to!==i)rows[to].dataset.drop=to<i?'before':'after';
+        };
+        grip.onpointerup=ev=>{if(ev.pointerId===e.pointerId){clear();move(i,to);}};
+      };
+    });
+    root.querySelector('[data-cancel-order]').onclick=()=>{if(!this._busy){this._sceneOrder=null;this._render();}};
+    root.querySelector('[data-save-order]').onclick=async()=>{
+      if(this._busy)return;
+      this._busy=true;this._error='';
+      try{
+        const result=await this._ws('room_scene',{entry_id:entry.id,version:order.version,operation:'reorder',order:order.items.map(s=>s.id)});
+        Object.assign(entry,result);
+        if(this._sceneOrder===order)this._sceneOrder=null;
+      }catch(e){this._error=String(e.message||e);}
+      finally{this._busy=false;this._render();}
+    };
+  },
   _roomScenes(){
     if(!this._entry||!this._zones.length)return `<div class="card"><h1>${this._html("LightLayer scenes")}</h1><p>${this._html("Add a light before creating a scene.")}</p><button class="btn" data-global="lights">${this._html("Lights")}</button></div>`;
     const rooms=new Map(),roles=new Set(),all=this._entry.room_scenes||[],scenes=all.filter(s=>!s.targets);
@@ -215,16 +290,18 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     if(this._sceneController!==this._entryId){
       this._sceneController=this._entryId;this._sceneEdit=null;this._sceneResult=null;
+      this._sceneOrder=null;
     }
+    if(this._sceneOrder)return this._sceneOrderView();
     if(!rooms.has(this._sceneRoom))this._sceneRoom=rooms.keys().next().value;
     const room=this._sceneRoom,d=this._sceneEdit,res=this._sceneResult;
     Object.keys(d?.roles||{}).forEach(r=>roles.add(r));
     const numbers=(v,r='')=>['brightness','kelvin'].map(k=>`<label class="field">${k==='brightness'?this._html("Brightness (%)"):this._html("Temperature (K)")}<input type="number" data-scene-value="${k}" data-scene-role="${esc(r)}" min="${k==='brightness'?0:1800}" max="${k==='brightness'?100:10000}" value="${esc(v[k])}"></label>`).join('');
     const button=(op,label,id='')=>`<button class="btn" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
     return `<div class="page-title"><h1>${this._html("LightLayer scenes")}</h1></div><section class="card" data-room-scenes>
-      ${!d?`<div class="inline">${button('targeted',this._t("New scene"))}</div>
-      <p class="hint">${this._html("Higher priority wins per light. For equal priorities the latest scene wins.")}</p>
-      ${all.filter(s=>s.targets).map(s=>`<div class="row"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${this._html("Priority")} ${esc(s.priority??50)} · ${esc(s.scope==='all'?this._t("Entire controller"):s.scope?.startsWith('area:')?this._areaName(s.scope.slice(5))||s.scope:Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
+      ${!d?`<div class="inline">${button('targeted',this._t("New scene"))} ${all.filter(s=>s.targets).length>1?button('order',this._t("Scene order")):''}</div>
+      <p class="hint">${this._html("New scenes start at the bottom of the list.")}</p>
+      ${this._rankedScenes().map(s=>`<div class="row"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(s.scope==='all'?this._t("Entire controller"):s.scope?.startsWith('area:')?this._areaName(s.scope.slice(5))||s.scope:Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
         <div class="inline">${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}
         <span data-scene-running="${esc(s.id)}" hidden><b></b> ${button('stop',this._t("Stop"),s.id)}</span>
         ${button('edit',this._t("Edit"),s.id)}</div></div>`).join('')}`:''}
@@ -243,13 +320,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${scenes.map(s=>`<div class="inline"><b>${esc(s.name)}</b>${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}${button('edit',this._t("Edit"),s.id)}${button('convert',this._t("New scene"),s.id)}</div>`).join('')}` }
       ${res?.conflicts?`<dialog aria-labelledby="scene-warning-title" data-scene-warning style="max-width:min(440px,84vw);color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:14px">
         <b id="scene-warning-title">${esc(all.find(s=>s.id===res.scene_id)?.name)} · ${this._html("Blocked by a higher priority scene")}</b>
-        ${Object.values(res.conflicts).map(c=>`<p>${esc(c.light)} → ${esc(c.scene)} · ${c.override?this._html("Temporary override"):esc(c.priority)}</p>`).join('')}
+        ${Object.values(res.conflicts).map(c=>`<p>${esc(c.light)} → ${esc(c.scene)} ${c.override?this._html("Temporary override"):''}</p>`).join('')}
         <p>${this._html("Override only for this run. Saved priorities will not change.")}</p>
         <div class="inline">${button('dismiss',this._t("Cancel"))}
         ${res.available?button('available',this._t("Apply to available lights"),res.scene_id):''}
         ${button('override',this._t("Override temporarily"),res.scene_id)}</div></dialog>`:''}
       ${res&&!res.conflicts?`<div data-scene-result>
-      ${Object.values(res.blocked_by||{}).map(c=>`<p>${esc(c.light)} → ${esc(c.scene)} · ${this._html("Priority")} ${esc(c.priority)}</p>`).join('')}<p>${this._html("Output plan · unsupported values appear as —")}</p>
+      ${Object.values(res.blocked_by||{}).map(c=>`<p>${esc(c.light)} → ${esc(c.scene)}</p>`).join('')}<p>${this._html("Output plan · unsupported values appear as —")}</p>
       ${res.rows.map(x=>`<p>${esc(x.entity)} · ${esc(x.role||'')} · ${!x.available?this._html("Unavailable"):x.brightness===0?'OFF':(x.brightness??'—')+' % / '+(x.kelvin??'—')+' K'} ${esc(x.rgb?.join(', ')||x.effect||'')} ${x.fade!=null?esc(x.fade)+' s':''}</p>`).join('')}
       <p>${this._html("Missing roles")} · ${esc(res.missing.join(', ')||'—')}</p><p>${this._html("Skipped")} · ${esc(res.skipped.join(', ')||'—')}</p></div>`:''}</section>`;
   },
@@ -265,6 +342,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   },
   _bindRoomScenes(){
     const root=this.shadowRoot.querySelector('[data-room-scenes]');if(!root)return;
+    if(root.hasAttribute('data-order'))return this._bindSceneOrder(root);
     this._sceneStatus();
     const warning=root.querySelector('[data-scene-warning]');
     if(warning){
@@ -294,6 +372,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const conflict=['available','override'].includes(op)?{operation:'apply',conflict_choice:op,blockers:Object.keys(this._sceneResult?.conflicts||{})}:{};
       this._sceneResult=null;this._message='';this._error='';
       if(op==='dismiss'){this._render();return;}
+      if(op==='order'){
+        this._sceneOrder={version:entry.scene_version||'',items:this._rankedScenes()};
+        this._render();return;
+      }
       if(op==='targeted'||op==='convert'){
         this._sceneEdit={name:'',targets:{},duration_mode:'hold',finish:'restore',seconds:900,source:'',match:'on',on_start:'',on_end:''};
         if(op==='convert'){

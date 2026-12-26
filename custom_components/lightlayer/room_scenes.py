@@ -32,6 +32,14 @@ def normalize_scene(raw, scene_id, zones=()):
                 roles={r:values(v) for r,v in roles.items()}, favorites=list(dict.fromkeys(favorites)))
 
 
+def reorder_scenes(scenes, order):
+    ids = {s['id'] for s in scenes if 'targets' in s}
+    if not ids or len(order) != len(ids) or set(order) != ids:
+        raise ValueError('Include every targeted scene exactly once')
+    ranks = {sid: 100-i for i, sid in enumerate(order)}
+    return [dict(s, priority=ranks[s['id']]) if 'targets' in s else s for s in scenes]
+
+
 def edit_scenes(data, operation, scene_id, raw):
     scenes = data.get('room_scenes', [])
     if scene_id and not any(s['id']==scene_id for s in scenes):
@@ -51,6 +59,18 @@ def edit_scenes(data, operation, scene_id, raw):
         raise ValueError('This entity state already activates another scene')
     if any(s['id']!=scene_id and s['name'].casefold()==scene['name'].casefold() for s in scenes):
         raise ValueError('Scene name already exists')
+    if 'targets' in scene and 'priority' not in raw:
+        priorities = {s['id']: s.get('priority', 50) for s in scenes if 'targets' in s}
+        if scene_id in priorities:
+            scene['priority'] = priorities[scene_id]
+        elif priorities and min(priorities.values()) == 0:
+            # Make space below the lowest legacy priority without breaking ties.
+            levels = sorted(set(priorities.values()))
+            scenes = [dict(s, priority=1+levels.index(priorities[s['id']]))
+                      if 'targets' in s else s for s in scenes]
+            scene['priority'] = 0
+        else:
+            scene['priority'] = min(priorities.values(), default=51)-1
     if scene_id:
         return [scene if s['id']==scene_id else s for s in scenes]
     return [*scenes, scene]

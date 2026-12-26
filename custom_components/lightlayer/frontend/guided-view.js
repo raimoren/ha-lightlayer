@@ -298,9 +298,9 @@ export function guidedView(esc){return {
       target.textContent=this._t("Cannot resolve this day. Check the schedule and retry.");
     }finally{button.disabled=false;}
   },
-  async _lightLibrary(){
+  async _lightLibrary(browse=false){
     if(!this._hass?.user?.is_admin||this.shadowRoot.querySelector('[data-light-library]'))return;
-    const draft=this._draft,ids=[...draft.lights],dialog=document.createElement('dialog');
+    const draft=this._draft,ids=browse?[]:[...draft.lights],dialog=document.createElement('dialog');
     dialog.className='import-dialog';dialog.dataset.lightLibrary='';
     dialog.setAttribute('aria-labelledby','light-library-title');
     dialog.innerHTML=`<header class="import-header"><h2 id="light-library-title">${this._html("Light Library")}</h2>
@@ -332,7 +332,7 @@ export function guidedView(esc){return {
       <section data-lib-detail></section>`;
     const q=s=>body.querySelector(s),output=q('[data-lib-output]'),query=q('[data-lib-search]'),select=q('[data-lib-model]');
     output.parentElement.hidden=!ids.length;
-    const pin=()=>draft.per_light?.[output.value]?.library_reference;
+    const pin=()=>draft?.per_light?.[output.value]?.library_reference;
     const change=ref=>{
       if(draft!==this._draft||!draft.lights.includes(output.value))return;
       if(pin()&&!window.confirm(this._t("Change the saved reference for this bulb? Manual settings stay unchanged.")))return;

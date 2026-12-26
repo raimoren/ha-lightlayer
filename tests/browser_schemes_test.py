@@ -40,6 +40,22 @@ with sync_playwright() as pw:
  page.locator('[data-field="scheme_id"]').select_option('');assert page.locator('[data-field="day_brightness"]').input_value()=='73';page.locator('[data-action="save-zone"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_zone')).at(-1).profile_id")==''
  open_light(page, 'relay');assert page.locator('#add-light').count()==0;assert page.locator('#add-relay').count()==1;assert page.locator('[data-field="day_brightness"]').count()==0;assert page.locator('[data-field="fade_in"]').count()==0;assert page.locator('[data-field="power_ready_timeout"]').count()==0;page.locator('#behavior-add-toggle').click();assert page.locator('[data-kind="wake_up"]').is_disabled();page.keyboard.press('Escape');page.locator('[data-field="lighting_type"]').scroll_into_view_if_needed();page.screenshot(path=str(root/'scheme_relay.png'))
  page.locator('[data-field="lighting_type"]').select_option('SMART_RELAY_SMART_LIGHT');assert page.locator('#add-light').count()==1;assert page.locator('#add-relay').count()==1;assert 'Output selection does not yet match' in page.locator('.editor').inner_text();open_light(page, 'kitchen');assert page.locator('[data-field="lighting_type"]').input_value()=='DIRECT_CONNECT_SMART_LIGHT';assert page.locator('#add-relay').count()==0;assert page.locator('[data-action="enable-power-relay"]').is_visible();assert page.locator('#lightlayer-gestures').count()==0
- page.locator('[data-global="profiles"]').click();page.locator('[data-action="new-preset"]').click();assert page.locator('.scheme-edit-period').count()==3;assert page.locator('[data-preset-name]').input_value()=='New lighting scheme';page.locator('[data-preset-name]').fill('Quiet evening');page.locator('[data-preset-name]').press('Tab');page.locator('[data-preset-field="set_color_temperature"]').uncheck();assert page.locator('[data-preset-field="day_kelvin"]').count()==0;page.locator('[data-preset-field="night_brightness"]').fill('5');page.locator('[data-preset-field="night_brightness"]').press('Tab');assert '5%' in page.locator('[data-preset-schedule]').inner_text();page.locator('[data-preset-name]').scroll_into_view_if_needed();page.screenshot(path=str(root/'scheme_central.png'));page.locator('[data-action="save-shared"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).profiles.at(-1).targets.length")==0
+ page.evaluate('''()=>{
+   const p=document.querySelector('lightlayer-panel'),original=p._hass.callWS;
+   p._hass.user={is_admin:true};
+   p._hass.callWS=async m=>m.type==='lightlayer/light_capabilities'?{lights:Object.fromEntries(m.entity_ids.map(id=>[id,{available:true,brightness:true,color_temperature:false}]))}:original(m);
+ }''')
+ page.locator('[data-global="profiles"]').click()
+ page.locator('[data-action="edit-preset"]').first.click()
+ target=page.locator('[data-preset-target=hall]')
+ target.evaluate("e=>e.closest('details').open=true")
+ target.check()
+ status=page.locator('[data-shared-support] summary')
+ status.wait_for()
+ assert 'Unsupported' in status.get_attribute('title') and '⚠' in status.inner_text()
+ target.uncheck()
+ assert status.is_hidden()
+ page.locator('[data-action="close-preset"]').click()
+ page.locator('[data-action="new-preset"]').click();assert page.locator('.scheme-edit-period').count()==3;assert page.locator('[data-preset-name]').input_value()=='New lighting scheme';page.locator('[data-preset-name]').fill('Quiet evening');page.locator('[data-preset-name]').press('Tab');page.locator('[data-preset-field="set_color_temperature"]').uncheck();assert page.locator('[data-preset-field="day_kelvin"]').count()==0;page.locator('[data-preset-field="night_brightness"]').fill('5');page.locator('[data-preset-field="night_brightness"]').press('Tab');assert '5%' in page.locator('[data-preset-schedule]').inner_text();page.locator('[data-preset-name]').scroll_into_view_if_needed();page.screenshot(path=str(root/'scheme_central.png'));page.locator('[data-action="save-shared"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).profiles.at(-1).targets.length")==0
  open_light(page, 'bed');assert page.locator('[data-field="scheme_id"] option').count()==3;page.set_viewport_size({'width':390,'height':844});page.locator('[data-field="scheme_id"]').scroll_into_view_if_needed();page.screenshot(path=str(root/'scheme_mobile.png'));assert not errors,errors;browser.close()
  print('Lighting scheme UI passed: central unassigned scheme, save, inheritance, custom restoration, adaptive types, mobile, no JS errors.')

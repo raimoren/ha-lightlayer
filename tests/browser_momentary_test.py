@@ -37,7 +37,19 @@ with sync_playwright() as pw:
  page.evaluate('''([data,states,activity,conflicts,simulation])=>{let el=document.querySelector('lightlayer-panel');window.calls=[];el.hass={states,callWS:async(msg)=>{window.calls.push(msg);if(msg.type.endsWith('/save_visibility')){data.entries[0].visibility_policy=msg.policy;for(const r of data.entries[0].visibility_entities){const o=msg.policy.overrides[r.registry_id]||'inherit';const hide=o==='hide'||(o==='inherit'&&(msg.policy.default==='hide'||(msg.policy.default==='zone'&&r.legacy_hide)));r.hidden_by=hide?'integration':null;data.entity_meta[r.entity_id].hidden_by=r.hidden_by;}return {saved:true,errors:[]};}if(msg.type.endsWith('/cancel_sleep_fade')){states['light.virtual_bed'].attributes={sleep_fade_active:false,sleep_fade_status:'cancelled',sleep_fade_cancel_reason:'user_cancel'};el.hass={...el._hass,states};return {cancelled:true};}if(msg.type.endsWith('/debug_report'))return {report_type:'lightlayer_debug',journal:{events:activity.events},controller:{entry_id:msg.entry_id}};if(msg.type.endsWith('/activity'))return activity;if(msg.type.endsWith('/conflicts'))return conflicts;if(msg.type.endsWith('/simulate'))return simulation;if(msg.type.endsWith('/home_mode')){states['select.lightlayer_mode'].state=msg.mode;return {mode:msg.mode,changed:true};}return data;}};window.confirm=()=>true;}''',[data,states,activity,conflicts,simulation]);page.wait_for_timeout(200)
  # Focused momentary editor check with a simulated linked state input.
  open_light(page, 'bed')
- page.evaluate("""()=>{const el=document.querySelector('lightlayer-panel');el._draft.sources.push({kind:'entity',entity_id:'binary_sensor.press'});el._render();}""")
+ page.evaluate('''()=>{
+   const p=document.querySelector('lightlayer-panel'),ws=p._hass.callWS;
+   p._hass.user={is_admin:true};p._render();
+   p._hass.callWS=async m=>m.type==='lightlayer/activity'?{events:['bed','hall'].map(zone=>({zone,zone_name:zone,press_id:zone,event:'output_dispatched',offset_ms:123}))}:ws(m);
+   const graph=extra_actions=>p._behaviorGraph({rules:[{trigger:{type:'time',at:'09:00'},action:{type:'automation',automation_entity:'automation.demo'},extra_actions}]},true,'test-light');
+   if(!graph([]).includes('automation.demo')||graph([]).includes('test-light')||!graph([{type:'on'}]).includes('test-light'))throw Error('Incorrect action target');
+ }''')
+ page.locator('#lightlayer-inputs').evaluate('el=>el.open=true')
+ page.locator('[data-action=press-history]').click()
+ trace=page.locator('dialog[open] [data-press-timing]')
+ assert '123 ms' in trace.inner_text() and 'hall' not in trace.inner_text()
+ page.keyboard.press('Escape')
+ page.evaluate("""()=>{const el=document.querySelector('lightlayer-panel');delete el._hass.user;el._draft.sources.push({kind:'entity',entity_id:'binary_sensor.press'});el._render();}""")
  page.locator('#lightlayer-inputs').evaluate('el=>el.open=true')
  page.locator('.input-group').filter(has=page.locator('[data-press-edge="1"]')).locator('[data-edit-device]').click()
  choose_value(page.locator('[data-press-edge="1"]'), 'on')

@@ -194,6 +194,13 @@ with sync_playwright() as pw:
     for eid in ['light.virtual','light.rgb','switch.power']:
         page.locator(f'[data-more-info="{eid}"]').first.click()
         assert page.evaluate('window.opened')==eid
+    assert 'No adjustable white temperature' in page.locator('[data-bulb-info="light.rgb"]').text_content()
+    support=page.locator('[data-scheme-support] summary')
+    assert 'White temperature — Unsupported' in support.get_attribute('title')
+    assert 'White temperature — Applied' in support.get_attribute('title')
+    support.evaluate("s=>s.parentElement.open=false")
+    support.click()
+    assert 'light.rgb' in page.locator('[data-scheme-support]').inner_text()
     summary=page.locator('[data-profile-support]')
     assert 'White temperature' in summary.inner_text()
     assert '6000 K' in summary.inner_text()

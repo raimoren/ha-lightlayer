@@ -41,29 +41,26 @@ with sync_playwright() as pw:
     bedroom=page.locator('[data-overview-toggle="a"]')
     kitchen=page.locator('[data-overview-toggle="b"]')
     section=page.locator('[data-overview-group]').filter(has=kitchen)
-    order=section.locator('[data-light-order]')
+    order=section.locator('[data-move=light]')
     def keys():
         return section.locator('.zone-card').evaluate_all('cards=>cards.map(c=>c.dataset.liveKey)')
     original=keys()
     assert sorted(original)==['binary','relay']
     configured=page.evaluate('el._zones.map(z=>z.key)')
-    order.locator('summary').click()
-    grips=order.locator('[data-grip]')
+    grips=order
     grips.last.drag_to(grips.first)
     assert keys()==original[::-1]
     assert page.evaluate('el._zones.map(z=>z.key)')==configured
-    order.locator('summary').click()
     bedroom.click()
     assert bedroom.get_attribute('aria-expanded')=='false'
     assert page.locator('[data-live-control="bed"]').is_hidden()
     assert page.locator('[data-live-control="relay"]').is_visible()
-    editor=page.locator('[data-section-order]')
-    editor.locator('summary').click()
-    handles=editor.locator('[data-grip]')
+    editor=page.locator('[data-move=section]')
+    handles=editor
     assert handles.count()==3
     page.set_viewport_size({'width':320,'height':800})
     assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
-    editor.evaluate("e=>e.scrollIntoView({block:'center'})")
+    handles.first.evaluate("e=>e.scrollIntoView({block:'center'})")
     start,end=handles.nth(1).bounding_box(),handles.first.bounding_box()
     page.mouse.move(start['x']+16,start['y']+16)
     page.mouse.down()
@@ -73,17 +70,14 @@ with sync_playwright() as pw:
     assert bedroom.get_attribute('aria-expanded')=='false'
     handles.first.press('ArrowDown')
     assert headings.first.inner_text()=='Bedroom'
-    editor.locator('[data-step="-1"]').nth(1).click()
+    handles.nth(1).click();page.locator('.move-options [data-step="-1"]').click()
     assert headings.first.inner_text()=='Kitchen'
-    editor.locator('summary').click()
     page.set_viewport_size({'width':1400,'height':1000})
     kitchen.press('Space')
     page.locator('[data-view-query]').fill('Ložnice')
     assert bedroom.get_attribute('aria-expanded')=='false'
     assert headings.all_text_contents()==['Bedroom']
-    editor.locator('summary').click()
     assert handles.count()==3
-    editor.locator('summary').click()
     assert page.evaluate('services.length')==0
     group.select_option('none')
     assert editor.count()==0
@@ -101,11 +95,11 @@ with sync_playwright() as pw:
     assert group.input_value()=='scheme'
     page.evaluate('()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"b"}}')
     group.select_option('room')
-    assert order.is_hidden()
+    assert order.first.is_hidden()
     kitchen.click()
     assert keys()==original[::-1]
-    order.locator('summary').click()
-    order.locator('[data-order-reset]').click()
+    order.first.click()
+    page.locator('.move-options [data-order-reset]').click()
     assert keys()==original
     kitchen.click()
     group.select_option('scheme')
@@ -114,11 +108,9 @@ with sync_playwright() as pw:
     assert bedroom.get_attribute('aria-expanded')==kitchen.get_attribute('aria-expanded')=='false'
     assert headings.all_text_contents()[:2]==['Kitchen','Renamed']
     assert headings.last.inner_text()=='New'
-    editor.locator('summary').click()
-    editor.locator('[data-order-reset]').click()
+    handles.first.click();page.locator('.move-options [data-order-reset]').click()
     assert headings.all_text_contents()[:3]==['Kitchen','New','Renamed']
     assert kitchen.get_attribute('aria-expanded')=='false'
-    editor.locator('summary').click()
     assert page.locator('[data-live-control="binary"]').is_visible()
     bedroom.press('Enter')
     assert page.locator('[data-live-control="bed"]').is_visible()
@@ -238,14 +230,12 @@ with sync_playwright() as pw:
       el._entry.entity_areas=Object.fromEntries(el._zones.map(z=>[z.key,z.key]));
       el._render();
     }''')
-    editor.locator('summary').click()
-    editor.evaluate("e=>e.scrollIntoView({block:'center'})")
-    box=editor.locator('ol').bounding_box()
+    handles.first.evaluate("e=>e.scrollIntoView({block:'center'})");box=page.locator('.editor').bounding_box()
     grip=handles.first.bounding_box()
     page.mouse.move(grip['x']+16,grip['y']+16)
     page.mouse.down()
     page.mouse.move(grip['x']+16,box['y']+box['height']-6,steps=6)
-    page.wait_for_function("el.shadowRoot.querySelector('[data-section-order] ol').scrollTop>80")
+    page.wait_for_function("el.shadowRoot.querySelector('.editor').scrollTop>350||window.scrollY>350")
     page.mouse.up()
     assert headings.first.inner_text()!='zone0'
 

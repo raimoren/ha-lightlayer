@@ -272,11 +272,15 @@ Apply once ends after dispatch without restoring. Until next action yields to th
 
 Call `scene.turn_on` on a targeted scene or use `select.select_option` on **LightLayer Scene**. Its `options` attribute contains the names and `—` to stop all scenes. Stop individual scenes in the panel. The selector shows the highest-ranked active scene. Its `active_scenes`, `waiting_scene_ids`, `override_scene_ids` and `scene_by_light` attributes expose concurrent activity. Portable presets without fixed targets remain separate. The event `lightlayer_scene_changed` includes `entry_id`, `scene_id`, `name`, `phase` (`started` or `ended`) and `reason`. These events describe session changes and cannot confirm physical illumination.
 
-## Overview section order
+## Overview order
 
-Choose a grouping and expand **Section order**. Drag a handle, use its arrow keys or press the up and down buttons. Changes apply immediately, including to sections hidden by a filter. This browser remembers each grouping separately for your user and controller. New groups follow the saved groups. **Restore default order** returns to name order without expanding collapsed sections.
+Drag the dotted handle beside a section heading or light name. Use arrow keys on a focused handle, or tap it to move the item or restore the default order. Light order is local to each section. Your browser remembers each grouping separately for your user and controller. Reordering never changes wiring or the bulb switching sequence.
 
-Expand **Light order** in a section to rearrange its lights with the same controls. Each section remembers its own order. Ungrouped Overview has one list. This only changes Overview and leaves the bulb switching sequence intact.
+## Device support and timing
+
+Open **Settings → Light Library** to search the reference catalog. Expand **Profile by bulb** in a scheme or light to check dimming and white temperature. Hover over the heading for a quick preview. An explicit device override takes precedence over reported support.
+
+For one light, open **Switch → Press timing**, press the switch and refresh. Compare the time to send a request with the first ON report. The clock starts when LightLayer receives the event. Home Assistant cannot measure the first visible light.
 
 ## Edit linked devices
 

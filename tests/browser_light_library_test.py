@@ -46,6 +46,14 @@ def exercise(browser, lang, width):
         }};
     }""", [data,library,lang])
     page.wait_for_function('lang=>panel._loaded&&!panel._busy&&panel._locale.language===lang',arg=lang)
+    page.locator('#settings-nav').evaluate('e=>e.open=true')
+    page.locator('[data-action=catalog-open]').click()
+    catalog_dialog=page.locator('[data-light-library]')
+    catalog_dialog.locator('[data-lib-search]').fill('LED1836G9')
+    assert 'LED1836G9' in catalog_dialog.locator('[data-lib-model]').inner_text()
+    assert catalog_dialog.locator('[data-lib-output]').is_hidden()
+    assert not catalog_dialog.locator('[data-lib-detail] button').count()
+    catalog_dialog.locator('footer button').click()
     open_light(page, 'room')
     button = page.locator('[data-action=light-library]')
     def show():

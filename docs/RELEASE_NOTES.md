@@ -1,7 +1,8 @@
-## LightLayer 1.1.0 RC3
+## LightLayer 1.1.0 RC4
 
-- Scenes now have their own section for managing room favorites. (#53)
-- Switches with only a single press assigned run that action once on a recognized double or long press. Explicit gesture actions keep their assignments. (#65)
-- Momentary inputs that report both press and release now support a long press threshold in milliseconds. Earlier releases count as short presses. (#65)
-- Press timing in Activity shows how LightLayer recognized a gesture, what it waited for, when it sent commands, requested fade durations and matching state reports from Home Assistant. (#45)
-- Guided setup now starts with a choice between importing a JSON backup and configuring a first light. It explains visibility and recipe updates, offers room presets and previews a lighting profile with adjustable fade times. (#36)
+- Overview groups lights by room, lighting scheme or wiring, or shows a flat list. It remembers the grouping and which sections you collapsed.
+- Scenes can control individual lights, rooms or the whole home. Set brightness, white temperature, color or supported effects. Choose how long a scene stays active and what happens when it ends.
+- Start scenes from a Home Assistant entity state, a LightLayer switch action, a scene entity or the LightLayer scene selector. Scenes can run automations on start and end and publish state changes to Home Assistant.
+- Drag scenes into priority order and preview which scene controls each light. A blocked manual activation offers a temporary override. A waiting automatic scene checks its trigger again before taking over.
+- Settings takes less space on phones and tablets. Filters, scene actions, keyboard focus, form labels and the Household card are easier to use.
+- Changing verification or manual hold settings keeps the light editor in place. Unchanged previews and shared styles are reused.

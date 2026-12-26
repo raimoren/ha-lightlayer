@@ -18,7 +18,7 @@ Combine smart bulbs, relays, switches and sensors into a consistent lighting con
 
 > **[LightLayer 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) is the latest stable release.** This community integration requires Home Assistant 2026.12.0 or later. Back up HA and start with one non-critical light. Hardware combinations vary, so test your own setup before adding more lights.
 
-**1.1.0 RC2** is available as a [prerelease](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc2).
+**1.1.0 RC3** is available as a [prerelease](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc3).
 
 
 LightLayer includes Motion & Presence controls and administrator-only configuration APIs. See the [security review](docs/SECURITY_REVIEW.md) and [security policy](SECURITY.md) for the scope of testing and known limitations.

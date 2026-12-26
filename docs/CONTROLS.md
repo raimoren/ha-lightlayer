@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc3`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc4`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 
@@ -257,3 +257,17 @@ Import a JSON backup on the welcome page or start guided setup. Choose visibilit
 When only a single press is assigned, a recognized double or long press runs it once. Explicit gestures keep their own actions. For momentary entities select the active edge and set the long press threshold (100–5000 ms). Release before the threshold for a short press. Zero keeps immediate response. Devices that send only a completed gesture decide the duration themselves.
 
 Open Activity and expand Press timing after refreshing history. Offsets start at the input callback. Compare the gesture decision, relay waits and outgoing request with matching HA reports. Transition time is requested duration. HA can report ON before a fade ends or omit the matching context entirely.
+
+## Scenes and automation
+
+Choose **LightLayer scenes → New scene**, select managed lights across rooms and preview their outputs. Start from a preset, enter values manually or capture the selected lights from HA. Capture replaces draft values. Individual bulbs override the light settings. Leave unchanged skips a bulb. RGB and effects depend on reported capabilities. Room presets can still run in a chosen room or seed a new targeted scene.
+
+For Cinema, choose **Keep active** and **Restore previous state**. Under **Scene automation**, enter the projector entity, for example `switch.projector`, and match `on` (or `playing` on a media player). Entering this state starts Cinema, leaving it stops Cinema. Unknown and unavailable states are ignored. Saving and loading do not replay actions. Optional start and end automations must be enabled and meet their own conditions.
+
+Choose selected lights, an HA area or the entire controller. Membership is resolved at activation. In **Scene order**, drag Cinema above Quiet or use the arrows. Cinema takes the living room while Quiet keeps the rest of the home. With Quiet first, Cinema waits for Quiet to end and checks the projector again. The preview assumes all scenes are running without overrides. ✓ marks controlled lights and arrows point to the winning scene. Saving updates active scenes too. New scenes start at the bottom. A scene only fires its start automation once it controls at least one light.
+
+A blocked manual attempt in the panel opens a dialog. Cancel discards the request. Apply to available lights excludes conflicting lights for this run. Override temporarily takes precedence until the scene stops without changing saved priorities. A one-shot override stays active until stopped. HA service calls and switch gestures cannot open this dialog. Fully blocked manual requests are never queued.
+
+Apply once ends after dispatch without restoring. Until next action yields to the next command. Temporary and Keep active suppress ordinary motion and profile changes. A manual command wins over restoration for the affected light. End options restore known prior values, apply the current profile, turn off or release control. Active sessions and snapshots are discarded at restart.
+
+Call `scene.turn_on` on a targeted scene or use `select.select_option` on **LightLayer Scene**. Its `options` attribute contains the names and `—` to stop all scenes. Stop individual scenes in the panel. The selector shows the highest-ranked active scene. Its `active_scenes`, `waiting_scene_ids`, `override_scene_ids` and `scene_by_light` attributes expose concurrent activity. Portable presets without fixed targets remain separate. The event `lightlayer_scene_changed` includes `entry_id`, `scene_id`, `name`, `phase` (`started` or `ended`) and `reason`. These events describe session changes and cannot confirm physical illumination.

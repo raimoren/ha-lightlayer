@@ -634,12 +634,14 @@ const HELP_SELECTS = [
     }],
 ];
 
+let sentenceSegmenter;
 function helpParagraphs(message) {
   // Retain short, focused prose; use sentence boundaries for longer localized
   // descriptions. The fallback keeps abbreviations and decimal values intact.
   if (message.length <= 130) return [message];
   if (typeof Intl.Segmenter === 'function') {
-    return [...new Intl.Segmenter(undefined,{granularity:'sentence'}).segment(message)]
+    sentenceSegmenter ??= new Intl.Segmenter(undefined,{granularity:'sentence'});
+    return [...sentenceSegmenter.segment(message)]
       .map(part=>part.segment.trim()).filter(Boolean);
   }
   return message.split(/(?<=[.!?])\s+(?=[\p{Lu}])/u).filter(Boolean);
@@ -736,12 +738,19 @@ export function bindFieldHelp(panel) {
           && !entry.button.matches(':hover') && !entry.tip.matches(':hover')) close();
     },180);
   };
+  let fieldIndex = 0;
   for (const label of root.querySelectorAll('label')) {
     if (label.closest('.field-help-label')) continue;
     const control = helpControl(label);
     if (!control) continue;
     const title = helpLabelText(label);
     if (!title) continue;
+    // Associate plain sibling labels even when no help topic exists.
+    if (!label.control && !label.htmlFor && label.nextElementSibling === control &&
+        control.matches('select,textarea,input:not([type=hidden])') && !control.labels?.length) {
+      if (!control.id) control.id = 'll-field-' + (++fieldIndex);
+      if (root.getElementById(control.id) === control) label.htmlFor = control.id;
+    }
     let message = topics.get(title);
     let modes = [];
     if (title === translate('Action') && control.tagName === 'SELECT') {

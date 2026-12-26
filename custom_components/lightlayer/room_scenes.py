@@ -5,7 +5,7 @@ from .logic import scaled_profile, clamp
 from .light_capabilities import kelvin_bounds
 
 
-def normalize_scene(raw, scene_id):
+def normalize_scene(raw, scene_id, zones=()):
     def values(row):
         if not isinstance(row, dict):
             raise ValueError('Invalid scene values')
@@ -24,8 +24,20 @@ def normalize_scene(raw, scene_id):
     if not isinstance(favorites,list) or len(favorites)>40 or any(
             not isinstance(a,str) or not 1<=len(a)<=128 for a in favorites):
         raise ValueError('Invalid favorite rooms')
+    if 'targets' in raw:
+        from .scene_plan import normalize
+        return dict(id=scene_id or uuid4().hex,name=name.strip(),favorites=[],roles={},
+                    **normalize(raw,zones))
     return dict(id=scene_id or uuid4().hex, name=name.strip(), **values(raw),
                 roles={r:values(v) for r,v in roles.items()}, favorites=list(dict.fromkeys(favorites)))
+
+
+def reorder_scenes(scenes, order):
+    ids = {s['id'] for s in scenes if 'targets' in s}
+    if not ids or len(order) != len(ids) or set(order) != ids:
+        raise ValueError('Include every targeted scene exactly once')
+    ranks = {sid: 100-i for i, sid in enumerate(order)}
+    return [dict(s, priority=ranks[s['id']]) if 'targets' in s else s for s in scenes]
 
 
 def edit_scenes(data, operation, scene_id, raw):
@@ -41,9 +53,24 @@ def edit_scenes(data, operation, scene_id, raw):
         return [s for s in scenes if s['id']!=scene_id]
     if operation != 'save' or (not scene_id and len(scenes)>=40):
         raise ValueError('Invalid operation or scene limit reached')
-    scene = normalize_scene(raw, scene_id)
+    scene = normalize_scene(raw, scene_id, data.get('managed_lights',[]))
+    if scene.get('source') and any(s['id']!=scene_id and s.get('source')==scene['source']
+                                    and s['match']==scene['match'] for s in scenes):
+        raise ValueError('This entity state already activates another scene')
     if any(s['id']!=scene_id and s['name'].casefold()==scene['name'].casefold() for s in scenes):
         raise ValueError('Scene name already exists')
+    if 'targets' in scene and 'priority' not in raw:
+        priorities = {s['id']: s.get('priority', 50) for s in scenes if 'targets' in s}
+        if scene_id in priorities:
+            scene['priority'] = priorities[scene_id]
+        elif priorities and min(priorities.values()) == 0:
+            # Make space below the lowest legacy priority without breaking ties.
+            levels = sorted(set(priorities.values()))
+            scenes = [dict(s, priority=1+levels.index(priorities[s['id']]))
+                      if 'targets' in s else s for s in scenes]
+            scene['priority'] = 0
+        else:
+            scene['priority'] = min(priorities.values(), default=51)-1
     if scene_id:
         return [scene if s['id']==scene_id else s for s in scenes]
     return [*scenes, scene]

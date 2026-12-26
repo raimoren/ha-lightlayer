@@ -18,6 +18,11 @@ with sync_playwright() as pw:
     page.evaluate('''([data,states])=>{window.el=document.querySelector('lightlayer-panel');window.calls=[];window.services=[];window.allowRemove=false;window.confirm=()=>window.allowRemove;el.hass={states,callService:async(...a)=>services.push(a),callWS:async m=>{calls.push(structuredClone(m));if(m.type.endsWith('/room_scene')){if(m.operation==='save')return {room_scenes:[{...m.scene,id:'one'}],scene_version:'1'};return {rows:[],missing:['accent'],skipped:[]};}if(m.type.endsWith('/manage_lights')){const e=data.entries[0];if(m.preview)return {changed:m.light_keys.length,rows:e.managed_lights.filter(z=>m.light_keys.includes(z.key)).map(z=>({name:z.name,status:m.operation}))};if(m.operation==='remove')e.managed_lights=e.managed_lights.filter(z=>!m.light_keys.includes(z.key));else for(const z of e.managed_lights)if(m.light_keys.includes(z.key))z.management_enabled=m.operation==='enable';e.revision='r2';return {changed:m.light_keys.length,token:"batch",keys:m.light_keys};}return structuredClone(data);}};}''',[data,states])
     page.get_by_role('heading',name='Lighting overview').wait_for();assert page.locator('.sidebar [data-zone]').count()==0;assert page.locator('[data-light-row]').count()==0
     assert page.locator('.zone-card').count()==3;assert page.locator('[data-live-control]').count()==3;assert page.locator('[data-bulk-toolbar]').count()==0
+    for width in [320,390,768]:
+        page.set_viewport_size(dict(width=width,height=880))
+        assert page.locator('[data-view-area]').first.evaluate('(n)=>n.offsetWidth>=120')
+        assert page.locator('.editor').evaluate('(n)=>n.scrollWidth<=n.clientWidth+1')
+    page.set_viewport_size(dict(width=1400,height=1000))
     # Hold the HA service promise, then emulate the asynchronous hardware sequence.
     # Neither indicators nor verification text may move the card/row/power control.
     def bounds(locator, command):
@@ -49,6 +54,19 @@ with sync_playwright() as pw:
     page.locator('[data-live-filter=on]').click();assert page.locator('[data-live-key=a]').is_visible();assert page.locator('[data-live-key=b]').is_hidden();assert page.locator('[data-live-key=c]').is_hidden()
     page.locator('[data-live-filter=all]').click();assert page.locator('[data-live-key=b]').is_visible()
     open_lights(page);assert page.locator('[data-light-row]').count()==3
+    assert page.locator('[data-lights-layout=list]').evaluate('(b)=>b===b.getRootNode().activeElement')
+    for width in [360,768]:
+        page.set_viewport_size(dict(width=width,height=880))
+        assert page.locator('.lights-tools select').first.evaluate('(n)=>n.offsetHeight>=40')
+        page.locator('#settings-nav summary').press('Enter')
+        page.locator('.sidebar [data-global=controllers]').press('Enter')
+        active=page.locator('.sidebar [aria-current=page]')
+        assert active.get_attribute('data-global')=='controllers'
+        assert active.evaluate('(n)=>n===n.getRootNode().activeElement')
+        assert page.locator('.sidebar').evaluate('(n)=>n.offsetHeight<=72')
+        assert page.locator('.editor').evaluate('(n)=>n.clientHeight>650')
+        open_lights(page)
+    page.set_viewport_size(dict(width=1400,height=1000))
     toolbar=page.locator('[data-bulk-toolbar]');assert toolbar.is_hidden()
     page.locator('.sidebar [data-global=scenes]').click()
     page.locator('[data-scene-op=new]').click()
@@ -59,6 +77,85 @@ with sync_playwright() as pw:
     page.locator('[data-scene-op=save]').click()
     page.get_by_text('★ Film',exact=True).click()
     page.wait_for_function("calls.some(c=>c.type.endsWith('/room_scene')&&c.operation==='apply'&&c.scene_id==='one')")
+    page.evaluate('''()=>{el._hass.states['light.a'].attributes={supported_color_modes:['rgb','color_temp'],rgb_color:[12,34,56],color_mode:'rgb',brightness:51,effect_list:['Fire']};
+        el._hass.states['switch.projector']={state:'off',attributes:{}}}''')
+    page.locator('[data-scene-op=targeted]').click()
+    page.locator('[data-scene-name]').fill('Cinema')
+    scope=page.locator('[data-plan-field=scope]')
+    scope.select_option('area:k')
+    assert page.locator('[data-plan-zone]').count()==2
+    scope.select_option('all')
+    assert page.locator('[data-plan-zone]').count()==3
+    scope.select_option('custom')
+    assert not page.locator('[data-plan-field=priority]').count()
+    page.locator('[data-plan-zone=a] [data-plan-target]').check()
+    page.locator('[data-plan-zone=b] [data-plan-target]').check()
+    page.locator('[data-plan-zone=b] [data-plan-field=mode]').select_option('off')
+    page.locator('[data-scene-op=capture]').click()
+    assert page.evaluate("el._sceneEdit.targets.a.outputs['light.a'].rgb")=='#0c2238'
+    page.locator('#scene-bulbs-a summary').click()
+    page.locator('[data-plan-bulb] [data-plan-field=rgb]').first.fill('#2244ff')
+    page.locator('#scene-automation summary').click()
+    source=page.locator('[data-plan-field=source]')
+    source.fill('switch.projector')
+    source.press('Tab')
+    page.locator('[data-plan-field=on_start]').fill('automation.cinema_start')
+    page.locator('[data-plan-field=on_end]').fill('automation.cinema_end')
+    page.locator('[data-scene-op=save]').click()
+    page.wait_for_function("calls.some(c=>c.operation==='save'&&c.scene?.name==='Cinema')")
+    draft=page.evaluate("calls.filter(c=>c.operation==='save').at(-1).scene")
+    assert draft['targets']['a']['outputs']['light.a']['rgb']=='#2244ff'
+    assert draft['targets']['b']['mode']=='off'
+    assert 'priority' not in draft and draft['scope']=='custom'
+    page.evaluate('''()=>{const old=el._hass.callWS;el._hass.callWS=async m=>{
+      if(m.operation==='apply'&&!m.conflict_choice)return {conflicts:{'1:a':{scene:'Quiet',light:'Ceiling',priority:90}},scene_id:'one',available:1};
+      return old(m)}}''')
+    for action in ['dismiss','override']:
+        page.locator('[data-scene-op=apply]').click()
+        dialog=page.locator('[data-scene-warning]')
+        dialog.wait_for()
+        assert 'Quiet' in dialog.inner_text() and 'Ceiling' in dialog.inner_text()
+        assert dialog.locator('[data-scene-op=available]').is_visible()
+        dialog.locator(f'[data-scene-op={action}]').click()
+        dialog.wait_for(state='hidden')
+    assert page.evaluate("calls.filter(c=>c.conflict_choice).map(c=>c.blockers)")==[['1:a']]
+    assert draft['source']=='switch.projector' and draft['on_end']=='automation.cinema_end'
+    page.locator('[data-scene-op=edit]').click()
+    page.set_viewport_size({'width':360,'height':800})
+    assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+    page.locator('[data-scene-op=cancel]').click()
+    page.evaluate('''()=>{
+      el._entry.room_scenes.push({id:'two',name:'Quiet',priority:90,scope:'all',targets:{},default:{mode:'white'}});
+      const old=el._hass.callWS;
+      el._hass.callWS=async m=>{
+        if(m.operation!=='reorder')return old(m);
+        calls.push(m);
+        return {room_scenes:el._entry.room_scenes.map(s=>({...s,priority:100-m.order.indexOf(s.id)})),scene_version:'2'};
+      };
+      el._render();
+    }''')
+    order=page.locator('[data-scene-op=order]')
+    order.click()
+    grips=page.locator('[data-grip]')
+    assert page.locator('.yielded').count()==2
+    assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+    grips.last.press('ArrowUp')
+    assert 'Cinema' in page.locator('[data-rank]').first.inner_text()
+    assert '→ Cinema' in page.locator('.yielded').first.inner_text()
+    page.locator('[data-cancel-order]').click()
+    order.click()
+    assert 'Quiet' in page.locator('[data-rank]').first.inner_text()
+    grips.first.scroll_into_view_if_needed()
+    a,b=grips.first.bounding_box(),grips.last.bounding_box()
+    page.mouse.move(a['x']+12,a['y']+12)
+    page.mouse.down()
+    page.mouse.move(b['x']+12,b['y']+12,steps=10)
+    page.mouse.up()
+    assert 'Cinema' in page.locator('[data-rank]').first.inner_text()
+    assert not page.evaluate("calls.some(c=>c.operation==='reorder')")
+    page.locator('[data-save-order]').click()
+    assert page.evaluate("calls.filter(c=>c.operation==='reorder').map(c=>c.order)")==[['one','two']]
+    page.set_viewport_size({'width':1400,'height':1000})
     open_lights(page)
     row=lambda k:page.locator(f'[data-light-row="{k}"]')
     assert row('b').locator('.control-brightness').is_hidden();assert row('a').locator('[data-control-brightness]').is_visible();assert row('a').locator('[role=switch]').get_attribute('aria-checked')=='true';assert row('c').locator('[role=switch]').is_enabled()

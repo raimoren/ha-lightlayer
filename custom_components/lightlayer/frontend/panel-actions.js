@@ -1,5 +1,69 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _overviewPreference(){
+    return 'lightlayer.overview.'+JSON.stringify([this._hass?.user?.id||'',this._entryId]);
+  },
+  _overviewGrouping(){
+    if(this._mode!=='dashboard')return 'none';
+    const key=this._overviewPreference();
+    this._groupPreferences??=new Map();
+    if(!this._groupPreferences.has(key)){
+      let value;
+      try{value=localStorage.getItem(key);}catch{}
+      this._groupPreferences.set(key,['none','scheme','type'].includes(value)?value:'room');
+    }
+    return this._groupPreferences.get(key);
+  },
+  _overviewSelector(){
+    const mode=this._overviewGrouping();
+    const options=[['room',this._t("Room")],['none',this._t("None")],['scheme',this._t("Lighting scheme")],['type',this._t("Wiring type")]];
+    return `<label class="overview-grouping">${this._html("Group by")} <select data-overview-grouping>${options.map(([id,title])=>`<option value="${id}" ${mode===id?'selected':''}>${esc(title)}</option>`).join('')}</select></label>`;
+  },
+  _collapsedGroups(mode){
+    const key=this._overviewPreference()+'.collapsed.'+mode;
+    this._collapsedByView??=new Map();
+    if(!this._collapsedByView.has(key)){
+      let ids;
+      try{ids=JSON.parse(localStorage.getItem(key));}catch{}
+      this._collapsedByView.set(key,new Set(Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[]));
+    }
+    return {key,ids:this._collapsedByView.get(key)};
+  },
+  _bindOverviewGroups(mode){
+    if(mode==='none')return;
+    const {key,ids}=this._collapsedGroups(mode);
+    for(const button of this.shadowRoot.querySelectorAll('[data-overview-toggle]')){
+      button.onclick=()=>{
+        const id=button.dataset.overviewToggle;
+        const grid=button.closest('[data-overview-group]').querySelector('.zone-cards');
+        grid.hidden=!grid.hidden;
+        button.setAttribute('aria-expanded',String(!grid.hidden));
+        if(grid.hidden)ids.add(id);
+        else ids.delete(id);
+        try{localStorage.setItem(key,JSON.stringify([...ids]));}catch{}
+      };
+    }
+  },
+  _overviewCards(){
+    const mode=this._overviewGrouping();
+    const cards=(zones,hidden=false)=>`<div class="zone-cards" ${hidden?'hidden':''}>${zones.map(z=>this._overviewCard(z,mode)).join('')}</div>`;
+    if(mode==='none')return cards(this._zones);
+    const {ids}=this._collapsedGroups(mode);
+    const groups=new Map();
+    for(const z of this._zones){
+      const area=this._entry?.entity_areas?.[z.key],scheme=this._scheme(z);
+      const [id,title]=mode==='type'?[this._lightingType(z),this._typeLabel(z)]:
+        mode==='scheme'?[scheme?.id||'',scheme?.name||this._t("Custom")]:
+        [area||'',this._areaName(area)||area||this._t("Unassigned")];
+      if(!groups.has(id))groups.set(id,{id,title,zones:[]});
+      groups.get(id).zones.push(z);
+    }
+    return [...groups.values()].sort((a,b)=>Number(!a.id)-Number(!b.id)||a.title.localeCompare(b.title))
+      .map(g=>{
+        const hidden=ids.has(g.id);
+        return `<section data-overview-group><h3><button type="button" data-overview-toggle="${esc(g.id)}" aria-expanded="${!hidden}">${esc(g.title)}</button></h3>${cards(g.zones,hidden)}</section>`;
+      }).join('');
+  },
   _pressTiming(list){
     const traces=new Map();
     for(const e of list){
@@ -30,9 +94,223 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(this._draft.entity_behavior==='follow'||!['on','off'].includes(s.press_edge))return '';
     return `<label class="field">${this._html("Long press threshold (ms)")}<input type="number" step="1" min="0" max="5000" data-long-ms="${i}" value="${esc(s.long_press_ms||0)}"></label><p class="hint">${this._html("Use 100–5000 ms. Release sooner for a single press. Zero keeps immediate response.")}</p>`;
   },
+  _sceneEditor(d,button){
+    const select=(key,label,values,current)=>`<label class="field">${esc(label)}<select data-plan-field="${key}">${values.map(([id,text])=>`<option value="${esc(id)}" ${id===current?'selected':''}>${esc(text)}</option>`).join('')}</select></label>`;
+    const field=(k,l,values)=>select(k,l,values,d[k]);
+    const entity=(key,label,domain)=>{
+      const ids=Object.keys(this._hass.states).filter(id=>domain?id.startsWith(domain+'.'):!/^(scene|automation|light|event|script|button)\./.test(id));
+      return `<label class="field">${esc(label)}<input list="scene-${key}" data-plan-field="${key}" value="${esc(d[key])}" placeholder="entity_id"><datalist id="scene-${key}">${ids.map(id=>`<option value="${esc(id)}">${esc(this._entityName(id))}</option>`).join('')}</datalist></label>`;
+    };
+    const settings=(v,ids)=>{
+      const attrs=ids.map(id=>this._hass.states[id]?.attributes||{});
+      const modes=attrs.flatMap(a=>a.supported_color_modes||[]);
+      const effects=[...new Set(attrs.flatMap(a=>a.effect_list||[]))];
+      const dim=modes.some(m=>!['onoff','unknown'].includes(m));
+      const choices=[['on',this._t("On")],['off',this._t("Off")],['keep',this._t("Leave unchanged")],['profile',this._t("Current lighting profile")]];
+      if(modes.includes('color_temp'))choices.push(['white',this._t("Temperature (K)")]);
+      if(modes.some(m=>['rgb','rgbw','rgbww','xy','hs'].includes(m)))choices.push(['rgb','RGB']);
+      if(effects.length)choices.push(['effect',this._t("Effect")]);
+      if(!choices.some(([key])=>key===v.mode))choices.push([v.mode,v.mode+' · '+this._t("Unavailable")]);
+      const number=(key,label,min,max,step=1)=>`<label class="field">${esc(label)}<input type="number" min="${min}" max="${max}" step="${step}" value="${esc(v[key])}" data-plan-field="${key}"></label>`;
+      return `<div class="grid">${select('mode',this._t("Action"),choices,v.mode)}
+        ${dim&&!['off','keep','profile'].includes(v.mode)?number('brightness',this._t("Brightness (%)"),1,100):''}
+        ${v.mode==='white'?number('kelvin',this._t("Temperature (K)"),1800,10000):''}
+        ${v.mode==='rgb'?`<label class="field">RGB<input type="color" data-plan-field="rgb" value="${esc(v.rgb||'#7852cc')}"></label>`:''}
+        ${v.mode==='effect'?select('effect',this._t("Effect"),[['','—'],...effects.map(e=>[e,e])],v.effect):''}
+        ${ids.length&&v.mode!=='keep'?number('fade',this._t("Transition (s)"),0,300,0.1):''}</div>`;
+    };
+    d.scope??='custom';
+    d.default??={mode:'white',brightness:60,kelvin:3000,fade:1};
+    const scoped=this._zones.filter(z=>this._inSceneScope(z,d.scope));
+    const zones=scoped.map(z=>{
+      const v=d.targets[z.key],ids=z.lights||[],area=this._areaName(this._entry.entity_areas?.[z.key]);
+      return `<div class="card" data-plan-zone="${esc(z.key)}">
+        <label class="zone-check"><input type="checkbox" data-plan-target ${v?'checked':''}>${d.scope==='custom'?'':this._html("Customize")+' · '}${esc(z.name)} ${area?' · '+esc(area):''}</label>
+        ${v?settings(v,ids):''}
+        ${v&&ids.length?`<details id="scene-bulbs-${esc(z.key)}"><summary>${this._html("Individual bulbs")}</summary>
+        ${ids.map(id=>`<div data-plan-bulb="${esc(id)}"><label class="zone-check"><input type="checkbox" data-plan-override ${v.outputs[id]?'checked':''}>${esc(this._entityName(id))}</label>${v.outputs[id]?settings(v.outputs[id],[id]):''}</div>`).join('')}</details>`:''}</div>`;
+    }).join('');
+    return `<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
+      <div class="grid">
+        ${field('scope',this._t("Scene scope"),[['custom',this._t("Selected lights")],['all',this._t("Entire controller")],...this._areas.map(a=>['area:'+a.id,a.name])])}
+      </div>
+      ${d.scope==='custom'?`<p class="hint">${this._html("Select lights from any room. Capture reads only selected lights and replaces their draft values.")}</p>`:
+        `<div class="card" data-plan-default><b>${this._html("Default for all lights in scope")}</b>${settings(d.default,scoped.flatMap(z=>z.lights||[]))}</div>`}
+
+      <div class="inline">${button('capture',this._t("Capture current state"))}
+      ${select('preset',this._t("Starting preset"),[['','—'],['cinema','Cinema'],['relax','Relax'],['reading',this._t("Reading")],['gaming','Gaming'],['night',this._t("Night")]],d.preset||'')}</div>
+      ${zones}
+      <div class="grid">${field('duration_mode',this._t("Scene duration"),[['once',this._t("Apply once")],['next',this._t("Until next action")],['timer',this._t("Temporary")],['hold',this._t("Keep active")]])}
+      ${d.duration_mode==='timer'?`<label class="field">${this._html("Duration (s)")}<input type="number" min="1" max="86400" data-plan-field="seconds" value="${esc(d.seconds)}"></label>`:''}
+      ${d.duration_mode!=='once'?field('finish',this._t("When the scene ends"),[['restore',this._t("Restore previous state")],['profile',this._t("Current lighting profile")],['off',this._t("Turn off")],['release',this._t("Leave unchanged")]]):''}</div>
+      <details id="scene-automation" ${d.source||d.on_start||d.on_end?'open':''}><summary>${this._html("Scene automation")}</summary>
+      <p class="hint">${this._html("Start when the entity enters this state. Stop when it leaves. Unknown and unavailable states are ignored.")}</p>
+      <div class="grid">${entity('source',this._t("Follow entity"))}<label class="field">${this._html("Active state")}<input data-plan-field="match" value="${esc(d.match)}"></label>
+      ${entity('on_start',this._t("Automation on start"),'automation')}${entity('on_end',this._t("Automation on end"),'automation')}</div>
+      <p class="hint">lightlayer_scene_changed · started / ended</p></details>`;
+  },
+  _inSceneScope(z,scope){
+    return scope==='custom'||scope==='all'||scope==='area:'+this._entry.entity_areas?.[z.key];
+  },
+  _sceneDefaults(zone){
+    const [brightness,kelvin]=({cinema:[15,2200],relax:[35,2700],reading:[90,4000],gaming:[45,3500],night:[5,2000]})[this._sceneEdit.preset]||[60,3000];
+    const white=zone.lights?.some(id=>this._hass.states[id]?.attributes?.supported_color_modes?.includes('color_temp'));
+    return {mode:white?'white':'on',brightness,kelvin,fade:1,outputs:{}};
+  },
+  _sceneCapture(d){
+    for(const z of this._zones){
+      if(!this._inSceneScope(z,d.scope))continue;
+      if(d.scope!=='custom')d.targets[z.key]??={...d.default,outputs:{}};
+      const v=d.targets[z.key];
+      if(!v)continue;
+      for(const id of z.lights?.length?z.lights:z.relay_outputs||[]){
+        const s=this._hass.states[id],a=s?.attributes||{};
+        const value={captured:true,mode:s?.state==='off'?'off':s?.state==='on'?'on':'keep',fade:1,
+          brightness:Math.max(1,Math.round((a.brightness||255)*100/255)),kelvin:Math.max(1800,Math.min(10000,a.color_temp_kelvin||3000))};
+        if(value.mode==='on'){
+          if(a.effect&&a.effect_list?.includes(a.effect))Object.assign(value,{mode:'effect',effect:a.effect});
+          else if(a.color_mode==='color_temp')value.mode='white';
+          else if(a.rgb_color)Object.assign(value,{mode:'rgb',rgb:'#'+a.rgb_color.map(c=>c.toString(16).padStart(2,'0')).join('')});
+        }
+        if(z.lights?.length)v.outputs[id]=value;
+        else Object.assign(v,value);
+      }
+    }
+  },
+  _editSceneField(x,d){
+    const key=x.dataset.planField,z=x.closest('[data-plan-zone]')?.dataset.planZone,id=x.closest('[data-plan-bulb]')?.dataset.planBulb;
+    const zone=this._zones.find(a=>a.key===z),v=d.targets[z];
+    if(x.hasAttribute('data-plan-target')){
+      if(x.checked)d.targets[z]=d.scope==='custom'?this._sceneDefaults(zone):{...d.default,outputs:{}};
+      else delete d.targets[z];
+    }else if(x.hasAttribute('data-plan-override')){
+      if(x.checked){const {outputs,...base}=v;v.outputs[id]={...base};}
+      else delete v.outputs[id];
+    }else if(key){
+      const row=x.closest('[data-plan-default]')?d.default:id?v.outputs[id]:v||d;
+      if(row!==d)delete row.captured;
+      row[key]=x.type==='number'?x.valueAsNumber:x.value.trim();
+      if(key==='mode'&&row.mode==='rgb')row.rgb??='#7852cc';
+      if(key==='preset'){
+        if(d.scope!=='custom')d.default=this._sceneDefaults({lights:this._zones.filter(a=>this._inSceneScope(a,d.scope)).flatMap(a=>a.lights||[])});
+        for(const a of this._zones)if(d.targets[a.key]&&this._inSceneScope(a,d.scope))d.targets[a.key]=this._sceneDefaults(a);
+      }
+      if(key==='source'&&d.source&&d.duration_mode==='once')d.duration_mode='hold';
+      if(key==='duration_mode'&&d.duration_mode==='once')d.source='';
+    }else return;
+    this._sceneResult=null;
+    this.shadowRoot.querySelector('[data-scene-result]')?.remove();
+    if(!key||['scope','mode','duration_mode','preset','source'].includes(key))this._render();
+  },
+  _patchPreview(node,html){
+    // Compare the source, since the browser normalizes markup when reading innerHTML.
+    if(node._llPreview===html)return;
+    node.innerHTML=html;
+    node._llPreview=html;
+  },
+  _syncSaveBar(){
+    const root=this.shadowRoot,save=root.querySelector('[data-action="save-zone"]');
+    if(!save)return;
+    save.disabled=!this._dirty||this._busy;
+    const discard=root.querySelector('.bar [data-action="discard"]');
+    if(discard)discard.disabled=!this._dirty||this._busy;
+    const status=root.querySelector('.bar .small');
+    if(status)status.textContent=this._dirty?this._t("● Unsaved light changes"):this._t("All light settings saved");
+    const check=root.querySelector('[data-action="guided-profiles"]');
+    if(check)check.disabled=!!this._dirty;
+  },
+  _bindPanelNavigation(restoreFocus){
+    const nav=this.shadowRoot.getElementById('settings-nav');
+    if(!nav)return;
+    const side=nav.closest('.sidebar');
+    if(restoreFocus)side.querySelector('[aria-current=page]')?.focus({preventScroll:true});
+    nav.ontoggle=()=>{
+      if(side.scrollWidth<=side.clientWidth||!nav.isConnected)return;
+      const link=nav.open?nav.querySelector('.active')||nav.querySelector('button'):nav.querySelector('summary');
+      link?.scrollIntoView({block:'nearest',inline:'nearest'});
+    };
+  },
+  _rankedScenes(){
+    return (this._entry.room_scenes||[]).filter(s=>s.targets).sort((a,b)=>(b.priority??50)-(a.priority??50));
+  },
+  _sceneOrderView(){
+    const {items}=this._sceneOrder, owners=new Map(), saved=this._rankedScenes();
+    const tied=saved.some((s,i)=>i&&(s.priority??50)===(saved[i-1].priority??50));
+    const rows=items.map((s,i)=>{
+      const lights=[];
+      for(const z of this._zones){
+        if(z.management_enabled===false||!this._inSceneScope(z,s.scope||'custom'))continue;
+        const row=s.targets[z.key]||(s.scope&&s.scope!=='custom'?s.default:null);
+        if(!row||!(z.lights?.length?z.lights.some(id=>(row.outputs?.[id]||row).mode!=='keep'):z.relay_outputs?.length&&row.mode!=='keep'))continue;
+        const owner=owners.get(z.key);
+        if(!owner)owners.set(z.key,s.name);
+        lights.push(`<span class="${owner?'yielded':'owned'}">${owner?'':'✓ '}${esc(z.name)}${owner?' → '+esc(owner):''}</span>`);
+      }
+      return `<li data-rank="${i}">
+        <button class="btn" data-grip aria-label="${this._html("Move scene")} ${esc(s.name)}" aria-keyshortcuts="ArrowUp ArrowDown">⠿</button>
+        <strong>${esc(s.name)}</strong>
+        <button class="btn" data-step="-1" aria-label="${this._html("Move up")} ${esc(s.name)}" ${i?'':'disabled'}>↑</button>
+        <button class="btn" data-step="1" aria-label="${this._html("Move down")} ${esc(s.name)}" ${i===items.length-1?'disabled':''}>↓</button>
+        <div>${lights.join('')||this._html("No matching lights")}</div></li>`;
+    });
+    return `<section class="card" data-room-scenes data-order>
+      <h1>${this._html("Scene order")}</h1>
+      <p>${this._html("Drag scenes or use the arrows. The first matching scene controls each light.")}</p>
+      <p class="hint">${this._html("Preview with all scenes active and no overrides. ✓ marks controlled lights. Arrows point to the scene that takes over.")}</p>
+      ${tied?`<p>${this._html("Some scenes share a priority. Save this order to resolve ties.")}</p>`:''}
+      <ol aria-live="polite">${rows.join('')}</ol>
+      <p class="hint">${this._html("Saving can change active lights and trigger linked automations.")}</p>
+      <div class="inline"><button class="btn primary" data-save-order ${!tied&&items.every((s,i)=>s.id===saved[i]?.id)?'disabled':''}>${this._html("Save order")}</button>
+      <button class="btn" data-cancel-order>${this._html("Cancel")}</button></div></section>`;
+  },
+  _bindSceneOrder(root){
+    const order=this._sceneOrder,entry=this._entry,rows=[...root.querySelectorAll('[data-rank]')];
+    const move=(from,to)=>{
+      if(this._busy||from===to||!rows[to])return;
+      order.items.splice(to,0,order.items.splice(from,1)[0]);
+      this._render();
+      this.shadowRoot.querySelector(`[data-rank="${to}"] [data-grip]`)?.focus();
+    };
+    rows.forEach((row,i)=>{
+      for(const b of row.querySelectorAll('[data-step]'))b.onclick=()=>move(i,i+Number(b.dataset.step));
+      const grip=row.querySelector('[data-grip]');
+      grip.onkeydown=e=>{
+        if(['ArrowUp','ArrowDown'].includes(e.key)){
+          e.preventDefault();move(i,i+(e.key==='ArrowUp'?-1:1));
+        }
+      };
+      grip.onpointerdown=e=>{
+        if(!e.isPrimary||e.button!==0||this._busy)return;
+        grip.setPointerCapture(e.pointerId);
+        let to=i;
+        const clear=()=>{delete rows[to].dataset.drop;row.classList.remove('dragging');grip.onpointermove=grip.onpointerup=null;};
+        grip.onlostpointercapture=clear;
+        row.classList.add('dragging');
+        grip.onpointermove=ev=>{
+          if(ev.pointerId!==e.pointerId)return;
+          delete rows[to].dataset.drop;
+          to=rows.findIndex(r=>ev.clientY<r.getBoundingClientRect().bottom);
+          if(to<0)to=rows.length-1;
+          if(to!==i)rows[to].dataset.drop=to<i?'before':'after';
+        };
+        grip.onpointerup=ev=>{if(ev.pointerId===e.pointerId){clear();move(i,to);}};
+      };
+    });
+    root.querySelector('[data-cancel-order]').onclick=()=>{if(!this._busy){this._sceneOrder=null;this._render();}};
+    root.querySelector('[data-save-order]').onclick=async()=>{
+      if(this._busy)return;
+      this._busy=true;this._error='';
+      try{
+        const result=await this._ws('room_scene',{entry_id:entry.id,version:order.version,operation:'reorder',order:order.items.map(s=>s.id)});
+        Object.assign(entry,result);
+        if(this._sceneOrder===order)this._sceneOrder=null;
+      }catch(e){this._error=String(e.message||e);}
+      finally{this._busy=false;this._render();}
+    };
+  },
   _roomScenes(){
     if(!this._entry||!this._zones.length)return `<div class="card"><h1>${this._html("LightLayer scenes")}</h1><p>${this._html("Add a light before creating a scene.")}</p><button class="btn" data-global="lights">${this._html("Lights")}</button></div>`;
-    const rooms=new Map(),roles=new Set(),scenes=this._entry.room_scenes||[];
+    const rooms=new Map(),roles=new Set(),all=this._entry.room_scenes||[],scenes=all.filter(s=>!s.targets);
     for(const z of this._zones){
       const id=this._entry.entity_areas?.[z.key];
       rooms.set(id?'area:'+id:'zone:'+z.key,id?this._areas.find(a=>a.id===id)?.name||id:z.name);
@@ -40,38 +318,76 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     if(this._sceneController!==this._entryId){
       this._sceneController=this._entryId;this._sceneEdit=null;this._sceneResult=null;
+      this._sceneOrder=null;
     }
+    if(this._sceneOrder)return this._sceneOrderView();
     if(!rooms.has(this._sceneRoom))this._sceneRoom=rooms.keys().next().value;
     const room=this._sceneRoom,d=this._sceneEdit,res=this._sceneResult;
     Object.keys(d?.roles||{}).forEach(r=>roles.add(r));
     const numbers=(v,r='')=>['brightness','kelvin'].map(k=>`<label class="field">${k==='brightness'?this._html("Brightness (%)"):this._html("Temperature (K)")}<input type="number" data-scene-value="${k}" data-scene-role="${esc(r)}" min="${k==='brightness'?0:1800}" max="${k==='brightness'?100:10000}" value="${esc(v[k])}"></label>`).join('');
-    const button=(op,label,id='')=>`<button class="btn" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
+    const button=(op,label,id='')=>`<button class="btn${op==='targeted'||op==='save'?' primary':''}" data-scene-op="${op}" data-id="${esc(id)}" ${this._busy?'disabled':''}>${esc(label)}</button>`;
     return `<div class="page-title"><h1>${this._html("LightLayer scenes")}</h1></div><section class="card" data-room-scenes>
+      ${!d?`<div class="inline">${button('targeted',this._t("New scene"))} ${all.filter(s=>s.targets).length>1?button('order',this._t("Scene order")):''}</div>
+      <p class="hint">${this._html("New scenes start at the bottom of the list.")}</p>
+      ${this._rankedScenes().map(s=>`<div class="row scene-row" role="group" aria-label="${esc(s.name)}"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(s.scope==='all'?this._t("Entire controller"):s.scope?.startsWith('area:')?this._areaName(s.scope.slice(5))||s.scope:Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
+        <div class="inline">${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}
+        <span data-scene-running="${esc(s.id)}" hidden><b></b> ${button('stop',this._t("Stop"),s.id)}</span>
+        ${button('edit',this._t("Edit"),s.id)}</div></div>`).join('')}`:''}
+      ${!d?.targets?`<h2>${this._html("Room presets")}</h2>
       <p class="hint">${this._html("Choose a room to preview or apply a scene. A star runs a favorite in this room.")}</p>
       <label class="field">${this._html("Room")}<select data-scene-room>${[...rooms].map(([id,name])=>`<option value="${esc(id)}" ${room===id?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
-      ${d?`<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
+`:''}
+      ${d?`${d.targets?this._sceneEditor(d,button):`<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
       <p class="hint">${this._html("Default for all bulbs. Set brightness to 0 for OFF. Role values override these defaults.")}</p>
       <div class="grid">${numbers(d)}</div>
       ${[...roles].map(r=>`<label class="zone-check"><input type="checkbox" data-use-role="${esc(r)}" ${d.roles[r]?'checked':''}>${esc(r)}</label>${d.roles[r]?`<div class="grid">${numbers(d.roles[r],r)}</div>`:''}`).join('')}
       <label class="zone-check"><input type="checkbox" data-scene-favorite ${d.favorites.includes(room)?'checked':''}>${this._html("Favorite in this room")}</label>
+`}
       <div class="inline">${button('preview',this._t("Preview"))}${button('save',this._t("Save"))}${button('cancel',this._t("Cancel"))}${d.id?button('delete',this._t("Delete")):''}</div>`:
-      `<div class="inline">${scenes.filter(s=>s.favorites.includes(room)).map(s=>button('apply','★ '+s.name,s.id)).join('')}${button('new',this._t("New scene"))}</div>
-      ${scenes.map(s=>`<div class="inline"><b>${esc(s.name)}</b>${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}${button('edit',this._t("Edit"),s.id)}</div>`).join('')}` }
-      ${res?`<div data-scene-result><p>${this._html("Output plan · unsupported values appear as —")}</p>
-      ${res.rows.map(x=>`<p>${esc(x.entity)} · ${esc(x.role||'')} · ${!x.available?this._html("Unavailable"):x.brightness===0?'OFF':(x.brightness??'—')+' % / '+(x.kelvin??'—')+' K'}</p>`).join('')}
+      `<div class="inline">${scenes.filter(s=>s.favorites.includes(room)).map(s=>button('apply','★ '+s.name,s.id)).join('')}${button('new',this._t("New room preset"))}</div>
+      ${scenes.map(s=>`<div class="inline"><b>${esc(s.name)}</b>${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}${button('edit',this._t("Edit"),s.id)}${button('convert',this._t("New scene"),s.id)}</div>`).join('')}` }
+      ${res?.conflicts?`<dialog aria-labelledby="scene-warning-title" data-scene-warning style="max-width:min(440px,84vw);color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:14px">
+        <b id="scene-warning-title">${esc(all.find(s=>s.id===res.scene_id)?.name)} · ${this._html("Blocked by a higher priority scene")}</b>
+        ${Object.values(res.conflicts).map(c=>`<p>${esc(c.light)} → ${esc(c.scene)} ${c.override?this._html("Temporary override"):''}</p>`).join('')}
+        <p>${this._html("Override only for this run. Saved priorities will not change.")}</p>
+        <div class="inline">${button('dismiss',this._t("Cancel"))}
+        ${res.available?button('available',this._t("Apply to available lights"),res.scene_id):''}
+        ${button('override',this._t("Override temporarily"),res.scene_id)}</div></dialog>`:''}
+      ${res&&!res.conflicts?`<div data-scene-result>
+      ${Object.values(res.blocked_by||{}).map(c=>`<p>${esc(c.light)} → ${esc(c.scene)}</p>`).join('')}<p>${this._html("Output plan · unsupported values appear as —")}</p>
+      ${res.rows.map(x=>`<p>${esc(x.entity)} · ${esc(x.role||'')} · ${!x.available?this._html("Unavailable"):x.brightness===0?'OFF':(x.brightness??'—')+' % / '+(x.kelvin??'—')+' K'} ${esc(x.rgb?.join(', ')||x.effect||'')} ${x.fade!=null?esc(x.fade)+' s':''}</p>`).join('')}
       <p>${this._html("Missing roles")} · ${esc(res.missing.join(', ')||'—')}</p><p>${this._html("Skipped")} · ${esc(res.skipped.join(', ')||'—')}</p></div>`:''}</section>`;
+  },
+  _sceneStatus(){
+    if(this._mode!=='scenes')return;
+    const info=Object.values(this._hass.states).find(s=>s.attributes?.controller_id===this._entryId&&Object.hasOwn(s.attributes,'active_scene_id'))?.attributes;
+    for(const item of this.shadowRoot.querySelectorAll('[data-scene-running]')){
+      const id=item.dataset.sceneRunning,waiting=info?.waiting_scene_ids?.includes(id);
+      item.hidden=!waiting&&!info?.active_scene_ids?.includes(id)&&info?.active_scene_id!==id;
+      const title=waiting?this._t("Waiting for priority"):info?.override_scene_ids?.includes(id)?this._t("Temporary override"):this._t("Active");
+      if(item.querySelector('b').textContent!==title)item.querySelector('b').textContent=title;
+    }
   },
   _bindRoomScenes(){
     const root=this.shadowRoot.querySelector('[data-room-scenes]');if(!root)return;
+    if(root.hasAttribute('data-order'))return this._bindSceneOrder(root);
+    this._sceneStatus();
+    const warning=root.querySelector('[data-scene-warning]');
+    if(warning){
+      warning.oncancel=()=>{this._sceneResult=null;};
+      warning.showModal();
+    }
     const d=this._sceneEdit;
     root.oninput=e=>{
       const x=e.target,k=x.dataset.sceneValue,r=x.dataset.sceneRole;
+      if(d?.targets&&x.hasAttribute('data-plan-field')&&x.tagName==='INPUT'&&x.dataset.planField!=='source')this._editSceneField(x,d);
       if(k)(r?d.roles[r]:d)[k]=x.value===''?null:Number(x.value);
       if(x.hasAttribute('data-scene-name'))d.name=x.value;
       if(k||x.hasAttribute('data-scene-name')){this._sceneResult=null;root.querySelector('[data-scene-result]')?.remove();}
     };
     root.onchange=e=>{
       const x=e.target,r=x.dataset.useRole;
+      if(d?.targets&&!x.hasAttribute('data-scene-name'))return this._editSceneField(x,d);
       if(x.hasAttribute('data-scene-room'))this._sceneRoom=x.value;
       else if(r){if(x.checked)d.roles[r]={brightness:d.brightness,kelvin:d.kelvin};else delete d.roles[r];}
       else if(x.hasAttribute('data-scene-favorite'))d.favorites=x.checked?[...d.favorites,this._sceneRoom]:d.favorites.filter(a=>a!==this._sceneRoom);
@@ -81,17 +397,40 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     for(const b of root.querySelectorAll('[data-scene-op]'))b.onclick=async()=>{
       if(this._busy)return;
       const op=b.dataset.sceneOp,id=b.dataset.id,entry=this._entry,scene=entry.room_scenes?.find(s=>s.id===id);
+      const conflict=['available','override'].includes(op)?{operation:'apply',conflict_choice:op,blockers:Object.keys(this._sceneResult?.conflicts||{})}:{};
       this._sceneResult=null;this._message='';this._error='';
-      if(op==='new')this._sceneEdit={name:'',brightness:60,kelvin:3000,roles:{},favorites:[]};
+      if(op==='dismiss'){this._render();return;}
+      if(op==='order'){
+        this._sceneOrder={version:entry.scene_version||'',items:this._rankedScenes()};
+        this._render();return;
+      }
+      if(op==='targeted'||op==='convert'){
+        this._sceneEdit={name:'',targets:{},duration_mode:'hold',finish:'restore',seconds:900,source:'',match:'on',on_start:'',on_end:''};
+        if(op==='convert'){
+          const row=v=>({mode:v.brightness?'white':'off',brightness:v.brightness||100,kelvin:v.kelvin,fade:1});
+          for(const z of this._zones){
+            const area=entry.entity_areas?.[z.key];
+            if((area?'area:'+area:'zone:'+z.key)!==this._sceneRoom)continue;
+            const outputs={};
+            for(const id of z.lights||[]){
+              const role=z.per_light?.[id]?.role;
+              if(role&&scene.roles[role])outputs[id]=row(scene.roles[role]);
+            }
+            this._sceneEdit.targets[z.key]={...row(scene),outputs};
+          }
+        }
+      }
+      else if(op==='capture')this._sceneCapture(d);
+      else if(op==='new')this._sceneEdit={name:'',brightness:60,kelvin:3000,roles:{},favorites:[]};
       else if(op==='edit')this._sceneEdit=this._clone(scene);
       else if(op==='cancel')this._sceneEdit=null;
       else{
         if(op==='delete'&&!window.confirm(this._t("Delete this LightLayer scene?")))return;
         this._busy=true;
         try{
-          const result=await this._ws('room_scene',{entry_id:entry.id,version:entry.scene_version||'',operation:op,scene_id:id||d?.id||'',room:this._sceneRoom,scene:d||scene||{}});
+          const result=await this._ws('room_scene',{entry_id:entry.id,version:entry.scene_version||'',operation:op,scene_id:id||d?.id||'',room:this._sceneRoom,scene:d||scene||{},...conflict});
           if(result.room_scenes){Object.assign(entry,result);this._sceneEdit=null;}
-          else this._sceneResult=result;
+          else if(op!=='stop')this._sceneResult=result;
         }catch(e){this._error=String(e.message||e);}
         finally{this._busy=false;}
       }
@@ -641,6 +980,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelectorAll('[data-gesture-mode]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.gestureMode,true,x.value)));
     this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));
     this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindGuide();this._bindStarter();this._bindBuilder();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
+    const grouping=this.shadowRoot.querySelector('[data-overview-grouping]');
+    if(grouping)this._bindOverviewGroups(grouping.value);
+    if(grouping)grouping.onchange=()=>{
+      const key=this._overviewPreference();
+      this._groupPreferences.set(key,grouping.value);
+      try{localStorage.setItem(key,grouping.value);}catch{}
+      this._render();
+    };
     this.shadowRoot.querySelectorAll('[data-view-filter]').forEach(bar=>{bar.querySelectorAll('input,select').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',()=>this._applyViewFilter(bar)));this._applyViewFilter(bar);});
     this.shadowRoot.querySelectorAll('[data-import-controller]').forEach(x=>x.addEventListener('change',()=>this._importBackup(x)));
     this.shadowRoot.querySelectorAll('[data-global]').forEach(x=>x.addEventListener('click',()=>{if(x.dataset.libraryTab)this._switchLibraryTab=x.dataset.libraryTab;this._global(x.dataset.global);}));
@@ -666,7 +1013,23 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
       if(x.dataset.field==='area_id')this._setAreaSelection(x.value);
       else this._draft[x.dataset.field]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
-      if(x.dataset.field==='lighting_type')this._error='';this._dirty=true;if(['hide_managed_lights','hide_managed_relays','area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume','external_policy','external_on','external_off','external_brightness','external_temperature'].includes(x.dataset.field))this._render();else this._updateSave();}));
+      this._dirty=true;
+      if(x.dataset.field==='lighting_type')this._error='';
+      // These scalar values affect only the saved settings, never the light preview.
+      if(['verify_attempts','verify_timeout','verify_brightness_tolerance','verify_kelvin_tolerance','scheme_hold_minutes'].includes(x.dataset.field)){
+        this._syncSaveBar();
+        return;
+      }
+      if(x.dataset.field==='verify_outputs'||x.dataset.field==='scheme_resume'){
+        const verify=x.dataset.field==='verify_outputs';
+        const group=this.shadowRoot.querySelector(verify?'[data-verification-fields]':'[data-hold-fields]');
+        if(group){
+          group.hidden=verify?!x.checked&&!(this._draft.lights.length&&this._externalModes().includes('enforce')):x.value!=='timed';
+          this._syncSaveBar();
+          return;
+        }
+      }
+      if(['hide_managed_lights','hide_managed_relays','area_id','entity_behavior','lighting_type','scheme_id','schedule_mode','set_color_temperature','default_when_enabled','verify_outputs','scheme_resume','external_policy','external_on','external_off','external_brightness','external_temperature'].includes(x.dataset.field))this._render();else this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-recipe-policy]').forEach(x=>x.addEventListener('change',()=>{
       const link=(this._draft.recipe_links||[]).find(l=>l.group===x.dataset.recipePolicy);if(!link)return;
       if(x.value==='auto'&&!window.confirm(this._t("Automatically apply compatible library mapping updates when the overview or switch library is opened? The controller may reload and active timers may stop."))){x.value=link.policy;return;}

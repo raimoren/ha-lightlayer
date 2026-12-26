@@ -66,7 +66,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except Exception:
             _LOGGER.warning("Could not load LightLayer activity", exc_info=True)
         journals[entry.entry_id] = activity
+    from .scene_runtime import SceneRuntime
+    manager = SceneRuntime(hass,entry)
+    hass.data[DOMAIN].setdefault('scene_runtime',{})[entry.entry_id] = manager
+    entry.async_on_unload(manager.close)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    manager.configure()
     try:
         await async_sync_visibility(hass)
     except Exception:

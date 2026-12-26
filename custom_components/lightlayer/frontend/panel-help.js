@@ -634,12 +634,14 @@ const HELP_SELECTS = [
     }],
 ];
 
+let sentenceSegmenter;
 function helpParagraphs(message) {
   // Retain short, focused prose; use sentence boundaries for longer localized
   // descriptions. The fallback keeps abbreviations and decimal values intact.
   if (message.length <= 130) return [message];
   if (typeof Intl.Segmenter === 'function') {
-    return [...new Intl.Segmenter(undefined,{granularity:'sentence'}).segment(message)]
+    sentenceSegmenter ??= new Intl.Segmenter(undefined,{granularity:'sentence'});
+    return [...sentenceSegmenter.segment(message)]
       .map(part=>part.segment.trim()).filter(Boolean);
   }
   return message.split(/(?<=[.!?])\s+(?=[\p{Lu}])/u).filter(Boolean);

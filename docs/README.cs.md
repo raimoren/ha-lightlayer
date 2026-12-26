@@ -14,7 +14,7 @@ LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovlád
 
 **[LightLayer 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) je nejnovější stabilní verze.** Tato komunitní integrace vyžaduje Home Assistant 2026.12.0 nebo novější. Než přidáte další světla, vyzkoušejte si ovládání jednoho z nich se svými zařízeními. Projekt používá licenci [Apache 2.0](../LICENSE). Viz [NOTICE](../NOTICE) a [informace o licencích a závislostech](LICENSING.md).
 
-**1.1.0 RC4** je dostupná jako [předběžná verze](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc4).
+**1.1.0 RC5** je dostupná jako [předběžná verze](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc5).
 
 ![Přehled osvětlení — simulovaná data](screenshots/overview-cs.webp)
 

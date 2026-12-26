@@ -155,6 +155,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._output_repair_task = None
         self._attr_unique_id = f'{DOMAIN}_{entry_id}_{settings.get("key", "l1")}'
         self._attr_name = settings.get('name', 'Smart lights')
+        self._scene_owner = None
         self._desired_on = False
         self._needs_adopt = settings.get('startup_policy', 'adopt') == 'adopt'
         self._brightness_pct = int(settings['day_brightness'])
@@ -233,6 +234,8 @@ class SmartZone(LightEntity, RestoreEntity):
             return
         self._settings['management_enabled'] = enabled
         if not enabled:
+            if self._scene_owner:
+                self._scene_owner.interrupt(self,'paused')
             self._cancel_occupancy_limit()
             self._wake_test.interrupt()
             self._color_effect.stop('paused')
@@ -836,6 +839,8 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('scheme_override_resumed', reason=reason)
 
     def _refresh_scheme(self, *, force=False):
+        if self._scene_owner:
+            return False
         if self._color_effect.task:
             return False
         if not self.management_enabled or self._wake_test.running:
@@ -1068,6 +1073,8 @@ class SmartZone(LightEntity, RestoreEntity):
             affected = self._sleep_service_targets(data,domain)
             if domain=='scene' and service=='apply': affected.update(set(data.get('entities',{})) & set(self._lights+self._relay_outputs))
             if affected and not (self._behaviors.own(context) or self._sleep_own_context(context)):
+                if self._scene_owner:
+                    self._scene_owner.interrupt(self,'external_service')
                 self._wake_test.interrupt()
                 if self._color_effect.target in affected:
                     self._color_effect.stop('off' if service=='turn_off' else 'manual')
@@ -1199,7 +1206,11 @@ class SmartZone(LightEntity, RestoreEntity):
             self._needs_adopt = False
             self._record('adopted_after_startup')
         pending = self._active_task and not self._active_task.done()
-        if pending and not own and eid in self._lights and after is not None and after.state == STATE_OFF and before is not None and before.state == STATE_ON and self._desired_on:
+        expected_off = getattr(self,'_scene_outputs',{}).get(eid,{}).get('brightness')==0
+        if (pending and not own and not expected_off and eid in self._lights and after is not None
+                and after.state == STATE_OFF and before is not None and before.state == STATE_ON and self._desired_on):
+            if self._scene_owner:
+                self._scene_owner.interrupt(self,'external')
             # A real ON -> OFF during an ON command means a newer external decision.
             self._generation += 1
             self._active_task.cancel()
@@ -1227,6 +1238,8 @@ class SmartZone(LightEntity, RestoreEntity):
             if settled and (changed or attrs):
                 self._external.observe(eid, intent, after)
             if not intent or (settled and differences(self._settings, intent, after)):
+                if self._scene_owner and (changed or attrs):
+                    self._scene_owner.interrupt(self,'external')
                 self._external_hold(attrs, 'external_report')
         self._check_output_intents()
         self._reconcile_idle(force=changed)
@@ -2038,6 +2051,8 @@ class SmartZone(LightEntity, RestoreEntity):
             else: self._behaviors.interrupt(reason)
         if avoid_startup and self._needs_adopt:
             return
+        if self._scene_owner and reason!='scene' and self._scene_owner.interrupt(self,reason):
+            return
         self._color_effect.stop('new_command' if desired_on else 'off')
         self.cancel_sleep_fade(reason)
         active = self._schedule_values()
@@ -2095,6 +2110,8 @@ class SmartZone(LightEntity, RestoreEntity):
         if self._lights and self._relay_outputs:
             total += float(self._settings.get('relay_on_settle_ms', 500)) / 1000
         longest = fade if slow_off else max((fade_duration(self._settings, eid, desired_on, fade) for eid in self._lights), default=fade)
+        if scene_outputs:
+            longest = max(longest,fade)
         extra = max((float(self._settings.get("per_light", {}).get(eid, {}).get("extra_delay_ms", 0))/1000 for eid in self._lights), default=0)
         if slow_off:
             # Estimate includes staggered targets and relay sequencing; actual completion
@@ -2174,7 +2191,7 @@ class SmartZone(LightEntity, RestoreEntity):
                     spacing = float(self._settings.get('delay_ms', 0)) / 1000
                     duration = max((i * spacing + float(
                         self._settings.get('per_light', {}).get(light, {}).get('extra_delay_ms', 0)) / 1000
-                        + (fade if generation == self._slow_off_generation else fade_duration(self._settings, light, False, fade))
+                        + (fade if generation == self._slow_off_generation else getattr(self,"_scene_outputs",{}).get(light,{}).get("fade",fade_duration(self._settings, light, False, fade)))
                         for i, light in enumerate(reversed(self._lights) if self._settings.get('reverse_off', True)
                                                    else self._lights)), default=0)
                     remaining = duration - (time.monotonic() - started)
@@ -2357,7 +2374,15 @@ class SmartZone(LightEntity, RestoreEntity):
         override = self._scheme_color_override
         apply_color = (override[1] if override and override[0] == generation
                        else self._settings.get('set_color_temperature', True))
-        if color_temp and apply_color:
+        if value.get('raw'):
+            target_b, target_k = value['brightness'],value['kelvin']
+            if dimmable:
+                attrs['brightness_pct'] = target_b
+        if value.get('rgb_color'):
+            attrs['rgb_color'] = value['rgb_color']
+        elif value.get('effect'):
+            attrs['effect'] = value['effect']
+        elif color_temp and apply_color and not value.get('no_white'):
             attrs['color_temp_kelvin'] = int(clamp(target_k, *kelvin_bounds(state)))
         return target_b, attrs
 
@@ -2443,6 +2468,8 @@ class SmartZone(LightEntity, RestoreEntity):
             async with asyncio.TaskGroup() as group:
                 for index, target in enumerate(targets):
                     scene = getattr(self,'_scene_outputs',{}).get(target)
+                    if getattr(self,'_scene_outputs',None) and not scene:
+                        continue
                     on = desired and (not scene or bool(scene['brightness']))
                     group.create_task(self._apply_one(target, on, fade,
                                                        index * spacing, generation))
@@ -2731,7 +2758,8 @@ class SmartZone(LightEntity, RestoreEntity):
             tuning = self._settings.get('per_light', {}).get(entity_id, {})
             slow_off = not desired and generation == self._slow_off_generation
             if not slow_off:
-                fade = fade_duration(self._settings, entity_id, desired, fade)
+                fade = getattr(self,'_scene_outputs',{}).get(entity_id,{}).get(
+                    'fade',fade_duration(self._settings, entity_id, desired, fade))
             wait = max(0, sequence_delay + float(tuning.get('extra_delay_ms', 0)) / 1000)
             if wait and self._press_trace.get():
                 self._record('output_spacing', publish=False, light=entity_id, duration_ms=round(wait*1000))

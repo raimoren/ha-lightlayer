@@ -3622,14 +3622,28 @@ async def ws_room_scene(hass, connection, msg):
         if data.get('scene_version','') != msg['version']:
             raise ValueError('Scenes changed. Refresh first.')
         op, sid = msg['operation'], msg.get('scene_id','')
-        if op in ('save','delete'):
+        from .scene_runtime import runtime
+        manager = runtime(hass,entry.entry_id)
+        if op=='stop' and manager:
+            if manager.active and manager.active['id']==sid:
+                manager.stop('panel')
+            result = dict(rows=[],missing=[],skipped=[])
+        elif op in ('save','delete'):
+            if manager and manager.active and sid==manager.active['id']:
+                raise ValueError('Stop the active scene before editing it')
             scenes = edit_scenes(data,op,sid,msg.get('scene',{}))
             result = dict(room_scenes=scenes,scene_version=uuid4().hex)
             hass.config_entries.async_update_entry(entry,options={**entry.options,**result})
+            if manager:
+                manager.configure()
         elif op in ('preview','apply'):
-            scene = (normalize_scene(msg.get('scene',{}),sid) if op=='preview' else
+            scene = (normalize_scene(msg.get('scene',{}),sid,_channels(entry)) if op=='preview' else
                      next((s for s in data.get('room_scenes',[]) if s['id']==sid),None))
-            if not scene or not msg.get('room'):
+            if scene and scene.get('targets') and manager:
+                result = manager.prepare(scene)[1] if op=='preview' else manager.start(scene['id'],'panel')
+                connection.send_result(msg['id'],result)
+                return
+            if not scene or scene.get('targets') or not msg.get('room'):
                 raise ValueError('Select a scene and a room')
             rows, skipped = [], []
             for zone in hass.data.get(DOMAIN,{}).get(entry.entry_id,[]):

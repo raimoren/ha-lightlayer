@@ -110,3 +110,18 @@ Na úvodní stránce lze načíst zálohu JSON nebo spustit průvodce. Zvolte vi
 Pokud je nastaven jen jednoduchý stisk, rozpoznaný dvojstisk nebo dlouhý stisk provede stejnou akci jednou. Vlastní přiřazení mají přednost. U tlačítek hlásících stisk i uvolnění vyberte aktivní hranu a práh dlouhého stisku (100–5000 ms). Dřívější uvolnění znamená krátký stisk. Nula zachová okamžitou odezvu. U zařízení hlásících pouze výsledné gesto rozhoduje o délce zařízení.
 
 V aktivitě obnovte historii a rozbalte časování stisku. Časy začínají přijetím vstupu. Porovnejte rozpoznání gesta, čekání na relé a odeslání povelu s odpovědí HA. Doba přechodu je požadovaná hodnota. HA může ohlásit zapnutí před koncem přechodu nebo nepředat údaje pro spárování odpovědi.
+
+## Scény a automatizace
+
+V sekci **Scény LightLayeru** zvolte **Nová scéna**. Vyberte světla i z různých místností. Začít můžete s předvolbou, ručně nebo zachycením aktuálních hodnot z HA. Zachycení přepíše rozpracované hodnoty vybraných světel. U více žárovek mají individuální nastavení přednost. Volba „Ponechat beze změny“ žárovku vynechá. Barvy a efekty závisejí na tom, co zařízení hlásí do HA. Náhled neodesílá povely. Starší předvolby místností můžete použít jako základ nové scény pro vybranou místnost.
+
+Příklad pro projektor
+
+1. Pojmenujte scénu Cinema. Vyberte světla, nastavte jas a barvy a zkontrolujte náhled.
+2. Vyberte **Ponechat aktivní** a **Obnovit předchozí stav**. V sekci **Automatizace scény** zadejte například `switch.projektor` a aktivní stav `on`. U přehrávače lze použít třeba `playing`.
+3. Volitelně zvolte automatizace pro spuštění a ukončení. Musí být zapnuté a splnit vlastní podmínky.
+4. Uložte scénu. Přechod do zadaného stavu ji spustí. Přechod do jiného známého stavu ji ukončí. Nedostupnost zařízení se ignoruje. Samotné uložení ani načtení scény nepřepne světla.
+
+V jedné instanci může být aktivní jedna cílená scéna. Režim **Použít jednou** po odeslání povelů skončí bez obnovy. Režim **Do dalšího povelu** ukončí další akce na cílovém světle. Dočasná a trvalá scéna blokují běžné změny podle pohybu a profilu. Ruční povel má přednost a dotčené světlo se neobnovuje přes něj. Při ukončení lze obnovit známý předchozí stav, použít aktuální profil, zhasnout nebo ponechat hodnoty. Aktivní stav a snímky se při restartu zahodí.
+
+V HA použijte `scene.turn_on` nebo `select.select_option` s entitou **LightLayer Scene**. Atribut `options` nabízí uložené názvy a `—` pro ukončení. Starší předvolby bez konkrétních cílů zůstávají v panelu. Pro automatizace sledujte událost `lightlayer_scene_changed` s údaji `entry_id`, `scene_id`, `name`, `phase` (`started` nebo `ended`) a `reason`. Událost popisuje změnu scény, fyzické rozsvícení tím není potvrzené.

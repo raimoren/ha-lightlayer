@@ -1,11 +1,14 @@
 /* LightLayer panel styles, kept separate to reduce the entry module size. */
 export const STYLES = `
-[data-order] ol,[data-list-order] ol{padding:0}
-[data-list-order]{margin:8px 0 12px}
-[data-list-order]>summary{cursor:pointer;font-size:14px;font-weight:600;min-height:36px;padding:9px 0}
-[data-list-order][open]{background:var(--card-background-color,#20232b);border:1px solid var(--lightlayer-line);border-radius:12px;padding:4px 12px 12px}
-[data-list-order] ol{max-height:46vh;overflow:auto;margin:8px 0 12px;padding:4px;scroll-padding:4px}
-[data-list-order] [data-rank]{padding:5px 0;font-size:14px}
+[data-order] ol{padding:0}
+[data-overview-group]>h3{display:flex;align-items:center}
+.overview-grip::before{content:"⠿"}
+.overview-grip{touch-action:none;cursor:grab;user-select:none;flex:none;width:32px;height:36px;border:0;border-radius:8px;font-size:21px;background:transparent;color:var(--secondary-text-color,#aaa)}
+.overview-grip:is(:hover,:focus-visible){color:var(--primary-color);background:var(--divider-color)}
+[data-moving]{opacity:.64;outline:1px dashed var(--primary-color)}
+[data-drop-target]{outline:2px solid var(--primary-color);outline-offset:-2px;border-radius:10px}
+dialog.move-options{width:min(360px,92vw)}
+.move-options .quick-link{margin-top:16px}
 [data-rank]{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:10px 0;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere}
 [data-rank] .btn{min-width:40px;padding:8px;min-height:42px}
 [data-rank] [data-grip]{touch-action:none;cursor:grab;font-size:20px;user-select:none}

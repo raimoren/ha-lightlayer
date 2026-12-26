@@ -12,7 +12,7 @@ export function guidedView(esc){return {
       <p><label><input type="checkbox" data-builder="dynamic" ${o.dynamic?'checked':''}> ${this._html("All lights including future additions")}</label></p>
       ${o.dynamic?'':`<div class="grid cols2">${this._zones.map(z=>`<label><input type="checkbox" data-view-light="${esc(z.key)}" ${o.keys.includes(z.key)?'checked':''} ${this._entry.light_entity_ids?.[z.key]?'':'disabled'}> ${esc(z.name)}</label>`).join('')}</div>`}
       <p>${btn('preview',this._html("Preview view"))}</p>
-      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.0rc5</code></p>`}
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.0rc6</code></p>`}
       ${b.view?`<section id="view-review">
         <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
         <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
@@ -73,7 +73,7 @@ export function guidedView(esc){return {
     try{
       const result=await this._ws('dashboard_view',{entry_id:b.id,operation:op,options,...(write?{dashboard,confirmed:true,preview:undo?b.receipt.view:b.view}:{})});
       if(result.registered&&!customElements.get('lightlayer-household-card')){
-        try{await import('./household-card.js?v=1.1.0rc5');}catch{/* Export remains usable. */}
+        try{await import('./household-card.js?v=1.1.0rc6');}catch{/* Export remains usable. */}
       }
       if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
       if(write)b.view=null;
@@ -298,9 +298,9 @@ export function guidedView(esc){return {
       target.textContent=this._t("Cannot resolve this day. Check the schedule and retry.");
     }finally{button.disabled=false;}
   },
-  async _lightLibrary(){
+  async _lightLibrary(browse=false){
     if(!this._hass?.user?.is_admin||this.shadowRoot.querySelector('[data-light-library]'))return;
-    const draft=this._draft,ids=[...draft.lights],dialog=document.createElement('dialog');
+    const draft=this._draft,ids=browse?[]:[...draft.lights],dialog=document.createElement('dialog');
     dialog.className='import-dialog';dialog.dataset.lightLibrary='';
     dialog.setAttribute('aria-labelledby','light-library-title');
     dialog.innerHTML=`<header class="import-header"><h2 id="light-library-title">${this._html("Light Library")}</h2>
@@ -332,7 +332,7 @@ export function guidedView(esc){return {
       <section data-lib-detail></section>`;
     const q=s=>body.querySelector(s),output=q('[data-lib-output]'),query=q('[data-lib-search]'),select=q('[data-lib-model]');
     output.parentElement.hidden=!ids.length;
-    const pin=()=>draft.per_light?.[output.value]?.library_reference;
+    const pin=()=>draft?.per_light?.[output.value]?.library_reference;
     const change=ref=>{
       if(draft!==this._draft||!draft.lights.includes(output.value))return;
       if(pin()&&!window.confirm(this._t("Change the saved reference for this bulb? Manual settings stay unchanged.")))return;

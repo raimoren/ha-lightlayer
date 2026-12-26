@@ -5,7 +5,7 @@ from .logic import scaled_profile, clamp
 from .light_capabilities import kelvin_bounds
 
 
-def normalize_scene(raw, scene_id):
+def normalize_scene(raw, scene_id, zones=()):
     def values(row):
         if not isinstance(row, dict):
             raise ValueError('Invalid scene values')
@@ -24,6 +24,10 @@ def normalize_scene(raw, scene_id):
     if not isinstance(favorites,list) or len(favorites)>40 or any(
             not isinstance(a,str) or not 1<=len(a)<=128 for a in favorites):
         raise ValueError('Invalid favorite rooms')
+    if 'targets' in raw:
+        from .scene_plan import normalize
+        return dict(id=scene_id or uuid4().hex,name=name.strip(),favorites=[],roles={},
+                    **normalize(raw,zones))
     return dict(id=scene_id or uuid4().hex, name=name.strip(), **values(raw),
                 roles={r:values(v) for r,v in roles.items()}, favorites=list(dict.fromkeys(favorites)))
 
@@ -41,7 +45,10 @@ def edit_scenes(data, operation, scene_id, raw):
         return [s for s in scenes if s['id']!=scene_id]
     if operation != 'save' or (not scene_id and len(scenes)>=40):
         raise ValueError('Invalid operation or scene limit reached')
-    scene = normalize_scene(raw, scene_id)
+    scene = normalize_scene(raw, scene_id, data.get('managed_lights',[]))
+    if scene.get('source') and any(s['id']!=scene_id and s.get('source')==scene['source']
+                                    and s['match']==scene['match'] for s in scenes):
+        raise ValueError('This entity state already activates another scene')
     if any(s['id']!=scene_id and s['name'].casefold()==scene['name'].casefold() for s in scenes):
         raise ValueError('Scene name already exists')
     if scene_id:

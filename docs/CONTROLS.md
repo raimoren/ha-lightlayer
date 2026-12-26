@@ -257,3 +257,13 @@ Import a JSON backup on the welcome page or start guided setup. Choose visibilit
 When only a single press is assigned, a recognized double or long press runs it once. Explicit gestures keep their own actions. For momentary entities select the active edge and set the long press threshold (100–5000 ms). Release before the threshold for a short press. Zero keeps immediate response. Devices that send only a completed gesture decide the duration themselves.
 
 Open Activity and expand Press timing after refreshing history. Offsets start at the input callback. Compare the gesture decision, relay waits and outgoing request with matching HA reports. Transition time is requested duration. HA can report ON before a fade ends or omit the matching context entirely.
+
+## Scenes and automation
+
+Choose **LightLayer scenes → New scene**, select managed lights across rooms and preview their outputs. Start from a preset, enter values manually or capture the selected lights from HA. Capture replaces draft values. Individual bulbs override the light settings. Leave unchanged skips a bulb. RGB and effects depend on reported capabilities. Room presets can still run in a chosen room or seed a new targeted scene.
+
+For Cinema, choose **Keep active** and **Restore previous state**. Under **Scene automation**, enter the projector entity, for example `switch.projector`, and match `on` (or `playing` on a media player). Entering this state starts Cinema, leaving it stops Cinema. Unknown and unavailable states are ignored. Saving and loading do not replay actions. Optional start and end automations must be enabled and meet their own conditions.
+
+One targeted scene runs per controller. Apply once ends after dispatch without restoring. Until next action yields to the next command. Temporary and Keep active suppress ordinary motion and profile changes. A manual command wins over restoration for the affected light. End options restore known prior values, apply the current profile, turn off or release control. Active sessions and snapshots are discarded at restart.
+
+Call `scene.turn_on` on a targeted scene or use `select.select_option` on **LightLayer Scene**. Its `options` attribute contains the names and `—` to stop. Portable presets without fixed targets remain separate. The event `lightlayer_scene_changed` includes `entry_id`, `scene_id`, `name`, `phase` (`started` or `ended`) and `reason`. These events describe session changes and cannot confirm physical illumination.

@@ -1,0 +1,151 @@
+"""Scene lifecycle with real LightLayer output planning and a simulated HA boundary."""
+import asyncio
+import sys
+from types import SimpleNamespace as NS
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import Mock, patch
+
+from test_runtime import DEFAULTS, DOMAIN, FakeHA, SmartZone
+from lightlayer_runtime_test.panel_api import ws_room_scene
+from lightlayer_runtime_test.room_scenes import edit_scenes
+from lightlayer_runtime_test.scene_runtime import SceneRuntime
+from lightlayer_runtime_test.scene_plan import IDLE
+from lightlayer_runtime_test.rule_actions import _execute
+
+
+class TestSceneAutomation(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.h = h = FakeHA()
+        self.zones = zones = [SmartZone(h,'demo',dict(DEFAULTS,key=k,name=k,lights=['light.'+k],
+                            verify_outputs=False,fade_in=0,fade_out=0)) for k in ('a','b')]
+        h.data[DOMAIN]['demo'] = zones
+        h.entry.data = dict(managed_lights=[z._settings for z in zones])
+        h.states['light.a'] = NS(state='on',attributes=dict(supported_color_modes=['rgb'],
+            color_mode='rgb',rgb_color=[11,22,33],brightness=102,effect_list=['Fire']))
+        h.states['light.b'] = NS(state='off',attributes=dict(supported_color_modes=['color_temp']))
+        for eid in ['automation.begin','automation.end','switch.projector']:
+            h.states[eid] = NS(state='off' if eid.startswith('switch') else 'on',attributes={})
+        self.raw = dict(name='Cinema',duration_mode='hold',finish='restore',source='switch.projector',
+            on_start='automation.begin',on_end='automation.end',targets={
+                'a':dict(mode='rgb',rgb='#2200ff',brightness=15,fade=0),
+                'b':dict(mode='white',brightness=20,kelvin=3100,fade=0)})
+        self.m = SceneRuntime(h,h.entry)
+        h.data[DOMAIN]['scene_runtime'] = {'demo':self.m}
+        self.addCleanup(self.m.close)
+        self.setup_scene()
+
+    def setup_scene(self,**kwargs):
+        self.h.entry.options['room_scenes'] = edit_scenes(self.h.entry.data,'save','',dict(self.raw,**kwargs))
+        self.m.configure()
+        self.sid = next(iter(self.m.scenes))
+
+    def change(self,value):
+        self.m.changed(NS(data=dict(entity_id='switch.projector',new_state=NS(state=value))))
+
+    async def settle(self):
+        await asyncio.gather(*(z._active_task for z in self.zones if z._active_task),return_exceptions=True)
+        await asyncio.sleep(0)
+
+    def calls(self, domain):
+        return [c.args[2] for c in self.h.services.async_call.call_args_list if c.args[0]==domain]
+
+    async def test_projector_round_trip(self):
+        self.h.services.async_call.assert_not_called()
+        self.change('on')
+        self.change('on')
+        self.change('unavailable')
+        self.change('on')
+        await self.settle()
+        out = {c['entity_id']:c for c in self.calls('light')}
+        self.assertEqual(out['light.a']['rgb_color'],[34,0,255])
+        self.assertNotIn('color_temp_kelvin',out['light.a'])
+        self.assertEqual(out['light.b']['color_temp_kelvin'],3100)
+        self.change('off')
+        await self.settle()
+        self.assertIsNone(self.m.active)
+        self.assertEqual([x['entity_id'] for x in self.calls('automation')],['automation.begin','automation.end'])
+        self.assertTrue(all(not x['skip_condition'] for x in self.calls('automation')))
+        self.assertEqual([x for x in self.calls('light') if x['entity_id']=='light.a'][-1]['rgb_color'],[11,22,33])
+        self.assertEqual([c.args[1]['phase'] for c in self.h.bus.async_fire.call_args_list
+                          if c.args[0]=='lightlayer_scene_changed'],['started','ended'])
+
+    async def test_manual_wins_and_stale_stop_ignored(self):
+        self.change('on')
+        await self.settle()
+        await self.zones[0].async_turn_off()
+        await self.settle()
+        self.assertFalse(self.m.active)
+        count = len(self.calls('light'))
+        self.change('off')
+        await self.settle()
+        self.assertEqual(len(self.calls('light')),count)
+        self.assertFalse(self.zones[0]._desired_on)
+
+    async def test_timer_and_gesture(self):
+        self.setup_scene(duration_mode='timer',seconds=10,finish='off')
+        with patch('lightlayer_runtime_test.scene_runtime.async_call_later',return_value=Mock()) as later:
+            await _execute(self.zones[0],dict(type='room_scene',room_scene_id=self.sid),'physical',0,True,None)
+        self.assertTrue(self.m.cancel)
+        later.call_args.args[2](None)
+        await self.settle()
+        self.assertTrue(all(not z._desired_on for z in self.zones))
+        self.assertIsNone(self.m.cancel)
+
+    async def test_selector_native_scene_and_effect(self):
+        with patch.dict(sys.modules,{'homeassistant.components.select':NS(SelectEntity=object),
+                 'homeassistant.components.scene':NS(Scene=object),'homeassistant.exceptions':NS(HomeAssistantError=Exception)}):
+            from lightlayer_runtime_test.select import SceneChoice
+            from lightlayer_runtime_test.scene import LightingScene
+            choice = SceneChoice(self.m)
+            self.assertEqual(choice.options,[IDLE,'Cinema'])
+            await choice.async_select_option('Cinema')
+            await self.settle()
+            self.assertEqual(choice.current_option,'Cinema')
+            await choice.async_select_option(IDLE)
+            await self.settle()
+            self.setup_scene(name='Fire',source='',duration_mode='once',targets={'a':dict(mode='effect',effect='Fire')})
+            self.assertEqual(choice.options,[IDLE,'Fire'])
+            await LightingScene(self.m,self.sid,'Fire').async_activate()
+            await self.settle()
+            await asyncio.sleep(0)
+            self.assertEqual(self.calls('light')[-1]['effect'],'Fire')
+            self.assertEqual(choice.current_option,IDLE)
+
+    async def test_preview_and_validation(self):
+        c = Mock()
+        await ws_room_scene(self.h,c,dict(id=1,entry_id='demo',version='',operation='preview',scene=self.raw))
+        self.assertEqual(len(c.send_result.call_args.args[1]['rows']),2)
+        self.h.services.async_call.assert_not_called()
+        for bad in [dict(on_start='script.other'),dict(targets={'missing':{}}),dict(seconds=-1),
+                    dict(targets={'a':dict(mode='rgb',rgb='!')}),dict(source='light.a')]:
+            with self.assertRaises(ValueError):
+                self.setup_scene(**bad)
+
+    async def test_cancelled_timer_cannot_stop_replacement(self):
+        self.setup_scene(duration_mode='timer')
+        other = self.h.entry.options['room_scenes'] = edit_scenes(
+            {**self.h.entry.data,**self.h.entry.options},'save','',dict(self.raw,name='Next',source=''))
+        self.m.configure()
+        with patch('lightlayer_runtime_test.scene_runtime.async_call_later',return_value=Mock()) as later:
+            self.change('on')
+        await self.settle()
+        self.m.start(other[1]['id'],'panel')
+        later.call_args.args[2](None)
+        self.change('off')
+        await self.settle()
+        self.assertEqual(self.m.active['name'],'Next')
+        self.m.stop('selector')
+        await self.settle()
+        self.assertEqual([x for x in self.calls('light') if x['entity_id']=='light.a'][-1]['rgb_color'],[11,22,33])
+
+    async def test_mixed_outputs_skip_and_preview(self):
+        self.zones[0]._lights.append('light.other')
+        self.h.entry.data['managed_lights'][0]['lights'] = ['light.a','light.other']
+        self.h.states['light.other'] = NS(state='on',attributes={'supported_color_modes':['brightness']})
+        self.setup_scene(targets={'a':dict(mode='off',outputs={'light.other':dict(mode='keep')})})
+        self.change('on')
+        await self.settle()
+        self.assertEqual([x['entity_id'] for x in self.calls('light')],['light.a'])
+        self.change('off')
+        await self.settle()
+        self.assertNotIn('light.other',[x['entity_id'] for x in self.calls('light')])

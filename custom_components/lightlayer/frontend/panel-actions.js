@@ -19,10 +19,36 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const options=[['room',this._t("Room")],['none',this._t("None")],['scheme',this._t("Lighting scheme")],['type',this._t("Wiring type")]];
     return `<label class="overview-grouping">${this._html("Group by")} <select data-overview-grouping>${options.map(([id,title])=>`<option value="${id}" ${mode===id?'selected':''}>${esc(title)}</option>`).join('')}</select></label>`;
   },
+  _collapsedGroups(mode){
+    const key=this._overviewPreference()+'.collapsed.'+mode;
+    this._collapsedByView??=new Map();
+    if(!this._collapsedByView.has(key)){
+      let ids;
+      try{ids=JSON.parse(localStorage.getItem(key));}catch{}
+      this._collapsedByView.set(key,new Set(Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[]));
+    }
+    return {key,ids:this._collapsedByView.get(key)};
+  },
+  _bindOverviewGroups(mode){
+    if(mode==='none')return;
+    const {key,ids}=this._collapsedGroups(mode);
+    for(const button of this.shadowRoot.querySelectorAll('[data-overview-toggle]')){
+      button.onclick=()=>{
+        const id=button.dataset.overviewToggle;
+        const grid=button.closest('[data-overview-group]').querySelector('.zone-cards');
+        grid.hidden=!grid.hidden;
+        button.setAttribute('aria-expanded',String(!grid.hidden));
+        if(grid.hidden)ids.add(id);
+        else ids.delete(id);
+        try{localStorage.setItem(key,JSON.stringify([...ids]));}catch{}
+      };
+    }
+  },
   _overviewCards(){
     const mode=this._overviewGrouping();
-    const cards=zones=>`<div class="zone-cards">${zones.map(z=>this._overviewCard(z,mode)).join('')}</div>`;
+    const cards=(zones,hidden=false)=>`<div class="zone-cards" ${hidden?'hidden':''}>${zones.map(z=>this._overviewCard(z,mode)).join('')}</div>`;
     if(mode==='none')return cards(this._zones);
+    const {ids}=this._collapsedGroups(mode);
     const groups=new Map();
     for(const z of this._zones){
       const area=this._entry?.entity_areas?.[z.key],scheme=this._scheme(z);
@@ -33,7 +59,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       groups.get(id).zones.push(z);
     }
     return [...groups.values()].sort((a,b)=>Number(!a.id)-Number(!b.id)||a.title.localeCompare(b.title))
-      .map(g=>`<section data-overview-group><h3>${esc(g.title)}</h3>${cards(g.zones)}</section>`).join('');
+      .map(g=>{
+        const hidden=ids.has(g.id);
+        return `<section data-overview-group><h3><button type="button" data-overview-toggle="${esc(g.id)}" aria-expanded="${!hidden}">${esc(g.title)}</button></h3>${cards(g.zones,hidden)}</section>`;
+      }).join('');
   },
   _pressTiming(list){
     const traces=new Map();
@@ -677,6 +706,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));
     this._bindStateCombos();this._bindRuleConditions();this.shadowRoot.querySelectorAll('[data-recipe-update-key]').forEach(x=>x.onchange=()=>{const r=this._recipeUpdateReview;if(!r)return;if(x.checked)r.selected.add(x.dataset.recipeUpdateKey);else r.selected.delete(x.dataset.recipeUpdateKey);this._render();});this._bindControls();this._bindLights();this.shadowRoot.querySelectorAll('[data-live-filter]').forEach(b=>b.addEventListener('click',()=>{this._liveFilter=b.dataset.liveFilter;this._updateLive();}));this._bindBehaviorMenu();this._bindVisibility();this._bindGuide();this._bindStarter();this._bindBuilder();this._bindInsights();this.shadowRoot.querySelectorAll('.picker[data-picker]').forEach(wrapper=>this._bindPicker(wrapper));
     const grouping=this.shadowRoot.querySelector('[data-overview-grouping]');
+    if(grouping)this._bindOverviewGroups(grouping.value);
     if(grouping)grouping.onchange=()=>{
       const key=this._overviewPreference();
       this._groupPreferences.set(key,grouping.value);

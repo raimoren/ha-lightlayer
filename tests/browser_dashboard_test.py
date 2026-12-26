@@ -38,7 +38,15 @@ with sync_playwright() as pw:
     page.evaluate('''()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"b"};el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Bedroom"}];el._render()}''')
     headings=page.locator('[data-overview-group]:visible h3')
     assert headings.all_text_contents()[:2]==['Bedroom','Kitchen'] and headings.count()==3
+    bedroom=page.locator('[data-overview-toggle="a"]')
+    kitchen=page.locator('[data-overview-toggle="b"]')
+    bedroom.click()
+    assert bedroom.get_attribute('aria-expanded')=='false'
+    assert page.locator('[data-live-control="bed"]').is_hidden()
+    assert page.locator('[data-live-control="relay"]').is_visible()
+    kitchen.press('Space')
     page.locator('[data-view-query]').fill('Ložnice')
+    assert bedroom.get_attribute('aria-expanded')=='false'
     assert headings.all_text_contents()==['Bedroom']
     group.select_option('none')
     assert headings.count()==0 and page.locator('.zone-card:visible').count()==1
@@ -46,13 +54,23 @@ with sync_playwright() as pw:
     assert page.locator('.zone-card:visible').count()==len(zones)
     group.select_option('type')
     assert headings.count()>=2
-    page.evaluate('''()=>{el._sharedProfiles=[{id:'p',name:'Morning',targets:['bed','binary']}] }''')
+    page.evaluate('''()=>{el._sharedProfiles=[{id:'a',name:'Morning',targets:['bed','binary']}] }''')
     group.select_option('scheme')
     assert headings.count()==2 and headings.first.inner_text()=='Morning'
+    assert page.locator('[data-live-control="bed"]').is_visible()
     page.reload()
     load_panel()
     assert group.input_value()=='scheme'
+    page.evaluate('''()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"c"};el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Renamed"},{id:"c",name:"New"}]}''')
     group.select_option('room')
+    assert bedroom.get_attribute('aria-expanded')==kitchen.get_attribute('aria-expanded')=='false'
+    assert page.locator('[data-live-control="binary"]').is_visible()
+    bedroom.press('Enter')
+    assert page.locator('[data-live-control="bed"]').is_visible()
+    assert kitchen.get_attribute('aria-expanded')=='false'
+    group.select_option('none')
+    group.select_option('room')
+    assert bedroom.get_attribute('aria-expanded')=='true'
     page.set_viewport_size({'width':320,'height':800})
     assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
     page.set_viewport_size({'width':1400,'height':1000})

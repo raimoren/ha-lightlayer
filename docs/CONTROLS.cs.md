@@ -122,7 +122,7 @@ Příklad pro projektor
 3. Volitelně zvolte automatizace pro spuštění a ukončení. Musí být zapnuté a splnit vlastní podmínky.
 4. Uložte scénu. Přechod do zadaného stavu ji spustí. Přechod do jiného známého stavu ji ukončí. Nedostupnost zařízení se ignoruje. Samotné uložení ani načtení scény nepřepne světla.
 
-Rozsah může zahrnovat vybraná světla, místnost HA nebo celou instanci LightLayeru. Seznam světel se určí při spuštění. Pro každé spravované světlo vyhrává vyšší priorita (0–100, výchozí 50). Při shodě rozhodne novější spuštění. Klid s prioritou 30 zůstane ve zbytku bytu, zatímco Cinema s prioritou 70 převezme obývák. Po skončení Cinema se tam vrátí Klid. Při prioritě Klidu 90 počká Cinema na jeho ukončení a ověří, že projektor stále běží. Automatizace při spuštění se provede až ve chvíli, kdy scéna ovládá alespoň jedno světlo.
+Rozsah může zahrnovat vybraná světla, místnost HA nebo celou instanci LightLayeru. Seznam světel se určí při spuštění. V **Pořadí scén** přetáhněte Cinema nad Klid nebo použijte šipky. Cinema převezme obývák a Klid zůstane ve zbytku bytu. V opačném pořadí Cinema počká, dokud Klid neskončí, a ověří stav projektoru. Náhled ukazuje souběh všech scén bez dočasných výjimek. ✓ označuje ovládaná světla a šipka ukazuje, kdo má přednost. Uložení přepočítá i běžící scény. Nové scény začínají dole. Automatizace při spuštění se provede až ve chvíli, kdy scéna ovládá alespoň jedno světlo.
 
 Při ručním spuštění z panelu upozorní dialog na konflikty. Po zrušení se pokus neopakuje. Můžete použít jen volná světla nebo dát scéně dočasnou přednost až do jejího ukončení. Uložené priority se nezmění. Jednorázová scéna s dočasnou předností zůstane aktivní do ukončení. Akce HA a fyzické vypínače dialog nezobrazují.
 

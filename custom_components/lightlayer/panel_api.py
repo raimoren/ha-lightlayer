@@ -3611,6 +3611,7 @@ async def ws_dashboard_view(hass, connection, msg):
     vol.Optional('scene'): dict, vol.Optional('room'): str,
     vol.Optional('conflict_choice'): str,
     vol.Optional('blockers'): [str],
+    vol.Optional('order'): [str],
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -3630,10 +3631,14 @@ async def ws_room_scene(hass, connection, msg):
             if sid in manager.runs:
                 manager.stop('panel', sid)
             result = dict(rows=[],missing=[],skipped=[])
-        elif op in ('save','delete'):
-            if manager and sid in manager.runs:
+        elif op in ('save','delete','reorder'):
+            if op != 'reorder' and manager and sid in manager.runs:
                 raise ValueError('Stop the active scene before editing it')
-            scenes = edit_scenes(data,op,sid,msg.get('scene',{}))
+            if op == 'reorder':
+                from .room_scenes import reorder_scenes
+                scenes = reorder_scenes(data.get('room_scenes', []), msg.get('order', []))
+            else:
+                scenes = edit_scenes(data,op,sid,msg.get('scene',{}))
             result = dict(room_scenes=scenes,scene_version=uuid4().hex)
             hass.config_entries.async_update_entry(entry,options={**entry.options,**result})
             if manager:
@@ -3652,6 +3657,9 @@ async def ws_room_scene(hass, connection, msg):
                         result = manager.start(sid,'panel',override=bool(conflicts and choice=='override'),
                                                available_only=choice=='available')
                 else:
+                    if not sid and 'priority' not in msg.get('scene', {}):
+                        # Unsaved scenes start below every existing scene, including legacy zero.
+                        scene['priority'] = -1
                     result['blocked_by'] = manager.conflicts(scene,plans)
                 connection.send_result(msg['id'],result)
                 return

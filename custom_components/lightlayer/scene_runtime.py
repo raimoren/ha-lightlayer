@@ -50,6 +50,14 @@ class SceneRuntime:
             self.unsubscribe = None
         rows = self.entry.options.get('room_scenes', self.entry.data.get('room_scenes', []))
         self.scenes = {s['id']: s for s in rows if 'targets' in s}
+        changed = False
+        for sid, run in self.runs.items():
+            priority = self.scenes.get(sid, {}).get('priority', 50)
+            if sid in self.scenes and priority != run.scene.get('priority', 50):
+                run.scene = dict(run.scene, priority=priority)
+                changed = True
+        if changed:
+            self.reconcile(self.runs.copy(), 'reordered')
         sources = {s['source'] for s in self.scenes.values() if s.get('source')}
         self.source_states = {eid: getattr(self.hass.states.get(eid),'state',None) for eid in sources}
         if sources:

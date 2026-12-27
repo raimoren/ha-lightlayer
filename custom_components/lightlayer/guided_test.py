@@ -6,7 +6,7 @@ import time
 from uuid import uuid4
 
 from .const import DOMAIN
-from . import suite_110
+from . import suite_110, light_diagnostics
 from .light_capabilities import describe_light, kelvin_bounds
 from .verification import matches_report
 from .wake_test import WakeTest, PLAN_LIFETIME
@@ -14,6 +14,7 @@ from .wake_test import WakeTest, PLAN_LIFETIME
 LEVELS = (1, 3, 5, 10, 20)
 LEASE = 3
 HOLD = 5
+DARK_PAUSE = 1
 LOCK = '_guided_output'
 
 
@@ -63,6 +64,11 @@ class GuidedTest(WakeTest):
         self._probe = None
 
     def owns(self, eid, state):
+        if self._probe and self._probe['kind'] == 'timing' and getattr(state, 'state', None) == 'on':
+            ctx = getattr(getattr(state, 'context', None), 'id', None)
+            expected = self._contexts.get(eid, {}).get(ctx, {})
+            if expected.get('direct') or expected.get('transition'):
+                return True
         if self._probe and self._probe['kind'] == 'fade' and getattr(state, 'state', None) == 'on':
             ctx = getattr(getattr(state, 'context', None), 'id', None)
             expected = self._contexts.get(eid, {}).get(ctx)
@@ -71,7 +77,7 @@ class GuidedTest(WakeTest):
                 return True
         return super().owns(eid, state)
 
-    def preview_probe(self, eid, kind):
+    def preview_probe(self, eid, kind, sensor=''):
         z = self.zone
         if eid not in z._lights:
             raise ValueError('Unknown output')
@@ -94,8 +100,10 @@ class GuidedTest(WakeTest):
         if not plan['ready']:
             raise ValueError(plan['reason'])
         if live:
-            script = suite_110.prepare(self, eid, kind)
-            if self._alarm_due(script['seconds'] + len(script['steps']) * 3):
+            script = (light_diagnostics.plan(z, eid, sensor) if kind == 'timing'
+                      else suite_110.prepare(self, eid, kind))
+            calls = len(script['steps']) * (2 if kind == 'timing' else 1)
+            if self._alarm_due(script['seconds'] + calls * 3):
                 raise ValueError('Alarm due')
             return dict(version=2, output=eid, kind=kind, generation=z._generation, **script)
         return dict(version=1, output=eid, kind=kind, desired=payload, initial='off',
@@ -112,7 +120,7 @@ class GuidedTest(WakeTest):
                 if action == 'stop':
                     self.stop()
             return dict(self._report)
-        plan = self.preview_probe(msg['output'], msg.get('kind'))
+        plan = self.preview_probe(msg['output'], msg.get('kind'), msg.get('sensor', ''))
         if action == 'preview':
             token = uuid4().hex
             self._review = (owner, token, plan, time.monotonic())
@@ -130,6 +138,8 @@ class GuidedTest(WakeTest):
         self._heartbeat = time.monotonic()
         self._report = dict(plan, test_id=uuid4().hex, state='running', restore='pending',
                             sent=None, reported=None, matched=None, ms=None)
+        if plan['kind'] == 'timing':
+            self._report['press'] = light_diagnostics.last_press(z, msg['output'])
         z.hass.data[DOMAIN][LOCK] = self
         self._task = z.hass.async_create_task(self._run_probe(self._report))
         self._task.add_done_callback(self._probe_done)
@@ -167,19 +177,43 @@ class GuidedTest(WakeTest):
                 if self._stop.is_set() or ('steps' in report and time.monotonic()-self._heartbeat > LEASE):
                     result = 'cancelled' if self._stop.is_set() else 'disconnected'
                     break
+                timing = report['kind'] == 'timing'
+                if timing and index:
+                    if not await self._restore(eid, generation):
+                        result = 'interrupted'
+                        break
+                    await asyncio.sleep(DARK_PAUSE)
+                    if not safe() or not self.owns(eid, states.get(eid)) or not states.is_state(eid, 'off'):
+                        result = 'interrupted'
+                        break
+                    if self._stop.is_set() or time.monotonic()-self._heartbeat > LEASE:
+                        result = 'cancelled' if self._stop.is_set() else 'disconnected'
+                        break
+                sensor = report.get('sensor')
+                baseline = light_diagnostics.lux(states, sensor)
+                lux_ms = None
+                direct = step.get('label') == 'direct'
                 payload = step['desired']
                 started = time.monotonic()
                 sent = dict(payload)
-                if z._capabilities(eid)[2]:
+                if not direct and z._capabilities(eid)[2]:
                     sent.setdefault('transition', 0)
                 report.update(step=index+1, sent=sent, matched=False, ms=None, reported=None)
-                await self._command(eid, 'turn_on', **payload)
+                if direct:
+                    await self._command(eid, 'turn_on', direct=True)
+                else:
+                    await self._command(eid, 'turn_on', **payload)
+                acknowledged = round((time.monotonic()-started)*1000)
                 while True:
                     state = states.get(eid)
                     now = time.monotonic()
                     if not safe() or not self.owns(eid, state):
                         result = 'interrupted'
                         break
+                    if baseline is not None and lux_ms is None:
+                        reading = light_diagnostics.lux(states, sensor)
+                        if reading is not None and reading >= baseline + max(1, baseline * .05):
+                            lux_ms = round((now-started)*1000)
                     report['reported'] = {k:v for k in ('brightness','color_temp_kelvin')
                                           if type(v := state.attributes.get(k)) is int and 0 <= v <= 10000}
                     report['matched'] = matches_report(state, 'on', payload,
@@ -193,7 +227,8 @@ class GuidedTest(WakeTest):
                         break
                     await asyncio.sleep(.1)
                 report['observations'].append(dict(desired=payload, sent=sent,
-                    reported=report['reported'], matched=report['matched'], ms=report['ms']))
+                    reported=report['reported'], matched=report['matched'], ms=report['ms'],
+                    **(dict(label=step['label'], acknowledged=acknowledged, lux_ms=lux_ms) if timing else {})))
                 if result != 'completed':
                     break
         except TimeoutError:
@@ -201,7 +236,9 @@ class GuidedTest(WakeTest):
         except Exception:
             result = 'failed'
         restore = 'skipped'
-        if safe() and self.owns(eid, states.get(eid)):
+        if report['kind'] == 'timing' and safe() and states.is_state(eid, 'off') and self.owns(eid, states.get(eid)):
+            restore = 'restored'
+        elif safe() and self.owns(eid, states.get(eid)):
             try:
                 if report.get('original'):
                     await self._command(eid, 'turn_on', **report['original'])

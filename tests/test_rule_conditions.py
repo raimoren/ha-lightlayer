@@ -26,6 +26,33 @@ def failure(w,states,now=NOW,**kw):
     return condition_failure(w,mode=kw.get('mode','home'),profile=kw.get('profile','night'),desired=kw.get('desired',True),elapsed=kw.get('elapsed',100),snapshot=ConditionSnapshot(states,now))
 
 class Validation(unittest.TestCase):
+    def test_entity_threshold(self):
+        from lightlayer_test.rules import entity_matches
+        from lightlayer_test.rule_conditions import snapshot_conditions
+        for domain in ('number', 'input_number', 'sensor'):
+            key = domain + '.limit'
+            numeric = dict(NUM, threshold=key)
+            item = normalize_rules([dict(rule([numeric]), trigger=numeric)], [], [])[0]
+            trigger = item['trigger']
+            ids = condition_entity_ids([item])
+            self.assertEqual(ids, {TEMP, key})
+            states = {TEMP: SimpleNamespace(state='19'), key: SimpleNamespace(state='20')}
+            snap = snapshot_conditions(states.get, ids, NOW)
+            self.assertTrue(entity_matches(trigger, '20', '19', states))
+            self.assertFalse(entity_matches(trigger, '19', '19', states))
+            self.assertFalse(entity_matches(trigger, '21', '20', states))
+            for bad in ('18', 'nan', 'inf', 'unavailable', 'unknown', 'abc', None):
+                states[key].state = bad
+                self.assertFalse(entity_matches(trigger, '20', '19', states))
+                self.assertFalse(condition_matches(numeric, snapshot_conditions(states.get, ids, NOW)))
+                self.assertTrue(condition_matches(numeric, snap))
+        for bad in ('light.x', 'sensor.', '20', 'input_number.a b'):
+            numeric = dict(NUM, threshold=bad)
+            with self.assertRaises(ValueError):
+                normalize_rules([dict(rule(), trigger=numeric)], [], [])
+            with self.assertRaises(ValueError):
+                normalize_conditions([numeric])
+
     def test_existing_rules_unchanged(self):
         r=normalize_rules([rule()], [SOURCE],[])[0]
         self.assertEqual(r['when'],{'period':'any','light_state':'any','cooldown':0,'home_mode':'any'})

@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc6`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc7`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 
@@ -285,3 +285,37 @@ For one light, open **Switch → Press timing**, press the switch and refresh. C
 ## Edit linked devices
 
 Choose **Edit** beside a switch or bulb. **Apply to draft** keeps the changes in the light draft. **Cancel** or Escape restores the draft as it was when the dialog opened. Save the light when finished.
+
+### Illuminance schedules
+
+Choose **Illuminance sensor** as the time basis of a three-period scheme. By default, below 20 lx is Night, above 200 lx is Day and the range in between is Evening. With 5 lx hysteresis, Night lasts until 25 lx and resumes below 15 lx. Keep the margin below the lower threshold and below half the gap. A missing or invalid reading uses the clock times. LightLayer reads current lux on start and when selecting a period. Continuous updates use the existing minute check.
+
+### Entity thresholds
+
+In a numeric trigger, an additional numeric IF condition, the Motion & Presence ambient light limit or either illuminance boundary, choose **Fixed number** or **Value of an entity**. Select an `input_number`, `number` or `sensor` in the same units. Only a change of the watched value can trigger the rule. LightLayer compares both readings with the current threshold. Shared IF conditions use one snapshot across targets.
+
+If a threshold is missing or nonnumeric, the trigger or condition does not match and a motion limit blocks turn-on. A scheme uses clock times while its thresholds are unavailable, reversed or too close for its hysteresis.
+
+### Full restore or selective import
+
+Choose a controller backup in Configuration backups or Setup. **Import selected** keeps other lights and supports older v4 files. **Full restore** uses the entire new backup, including scenes, setup progress, Home mode and visibility. Check the lights that will be removed and reassign missing entities and rooms before confirming. Back up the current controller first.
+
+LightLayer adds missing switch recipes without replacing conflicting recipes in the installation. Overview layout is restored for the current browser and user. This does not recreate HA devices, external automations, test history, timers or active scenes. Keep a Home Assistant backup for installation-wide data.
+
+### Light diagnostics
+
+In a saved light, open **Diagnostics → Light diagnostics**. Switch on with the physical button, switch off again and let the bulb settle. Select a powered, dimmable bulb and optionally a nearby illuminance sensor. Check the preview and confirm only when repeated switching is safe. HA automations may respond.
+
+The last recorded switch press uses input time as zero. Each isolated test starts from OFF with its own clock. Compare a bare HA call, 25% brightness, supported white temperature, the instant scheme and a native fade up to ten seconds if configured. Use the actual switch trace for software or multi-step fades. HA ON is an upper bound measured after the service returns and ON is reported. Lux marks the first observed rise by at least 1 lx and 5% after acknowledgement. A slow sensor or other light sources can skew this result. The test stops on lost ownership and never overrides a newer command to restore the bulb.
+
+### Scene scope
+
+Select several rooms and individual lights in the same dropdown. Room membership is checked on activation, so new lights inherit the scene default. An explicitly selected light stays in scope when moved to another room. Each light is addressed once. Choose **Entire controller** to replace the selection or remove a selection using its × button. Overlapping scenes share targets. Their priority order determines which wins when both are active.
+
+### Copy a light or use a Light Preset
+
+In **Add light → Start from**, choose **Copy existing light** for a one-time copy. Give it a new name, select the room and map the outputs and sensors. Link physical switches again and review any input rules before saving. The copy keeps its shared lighting scheme, so edits to that scheme still affect both lights.
+
+To share future settings, open a saved light and choose **Entity → Light Presets → Save as preset**. Choose this preset in **Add light**. After selecting devices, you can skip to review. Save any local changes before selecting **Update preset from saved light**. Review the affected lights and fields. Values that differ from the previous preset stay local. The update reuses motion timing on lights with a motion sensor. Physical controls, device assignments and executable actions remain local.
+
+**Reset to preset** replaces local tuning. **Unlink** keeps the current settings. Save the light to confirm either operation. A full backup preserves presets and links. Selective imports detach a link when the matching preset is unavailable.

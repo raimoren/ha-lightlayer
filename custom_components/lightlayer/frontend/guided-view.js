@@ -12,7 +12,7 @@ export function guidedView(esc){return {
       <p><label><input type="checkbox" data-builder="dynamic" ${o.dynamic?'checked':''}> ${this._html("All lights including future additions")}</label></p>
       ${o.dynamic?'':`<div class="grid cols2">${this._zones.map(z=>`<label><input type="checkbox" data-view-light="${esc(z.key)}" ${o.keys.includes(z.key)?'checked':''} ${this._entry.light_entity_ids?.[z.key]?'':'disabled'}> ${esc(z.name)}</label>`).join('')}</div>`}
       <p>${btn('preview',this._html("Preview view"))}</p>
-      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.0rc6</code></p>`}
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.0rc7</code></p>`}
       ${b.view?`<section id="view-review">
         <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
         <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
@@ -73,7 +73,7 @@ export function guidedView(esc){return {
     try{
       const result=await this._ws('dashboard_view',{entry_id:b.id,operation:op,options,...(write?{dashboard,confirmed:true,preview:undo?b.receipt.view:b.view}:{})});
       if(result.registered&&!customElements.get('lightlayer-household-card')){
-        try{await import('./household-card.js?v=1.1.0rc6');}catch{/* Export remains usable. */}
+        try{await import('./household-card.js?v=1.1.0rc7');}catch{/* Export remains usable. */}
       }
       if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
       if(write)b.view=null;
@@ -388,7 +388,7 @@ export function guidedView(esc){return {
     };
     output.onchange=show;query.oninput=()=>search();select.onchange=detail;show();
   },
-  async _suiteDialog(){
+  async _suiteDialog(preferred=''){
     if(!this._hass?.user?.is_admin||this._dirty||!this._zoneKey||this.shadowRoot.querySelector('[data-suite]'))return;
     const entry_id=this._entryId,light_key=this._zoneKey;
     const dialog=document.createElement('dialog');
@@ -405,6 +405,9 @@ export function guidedView(esc){return {
     const t=s=>this._t(s),labels={live:t("Live bulb test"),simulation:t("Simulation"),manual:t("Manual check")};
     const verdicts={pass:t("As expected"),fail:t("Unexpected"),skip:t("Skip")};
     const fmt=a=>[a?.brightness_pct!=null?a.brightness_pct+'%':a?.brightness!=null?Math.round(a.brightness/2.55)+'%':'',a?.color_temp_kelvin?a.color_temp_kelvin+' K':''].filter(Boolean).join(' · ')||'—';
+    let sensor='';
+    const timingNames={direct:t("Direct HA command"),brightness:t("Brightness only"),white:t("Brightness and temperature"),instant:t("Instant scheme"),native:t("Scheme with native fade")};
+    const ms=v=>Number.isFinite(v)?v+' ms':'—';
     const initial=p=>p.initial==='off'?'OFF':fmt(p.original);
     let suite,results,key,active,timer,closed=false;
     const call=(action,args={})=>this._ws('probe',{entry_id,light_key,output:output.value,action,...args});
@@ -460,13 +463,27 @@ export function guidedView(esc){return {
       line((status[r.state]||r.state)+' · '+(restore[r.restore]||r.restore)+' · '+initial(r));
       if(!restored)line(t("Restoration not confirmed. Check the bulb."));
       line(t(c.expected));
-      const rows=(r.observations||[]).map(({desired,sent,reported,matched,ms})=>({desired,sent,reported,matched,ms}));
+      const rows=(r.observations||[]).map(({desired,sent,reported,matched,ms,label,acknowledged,lux_ms})=>({desired,sent,reported,matched,ms,label,acknowledged,lux_ms}));
+      if(c.id==='timing'){
+        const press=r.press;
+        if(press){
+          line(t("Last switch press")+' · '+new Date(press.at).toLocaleString(),'h4');
+          line([t("Gesture recognized")+' '+ms(press.gesture),t("Request sent to HA")+' '+ms(press.dispatch),'HA ON '+ms(press.on),t("Transition")+' '+ms(press.transition)].join(' · '));
+          if(Number.isFinite(press.on))line(press.dispatch>press.on-press.dispatch?t("Most time elapsed before dispatch. Check gesture detection, relay power and spacing."):t("Most time elapsed after dispatch. Compare HA and lux readings below."));
+        }else line(t("No recent physical turn-on recorded for this output."));
+        line(t("Times start at each command. A dash means no reading. Lux is sampled approximately every 100 ms after HA acknowledges the command."));
+        for(const row of rows){
+          line(timingNames[row.label],'h4');
+          line(['HA ON ≤ '+ms(row.acknowledged),t("Target confirmed")+' '+ms(row.ms),...(r.sensor?['Lux ↑ '+ms(row.lux_ms)]:[])].join(' · '));
+          if(row.lux_ms>row.acknowledged+500)line(t("Lux rose later than HA reported ON. Check bulb startup and the sensor reporting interval."));
+        }
+      }
       if(rows.some(v=>!v.matched))line(t("HA did not confirm every step. Check the observations."));
       const detail=line('','details');
       line(t("Target / sent / HA feedback"),'summary',detail);
       rows.forEach((v,i)=>line((i+1)+'. '+[fmt(v.desired),fmt(v.sent),fmt(v.reported)].join(' → ')+' · '+(v.matched?'✓':'?'), 'p',detail));
       const ok=restored&&(c.id==='stop_early'?r.state==='cancelled':r.state==='completed')&&rows.length>0;
-      results[c.id]={state:r.state,restore:r.restore,observations:rows,notes:results[c.id]?.notes||''};
+      results[c.id]={state:r.state,restore:r.restore,observations:rows,press:r.press,notes:results[c.id]?.notes||''};
       store();counts();feedback(c,ok);btn(t("Back"),show);
     };
     const poll=async c=>{
@@ -482,7 +499,8 @@ export function guidedView(esc){return {
     const review=async c=>{
       lock(true);body.replaceChildren();line(t("Checking lights…"));
       let p;
-      try{p=await call('preview',{kind:c.id});}
+      const options=c.id==='timing'?{sensor}:{};
+      try{p=await call('preview',{kind:c.id,...options});}
       catch{
         body.replaceChildren();lock(false);
         line(t("Save changes, check power and try an idle, dimmable bulb switched off."));
@@ -490,14 +508,17 @@ export function guidedView(esc){return {
       }
       body.replaceChildren();line(output.value+' · '+p.seconds+' s','h3');
       line(t(c.action));line(t(c.expected));
-      line([initial(p),...p.steps.map(s=>fmt(s.desired)+' ('+s.seconds+' s)'),initial(p)].join(' → '));
+      if(c.id==='timing'){
+        line(p.steps.map(s=>timingNames[s.label]+' '+fmt(s.desired)).join(' → OFF → '));
+        line(t("Unsupported commands are omitted. Use a normal switch press to measure software fades or multi-step switching."));
+      }else line([initial(p),...p.steps.map(s=>fmt(s.desired)+' ('+s.seconds+' s)'),initial(p)].join(' → '));
       line(t("Use a non-critical bulb only. This can trigger HA automations. A newer command cancels restoration. No supply relay is switched."));
       const agree=line('','label'),box=document.createElement('input');box.type='checkbox';agree.append(box,' '+t("I can see the bulb and want to run this test."));
       const row=line('','div');row.className='inline';
       const start=btn(t("Start live test"),async()=>{
         if(!box.checked)return;
         body.replaceChildren();line(t("Testing…")).id='suite-progress';line(t(c.action));
-        const r=await call('start',{kind:c.id,confirm:true,plan_id:p.plan_id});
+        const r=await call('start',{kind:c.id,confirm:true,plan_id:p.plan_id,...options});
         if(closed||!dialog.isConnected){await call('stop',{test_id:r.test_id});return;}
         active=r.test_id;
         btn(t("Stop"),async()=>{if(active)await call('stop',{test_id:active});});
@@ -513,6 +534,12 @@ export function guidedView(esc){return {
       line(labels[c.mode]+' · #'+c.issue,'h3');line(t(c.action));line(t(c.expected)).className='hint';
       if(c.mode==='live'){
         line(t("Temporary steps use one bulb. Settings, clocks and alarms stay unchanged."));
+        if(c.id==='timing'){
+          const label=line(t("Optional illuminance sensor"),'label');label.className='field';
+          const select=document.createElement('select');label.append(select);select.add(new Option('—',''));
+          for(const [id,s] of Object.entries(this._hass.states||{}))if(id.startsWith('sensor.')&&s.attributes?.device_class==='illuminance')select.add(new Option(id,id));
+          select.value=sensor;select.onchange=()=>{sensor=select.value;};
+        }
         btn(t("Preview"),()=>review(c));
       }else if(c.mode==='simulation'){
         const s=suite.examples[c.id];
@@ -530,6 +557,7 @@ export function guidedView(esc){return {
         try{results=JSON.parse(sessionStorage.getItem(key))||{};}catch{results={};}
         picker.replaceChildren(...suite.cases.map(c=>new Option(c.title,c.id)));
         picker.selectedIndex=Math.max(0,suite.cases.findIndex(c=>!results[c.id]?.verdict));
+        if(preferred&&suite.cases.some(c=>c.id===preferred))picker.value=preferred;
         counts();show();
       }catch{fail();}
     };

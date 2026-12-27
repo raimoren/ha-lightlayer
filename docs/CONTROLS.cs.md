@@ -143,3 +143,37 @@ V nastavení konkrétního světla otevřete **Vypínač → Časový průběh s
 ## Úprava připojených zařízení
 
 U vypínače nebo žárovky zvolte **Upravit**. Volba **Použít v návrhu** ponechá změny v návrhu světla. Tlačítko **Zrušit** nebo klávesa Escape vrátí nastavení do stavu při otevření dialogu. Nakonec světlo uložte.
+
+### Rozvrh podle osvětlenosti
+
+U schématu se třemi obdobími zvolte **Senzor osvětlenosti**. Výchozí hranice jsou pod 20 lx pro noc a nad 200 lx pro den. Mezi nimi platí večer. Při hysterezi 5 lx trvá noc až do 25 lx a vrátí se pod 15 lx. Rezerva musí být menší než dolní práh i polovina rozdílu mezi prahy. Při výpadku čidla platí časy v rozvrhu. LightLayer čte aktuální hodnotu při startu a výběru období. Průběžné změny kontroluje každou minutu.
+
+### Prahy z entit
+
+U číselného spouštěče, doplňující číselné podmínky, limitu osvětlení při pohybu i obou hranic osvětlenosti ve schématu lze vybrat **Pevné číslo** nebo **Hodnota entity**. Zvolte `input_number`, `number` nebo `sensor` ve stejných jednotkách. Pravidlo spouští pouze změna sledované hodnoty. Obě měření se porovnají se stejným aktuálním prahem. Sdílené podmínky používají pro všechny cíle hodnoty ze stejného okamžiku.
+
+Pokud práh chybí nebo není číselný, spouštěč ani podmínka se nesplní a pohyb světlo nerozsvítí. Při nedostupných, přehozených nebo příliš blízkých hranicích vzhledem k hysterezi přejde schéma na časový rozvrh.
+
+### Úplná obnova a výběrový import
+
+Soubor vyberte v zálohách konfigurace nebo v průvodci. Výběrový import zachová ostatní světla a podporuje starší soubory v4. **Úplná obnova** použije celý obsah nové zálohy včetně scén, stavu průvodce, režimu domácnosti a viditelnosti. Nejprve zálohujte současné nastavení. Před potvrzením zkontrolujte odebíraná světla a přiřaďte chybějící entity a místnosti.
+
+Chybějící předvolby vypínačů se doplní do společné knihovny. Při konfliktu se obnova zastaví. Rozložení přehledu se obnoví pro aktuálního uživatele a prohlížeč. Zařízení HA, externí automatizace, historie testů, časovače ani běžící scény se neobnovují. Pro data celé instalace si ponechte zálohu Home Assistantu.
+
+### Diagnostika světla
+
+V uloženém světle otevřete **Diagnostika → Diagnostika světla**. Rozsviťte vypínačem, zhasněte a počkejte na ustálení. Vyberte napájenou stmívatelnou žárovku a případně čidlo osvětlenosti poblíž. Zkontrolujte náhled. Opakované rozsvícení může spustit automatizace HA.
+
+Čas posledního stisku běží od přijetí vstupu. Každý samostatný test začíná zhasnutý a měří čas od povelu. Porovnejte přímý povel HA, jas 25 %, podporovanou teplotu bílé, okamžité schéma a případný nativní přechod do deseti sekund. Softwarový nebo vícekrokový přechod posuzujte podle skutečného stisku. HA ON udává horní mez po dokončení služby a ohlášení zapnutí. Lux označuje první pozorovaný nárůst alespoň o 1 lx a 5 % po potvrzení. Výsledek ovlivní pomalé čidlo i další zdroje světla. Pokud zasáhne jiný povel, průvodce ho při obnově nepřepíše.
+
+### Rozsah scény
+
+V rozbalovací nabídce můžete kombinovat místnosti i jednotlivá světla. Při spuštění se ověří aktuální přiřazení do místností. Nová světla dostanou výchozí nastavení scény. Samostatně vybrané světlo zůstane součástí scény i po přesunu jinam. Každé světlo se započítá jen jednou. Výběr můžete nahradit celým řadičem nebo odebrat položku pomocí ×. Při souběhu překrývajících se scén rozhoduje jejich pořadí.
+
+### Kopie světla a předvolby
+
+V nabídce **Přidat světlo → Vycházet z** zvolte **Kopírovat existující světlo** pro jednorázovou kopii. Zadejte nový název, vyberte místnost a přiřaďte výstupy a čidla. Vypínače připojte znovu a před uložením zkontrolujte pravidla pro vstupy. Kopie si zachová vazbu na sdílený světelný profil. Změny tohoto profilu tak ovlivní obě světla.
+
+Pro společné úpravy otevřete uložené světlo a vyberte **Entita → Předvolby světel → Uložit jako předvolbu**. Při přidání dalšího světla vyberte tuto předvolbu. Po výběru zařízení můžete přejít rovnou na kontrolu. Pokud chcete změny přenést i na další světla, nejdřív je uložte a pak zvolte **Aktualizovat předvolbu podle uloženého světla**. Zkontrolujte seznam dotčených světel a nastavení. Hodnoty odlišné od původní předvolby se zachovají. Časování pohybu se aktualizuje u světel s přiřazeným čidlem. Fyzické vypínače, přiřazení zařízení a konkrétní akce zůstanou místní.
+
+**Obnovit podle předvolby** nahradí individuální nastavení. Při odpojení předvolby zůstanou aktuální hodnoty zachované. Obě změny potvrďte uložením světla. Úplná záloha uchovává předvolby i vazby. Při výběrovém importu se vazba zruší, pokud v cíli chybí shodná předvolba.

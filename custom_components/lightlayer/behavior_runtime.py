@@ -45,7 +45,7 @@ def profile_at(hass, settings, alarm):
             above = dawn <= alarm < dusk if dawn < dusk else alarm >= dawn or alarm < dusk
         elif (sun := hass.states.get('sun.sun')) and sun.state in ('above_horizon', 'below_horizon'):
             above = sun.state == 'above_horizon'
-    return resolve_schedule(settings, local, sun_above=above, solar=solar)
+    return resolve_schedule(settings, local, hass=hass, sun_above=above, solar=solar)
 
 
 def wake_target(hass, settings, rule, alarm=None):

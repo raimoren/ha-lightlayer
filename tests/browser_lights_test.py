@@ -81,12 +81,18 @@ with sync_playwright() as pw:
         el._hass.states['switch.projector']={state:'off',attributes:{}}}''')
     page.locator('[data-scene-op=targeted]').click()
     page.locator('[data-scene-name]').fill('Cinema')
-    scope=page.locator('[data-plan-field=scope]')
-    scope.select_option('area:k')
+    page.locator('[data-scope-menu] summary').click()
+    scope=lambda value:page.locator(f'[data-scene-scope="{value}"]')
+    scope('area:k').check()
     assert page.locator('[data-plan-zone]').count()==2
-    scope.select_option('all')
+    scope('light:a').check()
+    assert page.locator('[data-plan-zone]').count()==2
+    scope('light:c').check()
     assert page.locator('[data-plan-zone]').count()==3
-    scope.select_option('custom')
+    scope('all').check()
+    assert not scope('light:c').is_checked()
+    assert page.locator('[data-plan-zone]').count()==3
+    page.locator('[data-remove-scope=all]').click()
     assert not page.locator('[data-plan-field=priority]').count()
     page.locator('[data-plan-zone=a] [data-plan-target]').check()
     page.locator('[data-plan-zone=b] [data-plan-target]').check()
@@ -125,7 +131,7 @@ with sync_playwright() as pw:
     assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
     page.locator('[data-scene-op=cancel]').click()
     page.evaluate('''()=>{
-      el._entry.room_scenes.push({id:'two',name:'Quiet',priority:90,scope:'all',targets:{},default:{mode:'white'}});
+      el._entry.room_scenes.push({id:'two',name:'Quiet',priority:90,scope:['area:k','light:c'],targets:{},default:{mode:'white'}});
       const old=el._hass.callWS;
       el._hass.callWS=async m=>{
         if(m.operation!=='reorder')return old(m);
@@ -176,4 +182,30 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':390,'height':844});assert page.locator('.editor').evaluate('e=>e.scrollWidth<=e.clientWidth+2');page.screenshot(path=str(root/'lights_list_mobile.png'))
     page.set_viewport_size({'width':1440,'height':900});page.screenshot(path=str(root/'lights_list.png'))
     page.evaluate('window.allowRemove=true');page.locator('[data-bulk-operation=remove]').click();page.locator('[data-batch-apply]').click();page.wait_for_function("el._zones.length===2");assert toolbar.is_hidden();assert row('c').count()==0;assert not errors,errors
+    page.set_default_timeout(3000)
+    page.evaluate("""()=>{
+        el._hass.states['light.spare']=el._hass.states['light.a'];
+        Object.assign(el._zones[0],{fade_in:3,per_light:{'light.a':{cap_temperature:false,kelvin_offset:100}},sources:[{kind:'entity',entity_id:'switch.old'}]});
+        el._entry.light_presets=[{id:'p',name:'Standard',scheme_id:'',settings:{fade_in:1},motion:{}}];
+        el._dirty=false;el._newZone();
+    }""")
+    start=page.locator('[data-create-from]')
+    start.select_option('copy:a')
+    mapping=page.locator('[data-map-id]')
+    assert mapping.count()==1 and mapping.locator('option[value="light.a"]').count()==0
+    use=page.locator('[data-action=light-preset-use]')
+    use.click()
+    assert page.evaluate('!!el._error&&!el._draft.lights.length')
+    mapping.select_option('light.spare')
+    use.click()
+    assert page.evaluate("""el._draft.fade_in===3&&!el._draft.key&&!el._draft.name&&!el._draft.sources.length&&
+        el._draft.lights[0]==='light.spare'&&el._draft.per_light['light.spare'].kelvin_offset===100&&
+        !('cap_temperature' in el._draft.per_light['light.spare'])&&el._zones[0].lights[0]==='light.a'""")
+    start.select_option('preset:p')
+    use.click()
+    assert page.evaluate("el._draft.fade_in===1&&el._draft.light_preset_id==='p'&&!el._draft.lights.length")
+    page.evaluate("()=>{el._draft.fade_in=6;return el._presetAction('reset')}")
+    page.evaluate("()=>el._presetAction('unlink')")
+    assert page.evaluate("el._draft.fade_in===1&&!el._draft.light_preset_id")
+    assert not errors,errors
     browser.close();print('Lights: collapsed navigation, capability-based controls, selection, scoped bulk actions, confirmation, filter and mobile passed.')

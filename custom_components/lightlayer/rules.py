@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from graphlib import CycleError, TopologicalSorter
+import math
 import re
 from uuid import uuid4
 from .const import HOME_MODES
-from .rule_conditions import normalize_conditions
+from .rule_conditions import normalize_conditions, threshold_entity, threshold_value
 
 TRIGGERS = frozenset({'input', 'entity', 'numeric', 'time', 'ha_event', 'home_mode', 'media'})
 LINKED_ACTIONS = frozenset({'automation', 'script', 'activate_behavior', 'cancel_behavior', 'set_home_mode', 'apply_scheme', 'room_scene', 'color_effect'})
@@ -218,7 +219,8 @@ def normalize_rules(raw: object, sources: list[dict], relays: list[str], *, loca
                 if compare not in ('below', 'above'):
                     raise ValueError('Numeric trigger must be above or below')
                 t['compare'] = compare
-                t['threshold'] = _decimal(trigger.get('threshold', 10), -1000000, 1000000, 'Threshold')
+                limit = trigger.get('threshold', 10)
+                t['threshold'] = limit if threshold_entity(limit) else _decimal(limit, -1000000, 1000000, 'Threshold')
         elif tt == 'time':
             stamp = trigger.get('at', '07:00')
             if not isinstance(stamp, str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', stamp):
@@ -357,7 +359,7 @@ def input_matches(rule: dict, signature: str, gesture: str) -> bool:
             and t.get('source') == signature and t.get('gesture', 'any') in ('any', gesture))
 
 
-def entity_matches(trigger: dict, before: str, after: str) -> bool:
+def entity_matches(trigger: dict, before: str, after: str, states=None) -> bool:
     if before in ('unknown', 'unavailable', None) or after in ('unknown', 'unavailable', None):
         return False
     if before == after:
@@ -365,8 +367,11 @@ def entity_matches(trigger: dict, before: str, after: str) -> bool:
     if trigger['type'] == 'entity':
         return after == trigger['to']
     try:
-        old, new, threshold = float(before), float(after), float(trigger['threshold'])
-    except (ValueError, TypeError):
+        old, new = float(before), float(after)
+    except (ValueError, TypeError, OverflowError):
+        return False
+    threshold = threshold_value(trigger['threshold'], states)
+    if threshold is None or not math.isfinite(old) or not math.isfinite(new):
         return False
     if trigger['compare'] == 'below':
         return old >= threshold and new < threshold

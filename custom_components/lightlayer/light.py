@@ -51,7 +51,7 @@ from .tasmota_wizard import TasmotaGesture
 from .z2m_input import action_from_message
 from .rules import LINKED_ACTIONS, TIMED_ACTIONS, input_matches, entity_matches, time_matches
 from .rule_actions import recursive_action, run_rule_actions
-from .rule_conditions import condition_entity_ids, snapshot_conditions
+from .rule_conditions import condition_entity_ids, snapshot_conditions, threshold_value
 from .rule_dispatch import RuleDispatch
 from .native_groups import find_group, subscribe_inventory
 from .light_capabilities import reported_modes
@@ -166,6 +166,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._scheme_hold_reason = None
         self._scheme_last_values = None
         self._schedule_cache = None
+        self._lux_period = None
         self._scheme_resume_pending = False
         self._own_output_contexts: deque[str] = deque(maxlen=256)
         self._feedback = OutputFeedback()
@@ -670,7 +671,7 @@ class SmartZone(LightEntity, RestoreEntity):
                     after = event.data.get('new_state')
                     if before is None or after is None:
                         return
-                    if entity_matches(item['trigger'], before.state, after.state):
+                    if entity_matches(item['trigger'], before.state, after.state, self.hass.states):
                         source = {'kind':'entity', 'entity_id':item['trigger']['entity_id']}
                         if input_test_active(self.hass, source):
                             self._record('input_test_suppressed', source=source_identity(source), action=after.state)
@@ -789,12 +790,13 @@ class SmartZone(LightEntity, RestoreEntity):
         return state.state == 'above_horizon'
 
     def _schedule_values(self):
-        from .schedule import resolve_schedule, ha_solar
+        from .schedule import resolve_schedule, ha_solar, illuminance_period
         now = dt_util.now()
         above = self._sun_above()
-        key = (now.replace(second=0,microsecond=0).timestamp(),above)
+        self._lux_period = illuminance_period(self._settings, self.hass, self._lux_period)
+        key = (now.replace(second=0,microsecond=0).timestamp(), above, self._lux_period)
         if self._schedule_cache is None or self._schedule_cache[0] != key:
-            self._schedule_cache = (key,resolve_schedule(self._settings,now,sun_above=above,
+            self._schedule_cache = (key,resolve_schedule(self._settings,now,sun_above=above,lux_period=self._lux_period,
                                     solar=lambda anchor,date: ha_solar(self.hass,anchor,date)))
         return self._schedule_cache[1]
 
@@ -1883,8 +1885,13 @@ class SmartZone(LightEntity, RestoreEntity):
             lux_entity = self._settings.get('lux_entity')
             if lux_entity:
                 lux = self.hass.states.get(lux_entity)
+                raw_limit = self._settings.get('lux_threshold', 40)
+                limit = threshold_value(raw_limit, self.hass.states)
+                if limit is None or (isinstance(raw_limit, str) and not 0 <= limit <= 100000):
+                    self._record('lux_threshold_unavailable')
+                    return
                 try:
-                    if lux is not None and float(lux.state) > float(self._settings.get('lux_threshold', 40)):
+                    if lux is not None and float(lux.state) > limit:
                         self._record('motion_ignored_bright_room')
                         return
                 except (TypeError, ValueError):

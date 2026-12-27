@@ -23,6 +23,21 @@ with sync_playwright() as pw:
     page.locator('[data-action=new-rule]').click()
     def field(name):
         return page.locator('[data-rule-field="'+name+'"]')
+    page.evaluate("panel._hass.states['input_number.limit']={state:'25',attributes:{}}")
+    field('type').select_option('numeric')
+    page.locator('[data-threshold-mode]').select_option('entity')
+    field('threshold').select_option('input_number.limit')
+    assert page.evaluate('panel._sharedRules[0].trigger.threshold') == 'input_number.limit'
+    page.locator('[data-threshold-mode]').select_option('fixed')
+    assert page.evaluate('panel._sharedRules[0].trigger.threshold') == 10
+    page.evaluate("""() => {
+        panel._hass.states['sensor.garden']={state:'10', attributes:{}};
+        panel._sharedRules[0].when.conditions=[{type:'numeric',entity_id:'sensor.garden',compare:'above',threshold:5}];
+        panel._render();
+    }""")
+    page.locator('[data-threshold-mode="0"]').select_option('entity')
+    page.locator('[data-if-key="threshold"]').select_option('input_number.limit')
+    assert page.evaluate('panel._sharedRules[0].when.conditions[0].threshold') == 'input_number.limit'
     field('type').select_option('media')
     page.get_by_text('Playback options',exact=True).click()
     field('restore').select_option('true')

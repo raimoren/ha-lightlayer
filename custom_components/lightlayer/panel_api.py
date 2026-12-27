@@ -35,6 +35,7 @@ from .tasmota_wizard import parse_console, describe_snapshot, tasmota_profiles, 
 from .matter_catalog import MODELS as MATTER_MODELS, describe as describe_matter
 from .control_capabilities import PHASES, capability_report, control_library, selected_control
 from .const import DEFAULTS, DOMAIN, VERSION, HOME_MODES
+from . import controller_backup
 from .light_capabilities import OVERRIDE_KEYS, describe_light, kelvin_bounds, runtime_capabilities
 from .runtime import home_mode, set_home_mode, journal
 from .input_testing import SESSIONS_KEY, TEST_SECONDS, test_scope
@@ -72,7 +73,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_panel_data, ws_light_preset, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -248,7 +249,8 @@ async def ws_panel_data(hass, connection, msg):
             _LOGGER.debug('Could not resolve names for linked Zigbee2MQTT inputs', exc_info=True)
     profiles = (await switch_library(hass).snapshot())['profiles']
     catalog = await community_catalog(hass)
-    presets = [*await preset_library(hass).snapshot(), *(p['recipe'] for p in catalog.get('presets',[]))]
+    local_recipes = await preset_library(hass).snapshot()
+    presets = [*local_recipes, *(p['recipe'] for p in catalog.get('presets',[]))]
     for device_id in candidate_devices:
         dev = registry.async_get(device_id)
         if dev:
@@ -277,6 +279,7 @@ async def ws_panel_data(hass, connection, msg):
                          hass, entry.entry_id, zone.get('key', 'l1'))
                          for zone in _channels(entry)},
                      'room_scenes': _data(entry).get('room_scenes', []),
+                     'light_presets': _data(entry).get('light_presets', []),
                      'scene_version': _data(entry).get('scene_version',''),
                      'initial_setup': _data(entry).get('initial_setup'),
                      'visibility_policy': visibility_policy(entry),
@@ -286,6 +289,7 @@ async def ws_panel_data(hass, connection, msg):
                      'revision': _revision(_channels(entry), _data(entry).get('shared_behaviors', []), _data(entry).get('lighting_schemes', []), _data(entry).get('standalone_controls', []))}
                     for entry in entries],
         'devices': devices,
+        'switch_presets': local_recipes,
         'control_profiles': await control_library(hass).snapshot(),
         # Entity area overrides device area, as in HA's area targeting model.
         'entity_meta': {
@@ -1357,6 +1361,8 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
             raise ValueError(f'{field} must be true or false')
     key = existing_key or f'l_{uuid4().hex[:12]}'
     values['key'] = key
+    if not isinstance(values['light_preset_id'], str) or not re.fullmatch(r'(?:[a-f0-9]{32})?', values['light_preset_id']):
+        raise ValueError('Invalid light preset identifier')
     # None: never modify HA's own Area assignment; '': explicitly clear it.
     # A nonempty string is an existing Home Assistant area_id, not a room name.
     area_id = values.get('area_id')
@@ -1485,7 +1491,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         value = values.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not minimum <= value <= maximum:
             raise ValueError(f'{key} is out of range ({minimum}–{maximum})')
-    if values.get('schedule_mode') not in ('fixed', 'sun', 'sun_binary'):
+    if values.get('schedule_mode') not in ('fixed', 'sun', 'sun_binary', 'illuminance'):
         raise ValueError('Invalid lighting schedule mode')
     for field, choices in (
         ('fade_strategy', ('auto', 'native', 'hybrid', 'two_step', 'software', 'instant')),
@@ -1607,6 +1613,10 @@ async def _apply_options(hass, entry, updates, *, behavior_toggle=False):
         channels = current.get('managed_lights', [])
         controls = _normalized_controls(current.get('standalone_controls', []), channels)
         shared = current.get('shared_behaviors', [])
+        from .light_presets import validate_library
+        preset_ids = validate_library(current.get('light_presets', []), current.get('lighting_schemes', []), _normalized_zone)
+        if any(z.get('light_preset_id') and z['light_preset_id'] not in preset_ids for z in channels):
+            raise ValueError('Linked light preset no longer exists')
         scene_ids = {scene['id'] for scene in current.get('room_scenes', [])}
         for zone in channels:
             for rule in zone.get('rules', []):
@@ -2526,14 +2536,82 @@ async def ws_save_zone(hass, connection, msg):
                                        'rename_warning': rename_warning})
 
 
+async def _restore_controller(hass, entry, msg, channels, profiles, updates):
+    from .scene_runtime import runtime
+
+    async def commit():
+        manager = runtime(hass, entry.entry_id)
+        if manager and manager.runs:
+            raise ValueError('Stop running scenes before restoring')
+        if controller_backup.revision(_data(entry)) != msg['full_revision']:
+            raise ValueError('Controller changed during restore')
+        await _write_channels(hass, entry, channels, profiles, **updates)
+
+    incoming = msg['backup']['switch_presets']
+    if incoming == []:
+        await commit()
+        return
+    library = preset_library(hass)
+    async with library.lock:
+        current, ignored, choices = await library._load_state()
+        recipes = controller_backup.merge_recipes(current, incoming)
+        if recipes == current:
+            await commit()
+            return
+        await library._save_state(recipes, ignored, choices)
+        try:
+            await commit()
+        except BaseException:
+            await library._save_state(current, ignored, choices)
+            raise
+
+
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/light_preset',
+    vol.Required('entry_id'): str, vol.Required('light_key'): str,
+    vol.Required('name'): str, vol.Required('preset_id'): str,
+    vol.Required('revision'): str, vol.Optional('review'): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_light_preset(hass, connection, msg):
+    """Preview and apply from the saved source only. Never accept client-supplied settings."""
+    from .light_presets import propose
+
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        data = _data(entry)
+        if msg['revision'] != _revision(_channels(entry), data.get('shared_behaviors'),
+                                        data.get('lighting_schemes'), data.get('standalone_controls')):
+            raise ValueError('Light configuration changed. Reload first.')
+        updates, changes = propose(data, msg['light_key'], msg['name'], msg['preset_id'], _normalized_zone)
+        token = controller_backup.revision(dict(data=data, key=msg['light_key'], name=msg['name'], preset=msg['preset_id']))
+        if 'review' not in msg:
+            connection.send_result(msg['id'], dict(review=token, changes=changes))
+            return
+        if msg['review'] != token:
+            raise ValueError('Review the updated preset before applying it')
+        zones = updates['managed_lights']
+        normalize_shared_profiles(updates['lighting_schemes'],zones,DEFAULTS)
+        shared = normalize_shared_rules(data.get('shared_behaviors', []),zones)
+        require_no_new_local_binding_issues(_channels(entry), zones, shared, shared, _binding_event_types(hass, zones))
+        await _apply_options(hass, entry, updates)
+        connection.send_result(msg['id'], dict(saved=True))
+    except (ValueError, KeyError, TypeError) as exc:
+        connection.send_error(msg['id'], 'invalid_preset', str(exc))
+
+
 def _backup_zones(backup, *, restore_standalone=False):
     """Check the backup envelope and stable keys before previewing or importing."""
-    if len(json.dumps(backup)) > 250_000:
+    if backup.get('controller_backup') == 1:
+        if len(json.dumps(backup, ensure_ascii=False).encode()) > 4_000_000:
+            raise ValueError('Controller backup exceeds 4 MB')
+    elif len(json.dumps(backup)) > 250_000:
         raise ValueError('Backup is too large (maximum 250 KB)')
     if backup.get('schema_version') != SCHEMA_VERSION:
         raise ValueError('This configuration needs the v4 conversion tool before importing.')
     zones = backup.get('managed_lights')
-    if not isinstance(zones, list) or len(zones) > 40 or (not zones and not backup.get('standalone_controls') and not restore_standalone):
+    if not isinstance(zones, list) or len(zones) > 40 or (not zones and not backup.get('standalone_controls') and not restore_standalone and backup.get('controller_backup') != 1):
         raise ValueError('Select a backup containing lights or standalone controls (up to 40 each)')
     keys = set()
     for zone in zones:
@@ -2634,7 +2712,12 @@ async def ws_import_preview(hass, connection, msg):
                     shared_warnings.append(_import_reference_warnings(hass, registry, devices, rules=[rule]))
                 else:
                     shared_warnings.append([])
+        if backup.get('controller_backup') == 1:
+            additional = controller_backup.references(backup)
+            shared_warnings.append([{'kind': 'missing_entity', 'id': eid} for eid in sorted(additional)
+                                    if hass.states.get(eid) is None and registry.async_get(eid) is None])
         connection.send_result(msg['id'], {'lights': lights, 'existing_keys': list(existing),
+            'full_revision': controller_backup.revision(data),
             'shared_warnings': shared_warnings, 'revision': _revision(current, data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', []))})
     except (ValueError, KeyError, TypeError) as exc:
         connection.send_error(msg['id'], 'invalid_backup', str(exc))
@@ -2644,6 +2727,7 @@ async def ws_import_preview(hass, connection, msg):
     vol.Required('type'): f'{DOMAIN}/import_backup',
     vol.Required('entry_id'): str,
     vol.Required('backup'): dict,
+    vol.Optional('full_revision'): str,
     vol.Optional('import_profiles', default=False): bool,
     vol.Optional('import_rules', default=False): bool,
     vol.Optional('import_visibility', default=False): bool,
@@ -2667,6 +2751,11 @@ async def ws_import_backup(hass, connection, msg):
                 current, data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', [])):
             raise ValueError('Configuration changed in another session. Reload and retry.')
         backup = msg['backup']
+        full = 'full_revision' in msg
+        if full:
+            if msg['full_revision'] != controller_backup.revision(data):
+                raise ValueError('Configuration changed after preview. Review the backup again.')
+            msg = dict(msg, restore_standalone=True, import_rules=True, import_profiles=True, import_visibility=True)
         raw_zones = _backup_zones(backup, restore_standalone=msg.get('restore_standalone', False))
         merged = deepcopy(current)
         positions = {z['key']: i for i, z in enumerate(merged)}
@@ -2683,6 +2772,11 @@ async def ws_import_backup(hass, connection, msg):
             key = zone['key']
             incoming.add(key)
             clean = _normalized_zone(zone, key)
+            if not full and clean.get('light_preset_id'):
+                # Keep the effective settings without importing an unreviewed link.
+                if not any(row.get('id') == clean['light_preset_id'] and row in data.get('light_presets', [])
+                           for row in backup.get('light_presets', [])):
+                    clean['light_preset_id'] = ''
             previous = _zone_with_live_area(registry,entry.entry_id,merged[positions[key]]) if key in positions else None
             if previous is not None and _import_light_status(previous,clean)=='unchanged':
                 unchanged += 1
@@ -2702,6 +2796,9 @@ async def ws_import_backup(hass, connection, msg):
             else:
                 merged.append(clean)
                 created += 1
+        if full:
+            by_key = {z['key']: z for z in merged}
+            merged = [by_key[z['key']] for z in raw_zones]
         if len(merged) > 40:
             raise ValueError('A controller supports at most 40 zones')
         error = validate_channel_targets(merged)
@@ -2717,6 +2814,13 @@ async def ws_import_backup(hass, connection, msg):
             raise ValueError('Another controller instance already owns these outputs: '
                              + ', '.join(overlap))
         option_updates = {}
+        if full:
+            option_updates.update(controller_backup.extra_settings(backup, merged))
+            option_updates['light_presets'] = backup.get('light_presets', [])
+            option_updates['scene_version'] = uuid4().hex
+            if backup.get('home_mode') not in HOME_MODES:
+                raise ValueError('Invalid home mode')
+            option_updates['home_mode'] = backup['home_mode']
         if msg.get('restore_standalone'):
             if not msg.get('revision') or 'standalone_controls' not in backup:
                 raise ValueError('Review the backup before restoring standalone controls')
@@ -2727,15 +2831,17 @@ async def ws_import_backup(hass, connection, msg):
         if msg.get('import_rules', False):
             if 'shared_behaviors' not in backup:
                 raise ValueError('Backup does not contain shared behaviors')
-            rules = merge_imported_rules(rules, backup['shared_behaviors'], merged, incoming)
+            rules = (normalize_shared_rules(backup['shared_behaviors'], merged) if full else
+                     merge_imported_rules(rules, backup['shared_behaviors'], merged, incoming))
             option_updates['shared_behaviors'] = rules
         else:
             normalize_shared_rules(rules, merged)
-        profiles = normalize_shared_profiles(data.get('lighting_schemes', []), merged, DEFAULTS)
+        profiles = [] if full else normalize_shared_profiles(data.get('lighting_schemes', []), merged, DEFAULTS)
         if msg.get('import_profiles', False):
             if 'lighting_schemes' not in backup:
                 raise ValueError('Backup does not contain lighting schemes')
-            profiles = merge_imported_profiles(profiles, backup['lighting_schemes'], merged, incoming, DEFAULTS)
+            profiles = (normalize_shared_profiles(backup['lighting_schemes'], merged, DEFAULTS) if full else
+                        merge_imported_profiles(profiles, backup['lighting_schemes'], merged, incoming, DEFAULTS))
         visibility_warnings = []
         if msg.get('import_visibility', False):
             if 'visibility_policy' not in backup:
@@ -2757,7 +2863,9 @@ async def ws_import_backup(hass, connection, msg):
             option_updates['visibility_policy'] = policy
         # Keep identical lights intact. They remain selected for any explicitly
         # requested shared-section restore; a light-only no-op needs no reload.
-        if created or updates or option_updates or msg.get('import_profiles', False):
+        if full:
+            await _restore_controller(hass, entry, msg, merged, profiles, option_updates)
+        elif created or updates or option_updates or msg.get('import_profiles', False):
             await _write_channels(hass, entry, merged, profiles if msg.get('import_profiles', False) else None, **option_updates)
         for key, name in renames:
             try:
@@ -3258,7 +3366,7 @@ async def ws_simulate(hass, connection, msg):
             target_ids = settings['lights'] or settings['relay_outputs']
             desired = actual.is_on if actual else any(hass.states.is_state(e,'on') for e in target_ids)
             if state_override!='current': desired=state_override=='on'
-            active = resolve_schedule(settings,dt_util.now(),sun_above=above,solar=lambda anchor,date:ha_solar(hass,anchor,date))
+            active = actual._schedule_values() if actual and settings.get('schedule_mode') == 'illuminance' else resolve_schedule(settings,dt_util.now(),hass=hass,sun_above=above,solar=lambda anchor,date:ha_solar(hass,anchor,date))
             profile = active.category if profile_override=='current' else profile_override
             elapsed = lambda rid: time.monotonic() - (actual._rule_last_fired.get(rid,float('-inf')) if actual else float('-inf'))
             chosen, failure = choose_rule(settings['rules'],candidate,mode=mode,profile=profile,desired=desired,elapsed_for=elapsed,snapshot=snapshot)
@@ -3438,6 +3546,7 @@ async def ws_external_control(hass, connection, msg):
     vol.Required('entry_id'): str, vol.Required('light_key'): str,
     vol.Required('output'): str, vol.Required('action'): str,
     vol.Optional('kind'): str, vol.Optional('confirm'): bool, vol.Optional('test_id'): str,
+    vol.Optional('sensor'): str,
     vol.Optional('plan_id'): str, vol.Optional('visual'): str, vol.Optional('profile'): dict,
 })
 @websocket_api.require_admin
@@ -3540,12 +3649,8 @@ async def ws_initial_setup(hass, connection, msg):
         if previous != msg['previous'] or previous.get('version', 1) != 1:
             raise ValueError('Setup changed in another session. Refresh before continuing.')
         progress = msg['progress']
-        if (progress.get('version') != 1
-                or progress.get('state') not in ('active', 'skipped', 'completed')
-                or progress.get('step') not in ('welcome', 'configuration', 'visibility', 'summary')
-                or progress.get('imported') not in (True, False)
-                or set(progress) != {'version', 'step', 'state', 'imported'}):
-            raise ValueError('Invalid setup progress')
+        from .controller_backup import validate_cursor
+        validate_cursor(progress)
         hass.config_entries.async_update_entry(entry, options={**entry.options, 'initial_setup': progress})
         connection.send_result(msg['id'], progress)
     except ValueError as exc:

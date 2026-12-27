@@ -145,12 +145,13 @@ with sync_playwright() as pw:
         if(m.action==='suite')return {version:'1.1.0',cases:[
           {id:'wake_off',issue:27,mode:'live',title:'Wake up and turn off',action:'Watch',expected:'OFF'},
           {id:'external',issue:42,mode:'simulation',title:'External',action:'Compare',expected:'Accept'},
-          {id:'group',issue:46,mode:'manual',title:'Group',action:'Inspect',expected:'Match'}],
+          {id:'group',issue:46,mode:'manual',title:'Group',action:'Inspect',expected:'Match'},
+          {id:'timing',issue:100,mode:'live',title:'Light diagnostics',action:'Measure',expected:'Compare'}],
           examples:{external:{decision:'adopt',commands:[]}}};
         if(m.action==='preview')return {...plan,plan_id:'reviewed'};
         if(m.action==='start')return {test_id:'private-run'};
         if(m.action==='status')return {...plan,state:'completed',restore:'restored',
-          observations:[{desired:{brightness_pct:35},sent:{brightness_pct:35},reported:{brightness:89},matched:true}]};
+          observations:[{label:'direct',acknowledged:150,desired:{brightness_pct:35},sent:{brightness_pct:35},reported:{brightness:89},matched:true}]};
       };
     }""")
     page.locator('[data-action=suite-open]').click()
@@ -176,6 +177,13 @@ with sync_playwright() as pw:
     suite.locator('#suite-close').click()
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
+    page.locator('[data-action=timing-open]').click()
+    assert suite.locator('#suite-case').input_value()=='timing'
+    suite.get_by_role('button',name='Preview').click()
+    suite.locator('input[type=checkbox]').check()
+    start.click()
+    suite.get_by_text('HA ON ≤ 150 ms',exact=False).wait_for()
+    suite.locator('#suite-close').click()
     # Editor feedback. Preview the policy separately from current registry state.
     page.evaluate("""()=>{
       panel._entry.light_entity_ids={room:'light.virtual'};

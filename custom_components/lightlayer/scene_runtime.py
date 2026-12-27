@@ -107,8 +107,10 @@ class SceneRuntime:
         if scope=='custom':
             return scene['targets']
         from .panel_api import _zone_entity_area
-        return {key:scene['targets'].get(key,scene['default']) for key in self.zones()
-                if scope=='all' or _zone_entity_area(self.hass,self.entry.entry_id,key)==scope[5:]}
+        selected = set(scope) if isinstance(scope, list) else {scope}
+        return {key: scene['targets'].get(key, scene['default']) for key in self.zones()
+                if scope == 'all' or 'light:' + key in selected
+                or 'area:' + (_zone_entity_area(self.hass, self.entry.entry_id, key) or '') in selected}
 
     def prepare(self, scene):
         zones, plans, rows, skipped = self.zones(), {}, [], []

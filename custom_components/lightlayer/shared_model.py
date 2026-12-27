@@ -18,6 +18,7 @@ PROFILE_FIELDS = (
     'day_brightness', 'evening_brightness', 'night_brightness',
     'day_kelvin', 'evening_kelvin', 'night_kelvin',
     'day_start', 'evening_start', 'night_start', 'schedule_mode',
+    'schedule_sensor', 'schedule_low', 'schedule_high', 'schedule_margin',
     'fade_in', 'fade_out', 'delay_ms', 'fade_strategy',
     'profile_apply_mode', 'reverse_off',
 )
@@ -61,7 +62,7 @@ def _valid_profiles(profile: dict, defaults: dict) -> dict:
             if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 60000:
                 raise ValueError(f'{key} must be 0–60000 ms')
         elif key == 'schedule_mode':
-            if value not in ('fixed', 'sun', 'sun_binary'):
+            if value not in ('fixed', 'sun', 'sun_binary', 'illuminance'):
                 raise ValueError('Invalid schedule mode')
         elif key == 'profile_apply_mode':
             if value not in ('on_turn_on', 'continuous'):

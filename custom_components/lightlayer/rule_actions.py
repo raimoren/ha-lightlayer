@@ -43,7 +43,7 @@ def _apply_scheme(zone, entry, scheme_id, reason):
     # Select this scheme's current values once. Do not reassign the light or
     # change the configuration used on its next turn-on.
     settings = {**DEFAULTS, **scheme['settings']}
-    period = resolve_schedule(settings, dt_util.now(), sun_above=zone._sun_above(),
+    period = resolve_schedule(settings, dt_util.now(), hass=zone.hass, sun_above=zone._sun_above(),
                               solar=lambda anchor, date: ha_solar(zone.hass, anchor, date))
     if skipped := _lighting_action_guard(zone, reason):
         return skipped

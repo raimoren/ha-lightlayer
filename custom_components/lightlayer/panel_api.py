@@ -295,6 +295,10 @@ async def ws_panel_data(hass, connection, msg):
         'entity_meta': {
             e.entity_id: {'area_id': e.area_id or (dev.area_id if dev else None),
                           'device_id': e.device_id, 'platform': e.platform,
+                          **({'manufacturer': getattr(dev, 'manufacturer', None) or '',
+                              'model': getattr(dev, 'model', None) or '',
+                              'category': getattr(e, 'entity_category', None)}
+                             if e.domain in ('light', 'switch') else {}),
                           'name': e.name or e.original_name or '',
                           'registry_id': e.id,
                           'disabled_by': str(e.disabled_by) if e.disabled_by is not None else None,

@@ -278,7 +278,11 @@ Drag the dotted handle beside a section heading or light name. Use arrow keys on
 
 ## Device support and timing
 
-Open **Settings → Light Library** to search the reference catalog. Expand **Profile by bulb** in a scheme or light to check dimming and white temperature. Hover over the heading for a quick preview. An explicit device override takes precedence over reported support.
+Open **Settings → Device Library** and choose Lights, Switches or Relays. My devices shows installed candidates. All supported devices adds model references. Filter by manufacturer, integration or capability. Open a device name to see its capabilities and the managed lights using it. A switch entity can be a relay output, so check the wiring before using it. Under Switches, choose **Manage switch recipes** to learn inputs and review mappings.
+
+In the editor or wizard, **Device Library** opens a picker for the current field. Adding an output changes the draft. Inspect a switch before linking it. **Light Library** in the output section still lets you compare the selected bulb with a catalog reference.
+
+Expand **Profile by bulb** in a scheme or light to check dimming and white temperature. Hover over the heading for a quick preview. An explicit device override takes precedence over reported support.
 
 For one light, open **Switch → Press timing**, press the switch and refresh. Compare the time to send a request with the first ON report. The clock starts when LightLayer receives the event. Home Assistant cannot measure the first visible light.
 

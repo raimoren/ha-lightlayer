@@ -136,7 +136,11 @@ Přetáhněte tečkovaný úchyt vedle názvu sekce nebo světla. Na úchytu fun
 
 ## Schopnosti zařízení a odezva
 
-V **Nastavení → Knihovna světel** vyhledejte model. Ve světle nebo ve schématu rozbalte **Použití profilu podle žárovek**. Náhled stmívání a teploty bílé se zobrazí také při najetí myší. Ruční nastavení schopností má přednost.
+V **Nastavení → Knihovna zařízení** vyberte světla, vypínače nebo relé. Volba Moje zařízení zobrazí dostupná zařízení v HA. Volba Všechna podporovaná zařízení přidá modely z katalogu. Filtrujte podle výrobce, integrace nebo schopností. Kliknutím na název zobrazíte podrobnosti a světla, která zařízení používají. Před použitím entity switch jako relé ověřte zapojení. Na kartě vypínačů otevřete **Spravovat předvolby vypínačů** pro učení a kontrolu přiřazení.
+
+V editoru i průvodci otevře **Knihovna zařízení** výběr pro konkrétní pole. Přidání výstupu změní rozpracovanou konfiguraci. Vypínač můžete před propojením prozkoumat. V sekci výstupů můžete v **Knihovně světel** porovnat vybranou žárovku s katalogem.
+
+Ve světle nebo ve schématu rozbalte **Použití profilu podle žárovek**. Náhled stmívání a teploty bílé se zobrazí také při najetí myší. Ruční nastavení schopností má přednost.
 
 V nastavení konkrétního světla otevřete **Vypínač → Časový průběh stisku**, stiskněte vypínač a obnovte výpis. Porovnejte čas odeslání povelu s prvním hlášením o rozsvícení. Měření začíná přijetím události v LightLayeru. HA nezměří první viditelné světlo.
 

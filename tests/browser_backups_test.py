@@ -16,7 +16,7 @@ with sync_playwright() as pw:
     def setup(entries):
         page.set_content('<lightlayer-panel style="height:100vh"></lightlayer-panel>')
         page.add_script_tag(content=js)
-        page.evaluate('''data=>{window.calls=[];window.confirm=()=>true;document.querySelector('lightlayer-panel').hass={states:{},callWS:async msg=>{window.calls.push(structuredClone(msg));return structuredClone(data);}}}''', {'entries':entries, 'entity_meta':{}, 'areas':[], 'devices':[], 'defaults':{}, 'version':'1.0.0b53'})
+        page.evaluate('''data=>{window.calls=[];window.confirm=()=>true;document.querySelector('lightlayer-panel').hass={user:{is_admin:true},states:{},callWS:async msg=>{window.calls.push(structuredClone(msg));return structuredClone(data);}}}''', {'entries':entries, 'entity_meta':{}, 'areas':[], 'devices':[], 'defaults':{}, 'version':'1.0.0b53'})
         settings = page.locator('#settings-nav')
         assert settings.count() == 1
         assert settings.locator('summary').inner_text() == 'Settings'

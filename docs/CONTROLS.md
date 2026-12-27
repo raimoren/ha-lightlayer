@@ -327,3 +327,7 @@ In **Add light → Start from**, choose **Copy existing light** for a one-time c
 To share future settings, open a saved light and choose **Entity → Light Presets → Save as preset**. Choose this preset in **Add light**. After selecting devices, you can skip to review. Save any local changes before selecting **Update preset from saved light**. Review the affected lights and fields. Values that differ from the previous preset stay local. The update reuses motion timing on lights with a motion sensor. Physical controls, device assignments and executable actions remain local.
 
 **Reset to preset** replaces local tuning. **Unlink** keeps the current settings. Save the light to confirm either operation. A full backup preserves presets and links. Selective imports detach a link when the matching preset is unavailable.
+
+## Find the supply relay
+
+With automatic wiring or a smart relay and smart bulbs, choose the bulbs and link their switch. In the wizard you can leave the relay empty until this step. If LightLayer finds one matching output on the same device and channel, check that it powers **all selected bulbs**. For detached inputs, keeping power on lets the bulbs stay reachable. Choose **Use this relay** to change the draft or dismiss the suggestion. Review or remove the relay under Outputs before saving. If the match is unclear, choose the relay manually.

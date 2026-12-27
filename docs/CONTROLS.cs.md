@@ -185,3 +185,7 @@ V nabídce **Přidat světlo → Vycházet z** zvolte **Kopírovat existující 
 Pro společné úpravy otevřete uložené světlo a vyberte **Entita → Předvolby světel → Uložit jako předvolbu**. Při přidání dalšího světla vyberte tuto předvolbu. Po výběru zařízení můžete přejít rovnou na kontrolu. Pokud chcete změny přenést i na další světla, nejdřív je uložte a pak zvolte **Aktualizovat předvolbu podle uloženého světla**. Zkontrolujte seznam dotčených světel a nastavení. Hodnoty odlišné od původní předvolby se zachovají. Časování pohybu se aktualizuje u světel s přiřazeným čidlem. Fyzické vypínače, přiřazení zařízení a konkrétní akce zůstanou místní.
 
 **Obnovit podle předvolby** nahradí individuální nastavení. Při odpojení předvolby zůstanou aktuální hodnoty zachované. Obě změny potvrďte uložením světla. Úplná záloha uchovává předvolby i vazby. Při výběrovém importu se vazba zruší, pokud v cíli chybí shodná předvolba.
+
+## Vyhledání napájecího relé
+
+Při automatickém výběru zapojení nebo kombinaci chytrého relé a chytrých žárovek vyberte žárovky a připojte vypínač. Do té doby můžete v průvodci nechat relé prázdné. Pokud LightLayer najde odpovídající výstup na stejném zařízení a kanálu, ověřte, že napájí **všechny vybrané žárovky**. V režimu detached doporučujeme ponechat napájení zapnuté, aby byly žárovky stále dostupné. Tlačítkem **Použít toto relé** upravíte návrh. Nabídku můžete také odmítnout. Před uložením lze relé změnit nebo odebrat ve výstupech. Při nejasné shodě vyberte relé ručně.

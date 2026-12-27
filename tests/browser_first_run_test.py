@@ -286,6 +286,88 @@ with sync_playwright() as pw:
     assert 'Fades will be instant' in summary.text_content()
     assert page.locator('[data-field=day_brightness]').count()==0
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
+    # Switch/relay pairing is draft-only and must fail closed on ambiguity.
+    page.set_viewport_size({'width':320,'height':844})
+    page.evaluate("""()=>{
+      const p=panel,d=p._draft;
+      d.name='Kitchen';
+      p._zoneKey='';d.key='';
+      d.lighting_type='SMART_RELAY_SMART_LIGHT';
+      d.relay_outputs=[];
+      d.keep_relay_power=false;
+      d.sources=[];
+      p._wizardStep=1;
+      p._wizardGo(2);
+    }""")
+    assert page.evaluate('panel._wizardStep')==2
+    page.evaluate("""()=>{
+      const p=panel,d=p._draft;
+      window.addSwitch=(id,extra={})=>{
+        p._entityMeta[id]={device_id:'k',platform:'mqtt',...extra};
+        p._hass.states[id]={state:'off',attributes:{}};
+      };
+      addSwitch('switch.kitchen');
+      addSwitch('switch.kitchen_detach_relay_mode');
+      addSwitch('switch.setting',{category:'config'});
+      p._devices.push({id:'k',name:'Kitchen',mqtt_topic:'zigbee2mqtt/k'});
+      d.sources=[{kind:'z2m_action',topic:'zigbee2mqtt/k',subtype:'toggle'}];
+      p._render();
+    }""")
+    offer=page.locator('[data-supply-review]')
+    assert 'switch.kitchen' in offer.inner_text(timeout=3000)
+    assert offer.evaluate('e=>e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().right<=320')
+    assert page.evaluate('panel._draft.relay_outputs')==[]
+    page.locator('[data-action=dismiss-supply]').click()
+    assert offer.count()==0
+    page.evaluate('panel._wizardGo(3)')
+    assert page.evaluate('panel._wizardStep')==1
+    page.evaluate("""()=>{
+      const p=panel,d=p._draft;
+      d.lighting_type='auto';
+      addSwitch('switch.kitchen_l2');
+      p._hass.states['switch.kitchen_l2'].state='unavailable';
+      p._wizardGo(2);
+    }""")
+    assert offer.count()==0
+    page.evaluate("""()=>{
+      const p=panel,d=p._draft;
+      p._entityMeta['switch.kitchen'].name='L1';
+      p._hass.states['switch.kitchen_l2'].state='off';
+      d.sources[0].subtype='single_l2';
+      p._render();
+    }""")
+    assert 'switch.kitchen_l2' in offer.inner_text(timeout=3000)
+    page.evaluate("panel._hass.states['switch.kitchen_l2'].state='unavailable'")
+    page.locator('[data-action=confirm-supply]').click()
+    assert page.evaluate('panel._draft.relay_outputs')==[]
+    page.evaluate("""()=>{
+      const p=panel,d=p._draft;
+      p._hass.states['switch.kitchen_l2'].state='off';
+      p._entries.push({managed_lights:[{relay_outputs:['switch.kitchen_l2']}]});
+      if(p._supplyCandidate())throw Error('owned');
+      p._entries.pop();
+      d.sources.push({...d.sources[0],subtype:'single_l1'});
+      if(p._supplyCandidate())throw Error('conflicting channels');
+      d.sources.pop();
+      p._render();
+    }""")
+    page.locator('[data-supply-keep]').check()
+    page.locator('[data-action=confirm-supply]').click()
+    assert page.evaluate('panel._draft.relay_outputs')==['switch.kitchen_l2']
+    assert page.evaluate('panel._draft.keep_relay_power')
+    assert page.evaluate('panel._draft.lighting_type')=='SMART_RELAY_SMART_LIGHT'
+    page.locator('[data-action=wizard-full-editor]').click()
+    page.evaluate("""()=>{
+      panel._draft.relay_outputs=[];
+      panel._render();
+    }""")
+    assert offer.count()==0
+    page.evaluate("""()=>{
+      panel._draft.sources[0].subtype='single_l1';
+      panel._render();
+    }""")
+    assert 'switch.kitchen' in offer.text_content(timeout=3000)
+    assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     assert not errors, errors
     browser.close()
     print('First-run UI: checklist, mobile, new light editor, no unintended save passed.')

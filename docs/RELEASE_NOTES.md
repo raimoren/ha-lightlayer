@@ -1,7 +1,10 @@
-## LightLayer 1.1.0 RC7
+## LightLayer 1.1.0 RC8
 
-- Lighting schemes can use an illuminance sensor to choose Day, Evening or Night. Numeric conditions and light thresholds can follow values from other Home Assistant entities.
-- Full controller backups now include setup progress, scenes and their priorities, presets, visibility settings and the Overview layout. Restore previews show missing devices and rooms so you can reassign them. Selective imports remain available.
-- Light Diagnostics compares switch timing, direct Home Assistant commands, brightness, white temperature and fades. An optional lux sensor helps distinguish the reported state from the first measured change in light.
-- Scenes can cover several rooms and individual lights at once. New lights in a selected room are included automatically.
-- Add light can copy an existing light with new device assignments or use a linked Light Preset. Preview changes across linked lights, keep individual overrides or unlink a light while retaining its settings.
+- The wiring picker now illustrates how power reaches the bulb and how Home Assistant sends commands. Both the setup wizard and the light editor explain what happens when the relay or wall switch turns off.
+- Device Library brings lights, switches and relays together. Browse devices in your home or supported models and see where each device is used.
+- Searchable multi-select fields keep selected items visible as removable chips. Use them for scene scope, output roles, connection filters, shared behaviors, scheme assignments, weekdays and dashboard lights.
+
+### Known issues
+
+- A light may stay on if the room becomes vacant during a manual override or occupancy pause (#116), or if a presence sensor recovers directly to vacant after an outage (#117).
+- A manually stopped scene can start again when its trigger entity returns from unavailable to the active state (#118).

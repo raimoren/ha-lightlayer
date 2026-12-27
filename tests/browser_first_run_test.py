@@ -1,5 +1,6 @@
 """First-run, empty and configured controller checks against mocked HA."""
 from frontend_test_helpers import frontend_script
+import json
 import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -286,6 +287,53 @@ with sync_playwright() as pw:
     assert 'Fades will be instant' in summary.text_content()
     assert page.locator('[data-field=day_brightness]').count()==0
     assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
+    # Compare rendered rows, including optional admin links, power tips and
+    # translated text. Subgrid clamps surplus children into its last row.
+    cs=json.loads((root/'custom_components/lightlayer/frontend/locales/cs.json').read_text())
+    page.evaluate("""()=>{
+      const d=panel._draft;
+      d.lighting_type='SMART_RELAY_SMART_LIGHT';
+      d.relay_outputs=['switch.supply'];
+      d.lights=['light.rgb'];
+      panel._hass.states['light.rgb'].attributes.friendly_name='Kitchen_'.repeat(12);
+    }""")
+    for lang,admin,step in [('en',True,1),('cs',True,None),('cs',False,1),('en',False,None),
+                            ('en',True,None),('cs',True,1)]:
+        page.evaluate("""([lang,admin,step,messages])=>{
+          panel._hass.user={is_admin:admin};
+          Object.assign(panel._locale,{language:lang,messages});
+          panel._wizardStep=step;
+          panel._render();
+        }""",[lang,admin,step,cs if lang=='cs' else {}])
+        for width in (320,768,1360):
+            page.set_viewport_size({'width':width,'height':844})
+            for expanded in (False,True):
+                issues=page.evaluate("""expanded=>{
+                  const root=panel.shadowRoot,fail=[];
+                  const cards=root.querySelectorAll('.output-card');
+                  if(cards.length!==2)return ['missing cards'];
+                  for(const filter of root.querySelectorAll('.picker-filters'))filter.open=expanded;
+                  for(const parent of root.querySelectorAll('.output-card,.list-add,.field')){
+                    if(!parent.getClientRects().length)continue;
+                    const rows=[...parent.children].flatMap(e=>e.matches('.picker')?[...e.children]:[e])
+                      .filter(e=>e.offsetWidth&&e.offsetHeight&&getComputedStyle(e).position!=='absolute');
+                    for(const [i,e] of rows.entries()){
+                      const a=e.getBoundingClientRect();
+                      for(const other of rows.slice(i+1)){
+                        const b=other.getBoundingClientRect();
+                        if(Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1 &&
+                           Math.min(a.right,b.right)-Math.max(a.left,b.left)>1)
+                          fail.push([parent.className,e.className,other.className]);
+                      }
+                    }
+                  }
+                  return fail;
+                }""",expanded)
+                assert not issues,(lang,admin,step,width,expanded,issues)
+    page.evaluate("""()=>{
+      Object.assign(panel._locale,{language:'en',messages:{}});
+      panel._hass.user={is_admin:false};
+    }""")
     # Switch/relay pairing is draft-only and must fail closed on ambiguity.
     page.set_viewport_size({'width':320,'height':844})
     page.evaluate("""()=>{

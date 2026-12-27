@@ -1215,7 +1215,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   _restoreMapped(backup,ids,rooms){
     const remap=v=>this._mappedSettings(v,ids,rooms);
     const result={...backup};
-    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets'])result[k]=remap(backup[k]);
+    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets'])if(Object.hasOwn(backup,k))result[k]=remap(backup[k]);
     if(backup.visibility_entities&&backup.visibility_policy){
       const overrides={};
       for(const [oldId,setting] of Object.entries(backup.visibility_policy.overrides||{})){

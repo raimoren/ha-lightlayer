@@ -374,7 +374,13 @@ pre{font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere
 .output-items>.empty,.output-items>.target-item:first-child{margin-top:0}
 .output-extra{margin-top:10px}
 @supports(grid-template-rows:subgrid){
-  .output-layout>.output-card{display:grid;grid-row:span 3;grid-template-rows:subgrid;align-self:stretch;row-gap:10px}
+  /* Size both cards for the longer one. The admin library button and
+     relay power hint each need a row. Unknown layouts keep normal flow. */
+  .output-layout:has(>.output-card>:nth-child(4)){--output-rows:4}
+  .output-layout:has(>.output-card>:nth-child(5)){--output-rows:5}
+  .output-layout:not(:has(>.output-card>:nth-child(6)))>.output-card{display:grid;grid-row:span var(--output-rows,3);grid-template-rows:subgrid;align-self:stretch;row-gap:10px}
+  .output-card>.output-items{grid-row-end:-1}
+  .output-card>.quick-link{justify-self:start;white-space:normal;overflow-wrap:anywhere;text-align:start}
   .grid:has(>.field):not(:has(>:not(.field),>.field.check,>.field>:nth-child(3)))>.field{display:grid;grid-template-rows:subgrid;grid-row:span 2;align-self:stretch;row-gap:7px;align-items:start}
   .grid:has(>.field>.hint):not(:has(>:not(.field),>.field.check,>.field>:nth-child(4),>.field>:nth-child(3):not(.hint)))>.field{display:grid;grid-template-rows:subgrid;grid-row:span 3;align-self:stretch;row-gap:7px;align-items:start}
 }

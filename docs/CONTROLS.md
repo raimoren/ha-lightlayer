@@ -295,3 +295,9 @@ Choose **Illuminance sensor** as the time basis of a three-period scheme. By def
 In a numeric trigger, an additional numeric IF condition, the Motion & Presence ambient light limit or either illuminance boundary, choose **Fixed number** or **Value of an entity**. Select an `input_number`, `number` or `sensor` in the same units. Only a change of the watched value can trigger the rule. LightLayer compares both readings with the current threshold. Shared IF conditions use one snapshot across targets.
 
 If a threshold is missing or nonnumeric, the trigger or condition does not match and a motion limit blocks turn-on. A scheme uses clock times while its thresholds are unavailable, reversed or too close for its hysteresis.
+
+### Full restore or selective import
+
+Choose a controller backup in Configuration backups or Setup. **Import selected** keeps other lights and supports older v4 files. **Full restore** uses the entire new backup, including scenes, setup progress, Home mode and visibility. Check the lights that will be removed and reassign missing entities and rooms before confirming. Back up the current controller first.
+
+LightLayer adds missing switch recipes without replacing conflicting recipes in the installation. Overview layout is restored for the current browser and user. This does not recreate HA devices, external automations, test history, timers or active scenes. Keep a Home Assistant backup for installation-wide data.

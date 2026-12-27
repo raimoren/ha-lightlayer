@@ -37,6 +37,8 @@ with sync_playwright() as pw:
     download = downloaded.value
     payload = json.loads(download.path().read_text())
     assert download.suggested_filename == 'lightlayer-backup-demo1234.json'
+    assert payload['controller_backup']==1 and payload['room_scenes']==[]
+    assert 'initial_setup' in payload and 'overview' in payload and 'switch_presets' in payload
     assert payload['schema_version'] == 4 and payload['managed_lights'] == entry['managed_lights']
     assert payload['visibility_policy'] == entry['visibility_policy']
     with page.expect_file_chooser() as chooser:

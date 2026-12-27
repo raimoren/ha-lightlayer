@@ -1,0 +1,53 @@
+"""Controller restore is opt-in and separate from the existing merge operation."""
+import unittest
+from unittest.mock import Mock, AsyncMock, patch
+
+from test_runtime import FakeHA
+from test_lighting_schemes import zone, scheme
+from lightlayer_runtime_test import controller_backup as backup
+from lightlayer_runtime_test.panel_api import ws_import_backup, _revision
+
+
+class FullRestore(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.h = FakeHA()
+        self.h.entry.data = dict(managed_lights=[zone('previous')], room_scenes=[],
+                                 lighting_schemes=[scheme('old', ['previous'])])
+        self.h.config_entries.async_reload = AsyncMock(return_value=True)
+        self.c = Mock()
+        self.payload = dict(schema_version=4, controller_backup=1, managed_lights=[zone()],
+                            shared_behaviors=[], lighting_schemes=[scheme('new', ['room'])],
+                            initial_setup=dict(version=1, step='configuration', state='completed', imported=True),
+                            visibility_policy=dict(default='zone', overrides={}), home_mode='sleep',
+                            standalone_controls=[], switch_presets=[],
+                            room_scenes=[dict(id='cinema', name='Cinema', scope='all', targets={}, priority=93)])
+        data = self.h.entry.data
+        self.msg = dict(id=1, entry_id='demo', backup=self.payload,
+                        revision=_revision(data['managed_lights'], [], data['lighting_schemes']),
+                        full_revision=backup.revision(data))
+
+    async def test_replace(self):
+        with patch('lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
+            await ws_import_backup(self.h,self.c,self.msg)
+        self.c.send_error.assert_not_called()
+        result = self.h.entry.options
+        self.assertEqual([z['key'] for z in result['managed_lights']], ['room'])
+        self.assertEqual(result['room_scenes'][0]['priority'], 93)
+        self.assertEqual(result['lighting_schemes'][0]['id'], 'new')
+        self.assertEqual(result['initial_setup'], self.payload['initial_setup'])
+        self.assertEqual(result['home_mode'], 'sleep')
+        self.h.services.async_call.assert_not_called()
+
+    async def test_stale_or_invalid_rejected_before_write(self):
+        for changed in [dict(initial_setup={'state':'junk'}), dict(room_scenes=self.payload['room_scenes']*2),
+                        dict(room_scenes=[dict(self.payload['room_scenes'][0],targets={'missing':{}})]),
+                        dict(controller_backup=0)]:
+            await ws_import_backup(self.h,self.c,dict(self.msg,backup={**self.payload,**changed}))
+        self.h.entry.data['scene_version']='changed'
+        await ws_import_backup(self.h,self.c,self.msg)
+        self.assertEqual(self.c.send_error.call_count,5)
+        self.h.config_entries.async_reload.assert_not_called()
+
+    def test_bad_library(self):
+        with self.assertRaises(ValueError):
+            backup.merge_recipes([], [None])

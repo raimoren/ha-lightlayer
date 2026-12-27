@@ -153,3 +153,9 @@ U schématu se třemi obdobími zvolte **Senzor osvětlenosti**. Výchozí hrani
 U číselného spouštěče, doplňující číselné podmínky, limitu osvětlení při pohybu i obou hranic osvětlenosti ve schématu lze vybrat **Pevné číslo** nebo **Hodnota entity**. Zvolte `input_number`, `number` nebo `sensor` ve stejných jednotkách. Pravidlo spouští pouze změna sledované hodnoty. Obě měření se porovnají se stejným aktuálním prahem. Sdílené podmínky používají pro všechny cíle hodnoty ze stejného okamžiku.
 
 Pokud práh chybí nebo není číselný, spouštěč ani podmínka se nesplní a pohyb světlo nerozsvítí. Při nedostupných, přehozených nebo příliš blízkých hranicích vzhledem k hysterezi přejde schéma na časový rozvrh.
+
+### Úplná obnova a výběrový import
+
+Soubor vyberte v zálohách konfigurace nebo v průvodci. Výběrový import zachová ostatní světla a podporuje starší soubory v4. **Úplná obnova** použije celý obsah nové zálohy včetně scén, stavu průvodce, režimu domácnosti a viditelnosti. Nejprve zálohujte současné nastavení. Před potvrzením zkontrolujte odebíraná světla a přiřaďte chybějící entity a místnosti.
+
+Chybějící předvolby vypínačů se doplní do společné knihovny. Při konfliktu se obnova zastaví. Rozložení přehledu se obnoví pro aktuálního uživatele a prohlížeč. Zařízení HA, externí automatizace, historie testů, časovače ani běžící scény se neobnovují. Pro data celé instalace si ponechte zálohu Home Assistantu.

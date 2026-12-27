@@ -155,7 +155,7 @@ class LightLayerPanel extends HTMLElement {
   }
   async _load(preserve=false){if(!this._hass || this._busy)return;
     this._busy=true;try{const data=await this._ws('panel_data');this._entries=data.entries||[];
-      this._controlProfiles=data.control_profiles||[];this._devices=data.devices||[];this._areas=data.areas||[];this._entityMeta=data.entity_meta||{};this._defaults=data.defaults||{};this._backendVersion=data.version||this._t("Unknown");
+      this._switchPresets=data.switch_presets||[];this._controlProfiles=data.control_profiles||[];this._devices=data.devices||[];this._areas=data.areas||[];this._entityMeta=data.entity_meta||{};this._defaults=data.defaults||{};this._backendVersion=data.version||this._t("Unknown");
       if(!preserve || !this._sharedDirty){
         const entry=this._entries.find(e=>e.id===this._entryId)||this._entries[0];
         this._sharedRules=this._clone(entry?.shared_behaviors||[]);

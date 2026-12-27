@@ -17,7 +17,8 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
     path=Path(d)/'backup.json';path.write_text(json.dumps(backup))
     browser=pw.chromium.launch(executable_path=os.environ.get('LIGHTLAYER_CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox']);page=browser.new_page(viewport={'width':1360,'height':850});page.set_default_timeout(6000);errors=[];page.on('pageerror',lambda e: errors.append(str(e))); page.on('console',lambda msg:errors.append(msg.text) if msg.type=='error' else None)
     page.set_content('<lightlayer-panel style="height:100vh"></lightlayer-panel>');page.add_script_tag(content=js)
-    page.evaluate('''({data,preview})=>{window.calls=[];window.prompts=[];window.failImport=false;window.confirm=msg=>{window.prompts.push(msg);return false;};document.querySelector('lightlayer-panel').hass={states:{},callWS:async msg=>{window.calls.push(structuredClone(msg));if(msg.type.endsWith('/import_preview'))return structuredClone(preview);if(msg.type.endsWith('/import_backup')){if(window.failImport)throw Error('Configuration changed in another session. Reload and retry.');const created=msg.backup.managed_lights.filter(z=>z.key==='hall').length;const unchanged=msg.backup.managed_lights.filter(z=>z.key==='bedroom').length;return {updated:msg.backup.managed_lights.length-created-unchanged,created,unchanged,total:2+created,profiles_imported:msg.import_profiles,rules_imported:msg.import_rules,visibility_imported:msg.import_visibility};}return structuredClone(data);}}}''',{'data':data,'preview':preview})
+    preview['full_revision']='full-v1'
+    page.evaluate('''({data,preview})=>{window.calls=[];window.prompts=[];window.failImport=false;window.confirm=msg=>{window.prompts.push(msg);return false;};document.querySelector('lightlayer-panel').hass={states:{'light.replacement':{state:'on',attributes:{}}},callWS:async msg=>{window.calls.push(structuredClone(msg));if(msg.type.endsWith('/import_preview'))return structuredClone(preview);if(msg.type.endsWith('/import_backup')){if(window.failImport)throw Error('Configuration changed in another session. Reload and retry.');const created=msg.backup.managed_lights.filter(z=>z.key==='hall').length;const unchanged=msg.backup.managed_lights.filter(z=>z.key==='bedroom').length;return {updated:msg.backup.managed_lights.length-created-unchanged,created,unchanged,total:2+created,profiles_imported:msg.import_profiles,rules_imported:msg.import_rules,visibility_imported:msg.import_visibility};}return structuredClone(data);}}}''',{'data':data,'preview':preview})
     open_settings(page);page.locator('[data-global="controllers"]').click()
     chooser=page.locator('[data-import-controller="demo"]')
     modal=page.get_by_role('dialog',name='Review configuration import')
@@ -45,5 +46,19 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
     # Failure remains inside the modal and leaves the selection editable.
     open_preview();page.evaluate('window.failImport=true');modal.locator('[data-import-submit]').click();modal.locator('[data-import-error]').wait_for(state='visible');assert 'Configuration changed' in modal.locator('[data-import-error]').inner_text();assert modal.locator('[data-import-submit]').is_enabled();modal.locator('[data-import-cancel]').click();modal.wait_for(state='hidden')
     assert page.evaluate('window.prompts.length')==0
+    backup.update(controller_backup=1, initial_setup=None, room_scenes=[], home_mode='home',
+                  switch_presets=[], standalone_controls=[], overview={})
+    path.write_text(json.dumps(backup))
+    page.evaluate("window.failImport=false")
+    open_preview()
+    modal.get_by_text('Full restore',exact=True).click()
+    modal.locator('[data-full-restore]').click()
+    assert modal.is_visible() and len(imports())==3
+    modal.locator('[data-restore-entity="light.missing"]').select_option('light.replacement')
+    backup['managed_lights'][-1]['lights']=['light.replacement']
+    page.evaluate("window.confirm=()=>true")
+    modal.locator('[data-full-restore]').click()
+    modal.wait_for(state='hidden')
+    assert imports()[-1]['full_revision']=='full-v1' and imports()[-1]['backup']==backup
     assert not errors,errors;browser.close()
     print('Browser import preview: merge/create, advisory warnings, selected subset, scoped sections, full restore, cancel, error, and mobile passed.')

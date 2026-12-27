@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0rc9
+
+- When you link a switch, LightLayer can suggest the relay that powers your smart bulbs. Confirm the wiring before adding the relay to the draft. Ambiguous channels and outputs already in use are skipped.
+- Wiring diagrams show when the relay turns on and when the bulb receives its command.
+- Fixed overlapping filters, match counts and device descriptions in the light editor and setup wizard.
+
 ## 1.1.0rc8
 
 - The wiring picker now illustrates how power reaches the bulb and how Home Assistant sends commands. Both the setup wizard and the light editor explain what happens when the relay or wall switch turns off.

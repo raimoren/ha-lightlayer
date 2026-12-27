@@ -98,7 +98,11 @@ with sync_playwright() as pw:
     original_size=page.viewport_size
     search.fill('')
     page.set_viewport_size({'width':390,'height':780})
-    page.wait_for_function("() => window.innerWidth===390")
+    # The viewport changes before Chromium delivers the resize event to the popup.
+    page.wait_for_function('''() => {
+        const menu=el.shadowRoot.querySelector('[data-multi="scene"] .ms-menu');
+        return innerWidth===390 && menu.getBoundingClientRect().width<=innerWidth;
+    }''',timeout=2500)
     menu_bounds=field.locator('.ms-menu').bounding_box()
     assert 0<=menu_bounds['x'] and menu_bounds['x']+menu_bounds['width']<=390
     assert 0<=menu_bounds['y'] and menu_bounds['y']+menu_bounds['height']<=780

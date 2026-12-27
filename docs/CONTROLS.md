@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc8`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc9`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 
@@ -327,3 +327,7 @@ In **Add light → Start from**, choose **Copy existing light** for a one-time c
 To share future settings, open a saved light and choose **Entity → Light Presets → Save as preset**. Choose this preset in **Add light**. After selecting devices, you can skip to review. Save any local changes before selecting **Update preset from saved light**. Review the affected lights and fields. Values that differ from the previous preset stay local. The update reuses motion timing on lights with a motion sensor. Physical controls, device assignments and executable actions remain local.
 
 **Reset to preset** replaces local tuning. **Unlink** keeps the current settings. Save the light to confirm either operation. A full backup preserves presets and links. Selective imports detach a link when the matching preset is unavailable.
+
+## Find the supply relay
+
+With automatic wiring or a smart relay and smart bulbs, choose the bulbs and link their switch. In the wizard you can leave the relay empty until this step. If LightLayer finds one matching output on the same device and channel, check that it powers **all selected bulbs**. For detached inputs, keeping power on lets the bulbs stay reachable. Choose **Use this relay** to change the draft or dismiss the suggestion. Review or remove the relay under Outputs before saving. If the match is unclear, choose the relay manually.

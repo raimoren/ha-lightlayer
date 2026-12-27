@@ -1,8 +1,8 @@
-## LightLayer 1.1.0 RC8
+## LightLayer 1.1.0 RC9
 
-- The wiring picker now illustrates how power reaches the bulb and how Home Assistant sends commands. Both the setup wizard and the light editor explain what happens when the relay or wall switch turns off.
-- Device Library brings lights, switches and relays together. Browse devices in your home or supported models and see where each device is used.
-- Searchable multi-select fields keep selected items visible as removable chips. Use them for scene scope, output roles, connection filters, shared behaviors, scheme assignments, weekdays and dashboard lights.
+- When you link a switch, LightLayer can suggest the relay that powers your smart bulbs. Confirm the wiring before adding the relay to the draft. Ambiguous channels and outputs already in use are skipped.
+- Wiring diagrams show when the relay turns on and when the bulb receives its command.
+- Fixed overlapping filters, match counts and device descriptions in the light editor and setup wizard.
 
 ### Known issues
 

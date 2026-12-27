@@ -1,12 +1,12 @@
 /** Guided creation uses the same unsaved draft, pickers, switch tests and save API as the full editor. */
-export function wizardIssue(p,step){
+export function wizardIssue(p,step,allowPendingRelay=false){
   const d=p._draft, lights=d.lights||[], relays=d.relay_outputs||[], kind=d.lighting_type;
   if(step===0&&p._creation&&!p._creation.applied)return p._t("Apply the selected settings first.");
   if(step===0&&!String(d.name||'').trim())return p._t("Enter a light name.");
   if(step===1){
     if(!lights.length&&!relays.length)return p._t("Add at least one smart light or relay output.");
     if(kind==='SMART_RELAY_NORMAL_LIGHT'&&(lights.length||!relays.length))return p._t("Choose relay outputs only for conventional bulbs, or change the lighting type.");
-    if(kind==='SMART_RELAY_SMART_LIGHT'&&(!lights.length||!relays.length))return p._t("Select both the smart bulbs and the relay that supplies them.");
+    if(kind==='SMART_RELAY_SMART_LIGHT'&&(!lights.length||(!relays.length&&!allowPendingRelay)))return p._t("Select both the smart bulbs and the relay that supplies them.");
     if(['DIRECT_CONNECT_SMART_LIGHT','SMART_LIGHT_WITH_NORMAL_SWITCH'].includes(kind)&&(!lights.length||relays.length))return p._t("Select smart bulbs only, or change the lighting type.");
   }
   if(step===2){
@@ -61,6 +61,8 @@ export function wizardView(p,esc){
     const {lights:showLights,relays:showRelays}=p._wiringVisibility(),role=p._relayRole();
     body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}${p._wiringPreview()}</div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}${d.lights.length||d.relay_outputs.length?`<div class="card">${p._outputVisibility()}</div>`:''}<div class="card">${p._areaField()}</div>`;
   }
+  if(step===1&&d.lighting_type==='SMART_RELAY_SMART_LIGHT'&&d.lights.length&&!d.relay_outputs.length)
+    body+=`<p class="hint">${h("You can also link the switch in the next step to look for its relay.")}</p>`;
   if(step===2)body=switchStep();
   if(step===3)body=p._tour&&d.lights.length?p._profiles():schemeStep();
   if(step===4)body=behaviorStep();
@@ -69,7 +71,92 @@ export function wizardView(p,esc){
   return `<div id="light-wizard" class="light-wizard"><div class="page-title"><div><h1>${h("Add light")}</h1><p>${h("Step {0} of {1}",{0:step+1,1:steps.length})}</p></div><button class="btn" data-action="wizard-full-editor" ${disabled}>${h("Open full editor")}</button></div><div class="wizard-progress" aria-label="${h("Setup progress")}">${steps.map((title,i)=>`<button type="button" class="wizard-progress-step ${i===step?'current':i<step?'complete':''}" data-action="wizard-step" data-step="${i}" ${i===step?'aria-current="step"':''} ${locked||i>=step?'disabled':''}><span>${i<step?'✓':i+1}</span><small>${esc(title)}</small></button>`).join('')}</div><section class="stage wizard-stage" id="wizard-step-content"><h2 tabindex="-1">${esc(titles[step])}</h2><p class="hint wizard-intro">${esc(hints[step])}</p>${p._tourPanel(step)}${body}</section>${p._learning?`<p class="hint">${h("Finish or cancel the active input test before leaving this light.")}</p>`:''}<div class="bar wizard-bar"><button class="btn" data-action="wizard-cancel" ${disabled}>${h("Cancel")}</button><span class="grow"></span>${step>0?`<button class="btn" data-action="wizard-step" data-step="${step-1}" ${disabled}>${h("Back")}</button>`:''}${step<5?`<button class="btn primary" data-action="wizard-step" data-step="${step+1}" ${disabled}>${step===2&&!d.sources.length?h("Continue without a switch"):h("Next")}</button>`:`<button class="btn primary" data-action="save-zone" ${disabled}>${h("Save light")}</button>`}</div></div>`;
 }
 
+// Match explicit endpoints only. Gesture counts (multi_press_2) are not channels.
+function endpoint(...labels){
+  const found=new Set();
+  for(const label of labels){
+    for(const m of String(label||'').matchAll(/(?:^|[ ._-])(?:l|ch|channel|relay|input|button|switch|output|power)[ _-]?([1-8])(?=$|[ ._-])/gi))found.add(m[1]);
+  }
+  return found.size>1?null:[...found][0]||'';
+}
+
 export function outputRoles(esc){return {
+  _supplyCandidate(){
+    const d=this._draft;
+    if(!d?.lights?.length||!d.sources?.length||d.standalone||d.relay_outputs?.length||
+       !['auto','SMART_RELAY_SMART_LIGHT'].includes(d.lighting_type))return;
+    const meta=this._entityMeta,devices=new Set(),channels=new Set();
+    for(const src of d.sources){
+      const id=this._controlDeviceId(src);
+      if(!id)return;
+      devices.add(id);
+      if(meta[src.entity_id]?.device_id)devices.add(meta[src.entity_id].device_id);
+      if(src.topic)for(const dev of [...this._devices,this._deviceInfo]){
+        if(dev?.mqtt_topic===src.topic)devices.add(dev.id);
+      }
+    }
+    if(devices.size!==1)return;
+    const [device]=devices,info=this._deviceInfo?.id===device?this._deviceInfo:null;
+    const channel=(id,...values)=>endpoint(info?.entity_markers?.[id],meta[id]?.name,id?.split('.')[1],...values);
+    for(const src of d.sources)channels.add(channel(src.entity_id,src.subtype,src.event_type,src.button));
+    if(channels.size!==1||channels.has(null))return;
+    const [input]=channels;
+    const settings=new Set((info?.relay_settings||[]).map(r=>r.entity_id));
+    const outputs=Object.keys(meta).filter(id=>{
+      const e=meta[id];
+      if(!id.startsWith('switch.')||e.device_id!==device||e.category||e.platform==='lightlayer'||settings.has(id))return false;
+      return !/(?:^|[ _.-])(?:detach\w*|decoupl\w*|interlock|child[ _-]?lock|led|indicator|backlight|power[ _-]?on|inching|pulse|auto[ _-]?off|mode|config)(?:$|[ _.-])/i.test(id+' '+e.name);
+    });
+    // Count channels before availability and ownership checks. An offline
+    // sibling must never make an ambiguous device appear single-channel.
+    const model=info?.model||meta[outputs[0]]?.model||'';
+    const multi=outputs.length>1||/LLKZMK12LM|MINI-ZB2GS|ZBM5-3C/i.test(model)||
+      (info?.channel_count>1&&!/ZBMINIR2/i.test(model));
+    if(multi&&!input)return;
+    const matches=outputs.filter(id=>{
+      const out=channel(id);
+      return out!==null&&(multi?out===input:input&&out?input===out:!input||input==='1');
+    });
+    if(matches.length!==1)return;
+    const [id]=matches;
+    if(meta[id].disabled_by||!['on','off'].includes(this._hass?.states?.[id]?.state)||this._ownedOutputs().has(id)||
+       d.lights.includes(id)||d.behaviors?.some(b=>b.target===id)||
+       [d,...this._entries.flatMap(e=>e.managed_lights||[])].some(z=>z.sources?.some(s=>s.entity_id===id)))return;
+    const key=JSON.stringify([device,input,id,d.lights,d.lighting_type]);
+    if(this._supplyDecision?.draft===d&&(this._supplyDecision.key===key||this._supplyDecision.id===id))return;
+    return {id,key};
+  },
+  _supplyMarkup(){
+    const d=this._draft,choice=this._supplyCandidate();
+    if(!choice){
+      if(this._supplyDecision?.draft!==d||!d.relay_outputs.includes(this._supplyDecision.id))return '';
+      return `<p class="hint">${this._html("Supply relay in this draft")} · ${esc(this._supplyDecision.id)}
+        ${this._wizardStep===2?`<button class="btn" data-action="wizard-step" data-step="1">${this._html("Review wiring")}</button>`:''}</p>`;
+    }
+    const key=esc(choice.key);
+    return `<section class="card" data-supply-review style="overflow-wrap:anywhere">
+      <h3>${this._html("Does this relay supply the selected bulbs?")}</h3>
+      <strong>${esc(this._entityName(choice.id))}</strong> · ${esc(choice.id)}
+      <p class="hint">${this._html("This relay belongs to the linked switch. Confirm only if it supplies all selected bulbs.")}</p>
+      <label><input type="checkbox" data-supply-keep ${d.keep_relay_power?'checked':''}> ${this._html("Keep bulbs powered when switching lights OFF")}</label>
+      <p class="hint">${this._html("Recommended for detached inputs. This only changes the draft.")}</p>
+      <div class="inline"><button class="btn primary" data-action="confirm-supply" data-key="${key}">${this._html("Use this relay")}</button>
+      <button class="btn" data-action="dismiss-supply" data-key="${key}">${this._html("Dismiss")}</button></div></section>`;
+  },
+  _reviewSupply(button,confirm){
+    if(this._busy||this._learning)return;
+    const choice=this._supplyCandidate(),draft=this._draft;
+    if(!choice||choice.key!==button.dataset.key){this._render();return;}
+    this._supplyDecision={draft,key:choice.key,id:confirm?choice.id:null};
+    if(confirm){
+      draft.relay_outputs.push(choice.id);
+      draft.lighting_type='SMART_RELAY_SMART_LIGHT';
+      draft.keep_relay_power=button.closest('[data-supply-review]').querySelector('[data-supply-keep]').checked;
+      this._dirty=true;
+      this._error='';
+    }
+    this._render();
+  },
   _wiringPreview(){
     const d=this._draft,auto=!d.lighting_type||d.lighting_type==='auto';
     if(auto&&!d.lights.length&&!d.relay_outputs.length)
@@ -83,11 +170,16 @@ export function outputRoles(esc){return {
       bulb:'<path fill="currentColor" fill-opacity=".2" d="M17 33c0-6-7-8-7-17a14 14 0 0 1 28 0c0 9-7 11-7 17z"/><path d="M18 37h12m-11 4h10m-7 4h4"/>',
       ha:'<path d="m3 22 21-18 21 18M8 19v23h32V19M24 42V20m0 14-8-8m8 4 8-8"/><circle cx="24" cy="18" r="2"/><circle cx="15" cy="25" r="2"/><circle cx="33" cy="21" r="2"/>'
     };
-    const node=(icon,title,detail='')=>`<span class="wire-node"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${art[icon]}${detail}</svg>${title}</span>`;
+    const node=(icon,title,detail='')=>`<span class="wire-node">${both&&['relay','bulb'].includes(icon)?`<span class="wire-number" aria-hidden="true">${icon==='relay'?1:2}</span>`:''}<svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${art[icon]}${detail}</svg>${title}</span>`;
     const route=(...nodes)=>nodes.filter(Boolean).join('<span class="wire-arrow" aria-hidden="true"></span>');
     const relay=this._html("Smart relay"),bulb=normal?this._html("Ordinary bulb"):this._html("Smart bulb");
     const middle=wall?node('switch',this._html("Wall switch")):normal||both?node('relay',relay):'';
-    const receiver=normal?relay:both?this._html("Relay and bulb"):bulb;
+    const steps=both?[
+      [relay,this._html("Check the relay and switch it on if needed.")],
+      [bulb,this._html("Once power is confirmed and the bulb is available, send the lighting profile to the bulb.")]
+    ]:normal?[[relay,this._html("Switch the relay on to power the bulb.")]]:
+      [[bulb,wall?this._html("Send the turn-on command if the wall switch is on."):
+        this._html("Send the turn-on command directly to the bulb.")]];
     const caption=normal?this._html("The relay switches power to the bulb. Only on and off are available."):
       wall?this._html("When the wall switch cuts power, turn it back on at the wall before using Home Assistant."):
       both?(d.keep_relay_power?this._html("When the bulb turns off, the relay stays on so the bulb remains reachable."):
@@ -96,7 +188,10 @@ export function outputRoles(esc){return {
     return `<figure class="wiring-preview" data-wiring="${esc(type)}" aria-live="polite">
       ${auto?`<strong>${this._html("Suggested setup")} · ${esc(this._typeLabel())}</strong>`:''}
       <div class="wire-route">${route(node('power',this._html("Power")),middle,node('bulb',bulb,normal?'<path d="m19 16 5 6 5-6m-5 6v10"/>':'<path d="M16 17q8-7 16 0M20 21q4-4 8 0m-4 4h.1"/>'))}</div>
-      <div class="wire-route command" aria-label="${this._html("Control signal")}" role="group">${route(both?node('switch',this._html("Optional button")):'',node('ha','HA · LightLayer'),`<span class="wire-node">${receiver}</span>`)}</div>
+      <div class="wire-sequence">
+        <div class="wire-heading">${node('ha','')}${this._html("How LightLayer turns the light on")}</div>
+        <ol>${steps.map(([name,action],i)=>`<li><span aria-hidden="true">${i+1}</span><div><b>${name}</b>${action}</div></li>`).join('')}</ol>
+      </div>
       <figcaption>${caption}${both?' '+this._html("In detached mode the switch sends a command without cutting power itself."):''}
       ${auto?`<small>${this._html("Check the actual power path. Device selection alone cannot confirm the wiring.")}</small>`:''}</figcaption>
     </figure>`;

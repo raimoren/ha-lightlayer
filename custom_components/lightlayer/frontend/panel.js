@@ -1,12 +1,12 @@
-import { connectionsView } from './connections-view.js?v=1.1.0rc8';
-import { guidedView } from './guided-view.js?v=1.1.0rc8';
-import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc8';
-import { panelActions } from './panel-actions.js?v=1.1.0rc8';
-import { LightLayerLocale } from './i18n.js?v=1.1.0rc8';
-import { STYLES } from './panel-styles.js?v=1.1.0rc8';
-import { catalogView } from './switch-catalog-view.js?v=1.1.0rc8';
-import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc8';
-import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc8';
+import { connectionsView } from './connections-view.js?v=1.1.0rc9';
+import { guidedView } from './guided-view.js?v=1.1.0rc9';
+import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc9';
+import { panelActions } from './panel-actions.js?v=1.1.0rc9';
+import { LightLayerLocale } from './i18n.js?v=1.1.0rc9';
+import { STYLES } from './panel-styles.js?v=1.1.0rc9';
+import { catalogView } from './switch-catalog-view.js?v=1.1.0rc9';
+import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc9';
+import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc9';
 /* LightLayer — full-page Home Assistant editor.
  * Uses HA's authenticated WebSocket connection and normal generated-light services.
  */
@@ -1406,7 +1406,7 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
   }
   _sleepCard(key){return `<div class="row" data-sleep-zone="${esc(key)}" style="margin:8px 0;padding:10px;border:1px solid var(--lightlayer-line);border-radius:8px" hidden><div class="grow"><b>${this._html("Timed OFF ·")} <span data-sleep-time></span></b><div class="meta" data-sleep-detail></div></div><button class="btn" data-action="cancel-sleep" data-sleep-key="${esc(key)}">${this._html("Cancel timed OFF")}</button></div>`;}
   _updateSleepStatus(){for(const el of this.shadowRoot.querySelectorAll('[data-sleep-zone]')){const id=this._entry?.light_entity_ids?.[el.dataset.sleepZone];const a=this._hass?.states?.[id]?.attributes||{};const active=a.sleep_fade_active===true;const cancelled=a.sleep_fade_status==='cancelled';const completed=a.sleep_fade_status==='completed';const failed=a.sleep_fade_status==='failed';el.hidden=!(active||cancelled||completed||failed);el.style.display=el.hidden?'none':'';const end=Date.parse(a.sleep_fade_ends_at||'');const n=Math.max(0,Math.ceil(Number.isFinite(end)?(end-Date.now())/1000:Number(a.sleep_fade_remaining_seconds)||0));el.querySelector('[data-sleep-time]').textContent=active?(n?this._t("{0}:{1} remaining",{0:(Math.floor(n/60)),1:(String(n%60).padStart(2,'0'))}):this._t("Finishing…")):cancelled?this._t("Cancelled"):failed?this._t("Failed"):this._t("Completed");el.querySelector('[data-sleep-detail]').textContent=active?(a.sleep_fade_mode==='delayed_off'?this._t("Light stays on until scheduled OFF. New control cancels it."):this._t("Brightness fades toward OFF. New control cancels it.")):cancelled?this._t("Reason: {0}",{0:(String(a.sleep_fade_cancel_reason||'manual').replaceAll('_',' '))}):failed?this._t("Check Activity history for target errors."):this._t("Last timed OFF completed.");const btn=el.querySelector('button');btn.hidden=!active;btn.style.display=active?'':'none';}}
-  _wizardGo(step){if(this._busy||this._learning||!Number.isInteger(step)||step<0||step>5||!this._draft||this._zoneKey)return;const from=this._wizardStep;const failure=step>from?Array.from({length:step},(_,i)=>i).find(i=>wizardIssue(this,i)):undefined;if(failure!==undefined){this._wizardStep=failure;this._error=wizardIssue(this,failure);}else{this._wizardStep=step;this._error='';}this._render();const editor=this.shadowRoot.querySelector('.editor');if(editor)editor.scrollTop=0;this.shadowRoot.getElementById('light-wizard')?.querySelector('h2')?.focus({preventScroll:true});}
+  _wizardGo(step){if(this._busy||this._learning||!Number.isInteger(step)||step<0||step>5||!this._draft||this._zoneKey)return;const from=this._wizardStep;const failure=step>from?Array.from({length:step},(_,i)=>i).find(i=>wizardIssue(this,i,step===2)):undefined;if(failure!==undefined){this._wizardStep=failure;this._error=wizardIssue(this,failure);}else{this._wizardStep=step;this._error='';}this._render();const editor=this.shadowRoot.querySelector('.editor');if(editor)editor.scrollTop=0;this.shadowRoot.getElementById('light-wizard')?.querySelector('h2')?.focus({preventScroll:true});}
   _zoneEditor(){
     if(this._draft?.standalone)return this._standaloneEditor();
     if(this._wizardStep!=null&&!this._zoneKey)return wizardView(this,esc);
@@ -2042,7 +2042,7 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
   }
   _inputs(){
     const groups=this._inputGroups(this._draft.sources),linked=this._linkedControlsMarkup(groups);
-    return `${this._missingInputMarkup()}${this._modeDriftMarkup(this._modeDriftRows(null,this._zoneKey))}${this._recipeUpdatesMarkup()}${this._draft.sources.some(s=>s.kind==='entity')?this._field('entity_behavior',this._t("For state-based inputs"),'select'):''}<div class="grid cols2 switch-layout">
+    return `${this._supplyMarkup()}${this._missingInputMarkup()}${this._modeDriftMarkup(this._modeDriftRows(null,this._zoneKey))}${this._recipeUpdatesMarkup()}${this._draft.sources.some(s=>s.kind==='entity')?this._field('entity_behavior',this._t("For state-based inputs"),'select'):''}<div class="grid cols2 switch-layout">
      <details class="card switch-discovery" id="lightlayer-switch-discovery" ${(!groups.length||this._learning)?'open':''}><summary><span>${this._html("Discover a switch or button")}</span></summary><p class="hint">${this._html("Choose your SONOFF, Aqara, or other physical device. No need to know the action name or MQTT topic.")}</p>
        ${this._devicePicker('switch')}<div class="list-add">${this._picker('learn-device',this._devices.map(d=>({value:d.id,title:[d.name,d.manufacturer,d.model,d.switch_profile?this._t("Tested model"):'',d.community_switch_profile?this._t("Community match"):'',d.preset_count?this._t("Saved recipe"):''].filter(Boolean).join(' · '),area:d.area_id||''})),this._deviceId,this._learning||this._busy?'disabled':'')}<button class="btn" data-action="scan-device" ${this._learning||this._busy?'disabled':''}>${this._html("Inspect")}</button></div>
        ${this._deviceSetupMarkup()}

@@ -1,5 +1,19 @@
 /* LightLayer panel styles, kept separate to reduce the entry module size. */
 export const STYLES = `
+.wiring-preview{margin:12px 0 0;padding:14px;border:1px solid var(--lightlayer-line);border-radius:12px;background:var(--primary-background-color,#14171c);font-size:14px;line-height:1.45}
+.wire-route{display:flex;align-items:flex-start;justify-content:space-between;max-width:530px;margin:auto;--route:var(--ll-warning-text)}
+.wiring-preview strong{display:block;text-align:center;margin-bottom:12px}
+.wire-node{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;flex:0 1 min(28%,120px);min-width:0;font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.wire-node svg{width:42px;height:42px;color:var(--route)}
+.wire-node:last-child svg{filter:drop-shadow(0 0 6px color-mix(in srgb,var(--route) 28%,transparent))}
+.wire-arrow{position:relative;flex:1;margin:21px 2px 0;border-top:2px solid var(--route)}
+.wire-arrow:after{content:"";position:absolute;top:-5px;right:0;width:6px;height:6px;border:solid var(--route);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.wire-route.command{--route:var(--lightlayer-accent);align-items:center;margin-top:12px}
+.wire-route.command .wire-node{color:var(--route);font-size:12px;gap:2px}
+.wire-route.command svg{width:24px;height:24px}
+.wire-route.command .wire-arrow{border-top-style:dashed;margin-top:0}
+.wiring-preview figcaption{max-width:62ch;margin:12px auto 0;border-top:1px solid var(--lightlayer-line);padding-top:10px}
+.wiring-preview small{display:block;color:var(--lightlayer-muted);margin-top:5px}
 [data-order] ol{padding:0}
 [data-overview-group]>h3{display:flex;align-items:center}
 .overview-grip::before{content:"⠿"}

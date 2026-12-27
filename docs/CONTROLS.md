@@ -311,3 +311,11 @@ The last recorded switch press uses input time as zero. Each isolated test start
 ### Scene scope
 
 Select several rooms and individual lights in the same dropdown. Room membership is checked on activation, so new lights inherit the scene default. An explicitly selected light stays in scope when moved to another room. Each light is addressed once. Choose **Entire controller** to replace the selection or remove a selection using its × button. Overlapping scenes share targets. Their priority order determines which wins when both are active.
+
+### Copy a light or use a Light Preset
+
+In **Add light → Start from**, choose **Copy existing light** for a one-time copy. Give it a new name, select the room and map the outputs and sensors. Link physical switches again and review any input rules before saving. The copy keeps its shared lighting scheme, so edits to that scheme still affect both lights.
+
+To share future settings, open a saved light and choose **Entity → Light Presets → Save as preset**. Choose this preset in **Add light**. After selecting devices, you can skip to review. Save any local changes before selecting **Update preset from saved light**. Review the affected lights and fields. Values that differ from the previous preset stay local. The update reuses motion timing on lights with a motion sensor. Physical controls, device assignments and executable actions remain local.
+
+**Reset to preset** replaces local tuning. **Unlink** keeps the current settings. Save the light to confirm either operation. A full backup preserves presets and links. Selective imports detach a link when the matching preset is unavailable.

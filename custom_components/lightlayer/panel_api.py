@@ -73,7 +73,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_panel_data, ws_light_preset, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -279,6 +279,7 @@ async def ws_panel_data(hass, connection, msg):
                          hass, entry.entry_id, zone.get('key', 'l1'))
                          for zone in _channels(entry)},
                      'room_scenes': _data(entry).get('room_scenes', []),
+                     'light_presets': _data(entry).get('light_presets', []),
                      'scene_version': _data(entry).get('scene_version',''),
                      'initial_setup': _data(entry).get('initial_setup'),
                      'visibility_policy': visibility_policy(entry),
@@ -1360,6 +1361,8 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
             raise ValueError(f'{field} must be true or false')
     key = existing_key or f'l_{uuid4().hex[:12]}'
     values['key'] = key
+    if not isinstance(values['light_preset_id'], str) or not re.fullmatch(r'(?:[a-f0-9]{32})?', values['light_preset_id']):
+        raise ValueError('Invalid light preset identifier')
     # None: never modify HA's own Area assignment; '': explicitly clear it.
     # A nonempty string is an existing Home Assistant area_id, not a room name.
     area_id = values.get('area_id')
@@ -1610,6 +1613,10 @@ async def _apply_options(hass, entry, updates, *, behavior_toggle=False):
         channels = current.get('managed_lights', [])
         controls = _normalized_controls(current.get('standalone_controls', []), channels)
         shared = current.get('shared_behaviors', [])
+        from .light_presets import validate_library
+        preset_ids = validate_library(current.get('light_presets', []), current.get('lighting_schemes', []), _normalized_zone)
+        if any(z.get('light_preset_id') and z['light_preset_id'] not in preset_ids for z in channels):
+            raise ValueError('Linked light preset no longer exists')
         scene_ids = {scene['id'] for scene in current.get('room_scenes', [])}
         for zone in channels:
             for rule in zone.get('rules', []):
@@ -2559,6 +2566,41 @@ async def _restore_controller(hass, entry, msg, channels, profiles, updates):
             raise
 
 
+@websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/light_preset',
+    vol.Required('entry_id'): str, vol.Required('light_key'): str,
+    vol.Required('name'): str, vol.Required('preset_id'): str,
+    vol.Required('revision'): str, vol.Optional('review'): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_light_preset(hass, connection, msg):
+    """Preview and apply from the saved source only. Never accept client-supplied settings."""
+    from .light_presets import propose
+
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        data = _data(entry)
+        if msg['revision'] != _revision(_channels(entry), data.get('shared_behaviors'),
+                                        data.get('lighting_schemes'), data.get('standalone_controls')):
+            raise ValueError('Light configuration changed. Reload first.')
+        updates, changes = propose(data, msg['light_key'], msg['name'], msg['preset_id'], _normalized_zone)
+        token = controller_backup.revision(dict(data=data, key=msg['light_key'], name=msg['name'], preset=msg['preset_id']))
+        if 'review' not in msg:
+            connection.send_result(msg['id'], dict(review=token, changes=changes))
+            return
+        if msg['review'] != token:
+            raise ValueError('Review the updated preset before applying it')
+        zones = updates['managed_lights']
+        normalize_shared_profiles(updates['lighting_schemes'],zones,DEFAULTS)
+        shared = normalize_shared_rules(data.get('shared_behaviors', []),zones)
+        require_no_new_local_binding_issues(_channels(entry), zones, shared, shared, _binding_event_types(hass, zones))
+        await _apply_options(hass, entry, updates)
+        connection.send_result(msg['id'], dict(saved=True))
+    except (ValueError, KeyError, TypeError) as exc:
+        connection.send_error(msg['id'], 'invalid_preset', str(exc))
+
+
 def _backup_zones(backup, *, restore_standalone=False):
     """Check the backup envelope and stable keys before previewing or importing."""
     if backup.get('controller_backup') == 1:
@@ -2730,6 +2772,11 @@ async def ws_import_backup(hass, connection, msg):
             key = zone['key']
             incoming.add(key)
             clean = _normalized_zone(zone, key)
+            if not full and clean.get('light_preset_id'):
+                # Keep the effective settings without importing an unreviewed link.
+                if not any(row.get('id') == clean['light_preset_id'] and row in data.get('light_presets', [])
+                           for row in backup.get('light_presets', [])):
+                    clean['light_preset_id'] = ''
             previous = _zone_with_live_area(registry,entry.entry_id,merged[positions[key]]) if key in positions else None
             if previous is not None and _import_light_status(previous,clean)=='unchanged':
                 unchanged += 1
@@ -2769,6 +2816,7 @@ async def ws_import_backup(hass, connection, msg):
         option_updates = {}
         if full:
             option_updates.update(controller_backup.extra_settings(backup, merged))
+            option_updates['light_presets'] = backup.get('light_presets', [])
             option_updates['scene_version'] = uuid4().hex
             if backup.get('home_mode') not in HOME_MODES:
                 raise ValueError('Invalid home mode')

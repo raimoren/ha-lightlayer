@@ -169,3 +169,11 @@ V uloženém světle otevřete **Diagnostika → Diagnostika světla**. Rozsviť
 ### Rozsah scény
 
 V rozbalovací nabídce můžete kombinovat místnosti i jednotlivá světla. Při spuštění se ověří aktuální přiřazení do místností. Nová světla dostanou výchozí nastavení scény. Samostatně vybrané světlo zůstane součástí scény i po přesunu jinam. Každé světlo se započítá jen jednou. Výběr můžete nahradit celým řadičem nebo odebrat položku pomocí ×. Při souběhu překrývajících se scén rozhoduje jejich pořadí.
+
+### Kopie světla a předvolby
+
+V nabídce **Přidat světlo → Vycházet z** zvolte **Kopírovat existující světlo** pro jednorázovou kopii. Zadejte nový název, vyberte místnost a přiřaďte výstupy a čidla. Vypínače připojte znovu a před uložením zkontrolujte pravidla pro vstupy. Kopie si zachová vazbu na sdílený světelný profil. Změny tohoto profilu tak ovlivní obě světla.
+
+Pro společné úpravy otevřete uložené světlo a vyberte **Entita → Předvolby světel → Uložit jako předvolbu**. Při přidání dalšího světla vyberte tuto předvolbu. Po výběru zařízení můžete přejít rovnou na kontrolu. Pokud chcete změny přenést i na další světla, nejdřív je uložte a pak zvolte **Aktualizovat předvolbu podle uloženého světla**. Zkontrolujte seznam dotčených světel a nastavení. Hodnoty odlišné od původní předvolby se zachovají. Časování pohybu se aktualizuje u světel s přiřazeným čidlem. Fyzické vypínače, přiřazení zařízení a konkrétní akce zůstanou místní.
+
+**Obnovit podle předvolby** nahradí individuální nastavení. Při odpojení předvolby zůstanou aktuální hodnoty zachované. Obě změny potvrďte uložením světla. Úplná záloha uchovává předvolby i vazby. Při výběrovém importu se vazba zruší, pokud v cíli chybí shodná předvolba.

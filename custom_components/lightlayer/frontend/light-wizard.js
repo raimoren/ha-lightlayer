@@ -1,6 +1,7 @@
 /** Guided creation uses the same unsaved draft, pickers, switch tests and save API as the full editor. */
 export function wizardIssue(p,step){
   const d=p._draft, lights=d.lights||[], relays=d.relay_outputs||[], kind=d.lighting_type;
+  if(step===0&&p._creation&&!p._creation.applied)return p._t("Apply the selected settings first.");
   if(step===0&&!String(d.name||'').trim())return p._t("Enter a light name.");
   if(step===1){
     if(!lights.length&&!relays.length)return p._t("Add at least one smart light or relay output.");
@@ -55,7 +56,7 @@ export function wizardView(p,esc){
     return `<div class="card wizard-review">${summary(steps[0],`<strong>${esc(d.name)}</strong> · ${esc(area)}`,0)}${summary(steps[1],esc(p._typeLabel(d))+(d.lights.length?'<div><b>'+h("Smart bulbs")+'</b></div>'+nameList(d.lights):'')+ (d.relay_outputs.length?'<div><b>'+esc(p._relayRole().title)+'</b></div>'+nameList(d.relay_outputs):'')+(d.lights.length&&d.relay_outputs.length?'<div>'+h(d.keep_relay_power?"Keep bulbs powered when switching lights OFF":"Cut supply power after switching bulbs OFF")+'</div>':''),1)}${summary(steps[2],d.sources.length?p._inputGroups(d.sources).map(g=>`<div>${esc(p._inputGroupTitle(g))}</div>`).join(''):h("No physical switch linked"),2)}${summary(steps[3],esc(p._scheme(d)?.name||p._t("Custom · this light only"))+p._schedulePreview(p._effectiveFadeSettings(d).settings,!!d.lights.length),3)}${summary(steps[4],actions+(d.rules||[]).concat(d.behaviors||[]).map(r=>`<div>${esc(r.name)} · ${r.enabled===false?h("Disabled"):h("Enabled")}</div>`).join('')||h("No additional behaviors"),4)}</div>${unassigned.length?`<p class="hint">${h("Some linked gestures have no active action. This is fine; they will not run a light behavior until configured.")}</p>`:''}<div class="callout">${h("Save creates a managed Home Assistant light. It does not send relay power commands. After saving, test the virtual light and any linked physical switches.")}</div>`;
   };
   let body;
-  if(step===0)body=`<div class="card"><div class="grid cols2">${p._field('name',p._t("Light name"))}${p._areaField()}</div><p class="hint">${h("For example: Kitchen ceiling, Bedroom lamps or Dining table.")}</p></div>`;
+  if(step===0)body=(p._creationChoices?.()||'')+`<div class="card"><div class="grid cols2">${p._field('name',p._t("Light name"))}${p._areaField()}</div><p class="hint">${h("For example: Kitchen ceiling, Bedroom lamps or Dining table.")}</p></div>`;
   if(step===1){
     const {lights:showLights,relays:showRelays}=p._wiringVisibility(),role=p._relayRole();
     body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}<p class="hint">${esc(current[2])}${d.lighting_type==='auto'&&(d.lights.length||d.relay_outputs.length)?' · '+h("Detected: ")+esc(p._typeLabel(d)):''}</p></div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}${d.lights.length||d.relay_outputs.length?`<div class="card">${p._outputVisibility()}</div>`:''}<div class="card">${p._areaField()}</div>`;
@@ -63,7 +64,8 @@ export function wizardView(p,esc){
   if(step===2)body=switchStep();
   if(step===3)body=p._tour&&d.lights.length?p._profiles():schemeStep();
   if(step===4)body=behaviorStep();
-  if(step===5)body=review();
+  if(step===5)body=review()+`<div class="hint" data-profile-support hidden></div>`;
+  if((step===1||step===2)&&p._creation?.applied)body+=`<button class="btn" data-action="wizard-step" data-step="5" ${disabled}>${h("Skip to review")}</button>`;
   return `<div id="light-wizard" class="light-wizard"><div class="page-title"><div><h1>${h("Add light")}</h1><p>${h("Step {0} of {1}",{0:step+1,1:steps.length})}</p></div><button class="btn" data-action="wizard-full-editor" ${disabled}>${h("Open full editor")}</button></div><div class="wizard-progress" aria-label="${h("Setup progress")}">${steps.map((title,i)=>`<button type="button" class="wizard-progress-step ${i===step?'current':i<step?'complete':''}" data-action="wizard-step" data-step="${i}" ${i===step?'aria-current="step"':''} ${locked||i>=step?'disabled':''}><span>${i<step?'✓':i+1}</span><small>${esc(title)}</small></button>`).join('')}</div><section class="stage wizard-stage" id="wizard-step-content"><h2 tabindex="-1">${esc(titles[step])}</h2><p class="hint wizard-intro">${esc(hints[step])}</p>${p._tourPanel(step)}${body}</section>${p._learning?`<p class="hint">${h("Finish or cancel the active input test before leaving this light.")}</p>`:''}<div class="bar wizard-bar"><button class="btn" data-action="wizard-cancel" ${disabled}>${h("Cancel")}</button><span class="grow"></span>${step>0?`<button class="btn" data-action="wizard-step" data-step="${step-1}" ${disabled}>${h("Back")}</button>`:''}${step<5?`<button class="btn primary" data-action="wizard-step" data-step="${step+1}" ${disabled}>${step===2&&!d.sources.length?h("Continue without a switch"):h("Next")}</button>`:`<button class="btn primary" data-action="save-zone" ${disabled}>${h("Save light")}</button>`}</div></div>`;
 }
 

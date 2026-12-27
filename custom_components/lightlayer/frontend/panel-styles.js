@@ -8,10 +8,18 @@ export const STYLES = `
 .wire-node:last-child svg{filter:drop-shadow(0 0 6px color-mix(in srgb,var(--route) 28%,transparent))}
 .wire-arrow{position:relative;flex:1;margin:21px 2px 0;border-top:2px solid var(--route)}
 .wire-arrow:after{content:"";position:absolute;top:-5px;right:0;width:6px;height:6px;border:solid var(--route);border-width:2px 2px 0 0;transform:rotate(45deg)}
-.wire-route.command{--route:var(--lightlayer-accent);align-items:center;margin-top:12px}
-.wire-route.command .wire-node{color:var(--route);font-size:12px;gap:2px}
-.wire-route.command svg{width:24px;height:24px}
-.wire-route.command .wire-arrow{border-top-style:dashed;margin-top:0}
+.wire-sequence{max-width:62ch;margin:16px auto 0;border-top:1px solid var(--lightlayer-line);padding-top:12px}
+.wire-heading,.wire-sequence li{display:flex;align-items:center;gap:10px}
+.wire-heading{font-weight:600}
+.wire-heading .wire-node{flex:0 0 24px;--route:var(--lightlayer-accent)}
+.wire-heading .wire-node svg{width:24px;height:24px}
+.wire-sequence ol{padding:0;margin:10px 0 0;list-style:none}
+.wire-sequence li{position:relative;align-items:flex-start;line-height:1.55}
+.wire-sequence li:not(:last-child){padding-bottom:10px}
+.wire-sequence li:not(:last-child):before{content:"";position:absolute;inset:26px auto 2px 11px;border-left:2px dotted var(--lightlayer-accent)}
+.wire-sequence li>span{display:grid;place-items:center;flex:0 0 24px;height:24px;border-radius:50%;font-weight:700;background:color-mix(in srgb,var(--lightlayer-accent) 20%,transparent)}
+.wire-sequence li b{display:block}
+.wire-number{position:absolute;top:-3px;left:calc(50% + 10px);display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--lightlayer-accent);color:var(--text-primary-color,#10161e);font-weight:700;box-shadow:0 0 0 2px var(--primary-background-color,#14171c)}
 .wiring-preview figcaption{max-width:62ch;margin:12px auto 0;border-top:1px solid var(--lightlayer-line);padding-top:10px}
 .wiring-preview small{display:block;color:var(--lightlayer-muted);margin-top:5px}
 [data-order] ol{padding:0}

@@ -38,7 +38,11 @@ with sync_playwright() as pw:
                        ('SMART_RELAY_SMART_LIGHT','detached mode')]:
         picker.select_option(kind)
         assert diagram.get_attribute('data-wiring')==kind and label in diagram.inner_text()
-        assert diagram.locator('.command .wire-arrow').count()>0
+        expected={
+            'SMART_RELAY_NORMAL_LIGHT':['Smart relay'],
+            'SMART_RELAY_SMART_LIGHT':['Smart relay','Smart bulb']
+        }.get(kind,['Smart bulb'])
+        assert diagram.locator('.wire-sequence li b').all_text_contents()==expected
     page.set_viewport_size({'width':320,'height':844})
     assert diagram.evaluate('e=>e.scrollWidth<=e.clientWidth && e.getBoundingClientRect().right<=320')
     page.evaluate('''() => {
@@ -49,6 +53,7 @@ with sync_playwright() as pw:
     }''')
     keep=page.locator('[data-field=keep_relay_power]')
     keep.check()
+    assert diagram.locator('.wire-number').all_text_contents()==['1','2']
     assert 'relay stays on' in diagram.inner_text()
     keep.uncheck()
     assert 'cuts power' in diagram.inner_text()

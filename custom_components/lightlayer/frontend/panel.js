@@ -1,12 +1,12 @@
-import { connectionsView } from './connections-view.js?v=1.1.0rc7';
-import { guidedView } from './guided-view.js?v=1.1.0rc7';
-import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc7';
-import { panelActions } from './panel-actions.js?v=1.1.0rc7';
-import { LightLayerLocale } from './i18n.js?v=1.1.0rc7';
-import { STYLES } from './panel-styles.js?v=1.1.0rc7';
-import { catalogView } from './switch-catalog-view.js?v=1.1.0rc7';
-import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc7';
-import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc7';
+import { connectionsView } from './connections-view.js?v=1.1.0rc8';
+import { guidedView } from './guided-view.js?v=1.1.0rc8';
+import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc8';
+import { panelActions } from './panel-actions.js?v=1.1.0rc8';
+import { LightLayerLocale } from './i18n.js?v=1.1.0rc8';
+import { STYLES } from './panel-styles.js?v=1.1.0rc8';
+import { catalogView } from './switch-catalog-view.js?v=1.1.0rc8';
+import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc8';
+import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc8';
 /* LightLayer — full-page Home Assistant editor.
  * Uses HA's authenticated WebSocket connection and normal generated-light services.
  */

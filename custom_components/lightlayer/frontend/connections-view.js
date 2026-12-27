@@ -97,28 +97,6 @@ export function connectionsView(esc,fold){return {
       try{localStorage.setItem('lightlayer.map.'+this._entryId,group.value);}catch{}
       this._render();root.getElementById('map-group')?.focus();
     };
-    const filters=root.querySelector('#map-filters');
-    const refresh=()=>{
-      const active=root.activeElement?.id;
-      const searches=[...filters.querySelectorAll('input[type=search]')].map(e=>e.value);
-      this._render();
-      const panel=root.querySelector('#map-filters');
-      panel.open=true;
-      panel.querySelectorAll('input[type=search]').forEach((el,i)=>{el.value=searches[i]||'';el.oninput();});
-      root.getElementById(active)?.focus({preventScroll:true});
-    };
-    for(const field of filters.querySelectorAll('fieldset')){
-      const key=field.dataset.pathKey,boxes=[...field.querySelectorAll('[type=checkbox]')];
-      const search=field.querySelector('input[type=search]');
-      if(search)search.oninput=()=>{for(const box of boxes)box.parentElement.hidden=!fold(box.parentElement.textContent).includes(fold(search.value));};
-      field.onchange=e=>{
-        if(e.target.type!=='checkbox')return;
-        this._pathFilters[key]=boxes.filter(x=>x.checked).map(x=>x.value);refresh();
-      };
-      for(const btn of field.querySelectorAll('button'))btn.onclick=()=>{
-        this._pathFilters[key]=btn.dataset.all?boxes.map(x=>x.value):[];refresh();
-      };
-    }
   },
   _mapView(){
     const routes=this._connectionPaths();
@@ -141,11 +119,9 @@ export function connectionsView(esc,fold){return {
     const words=fold(query).split(/\s+/).filter(Boolean);
     const hits=routes.filter(r=>(!focus||matchesFocus(r))&&active.every(k=>r.categories[k].some(([v])=>filters[k].includes(v)))&&
       words.every(w=>fold([r.name,r.source.name,r.source.id,r.action,r.z.name,...r.ids,...r.ids.map(e=>this._entityName(e))].join(' ')).includes(w)));
-    const fields=keys.map(k=>`<fieldset data-path-key="${k}" style="min-width:0"><legend>${esc(labels[k])} (${filters[k].length})</legend>
-      <button class="quick-link" id="all-${k}" data-all="1">${this._html("Select all")}</button>
-      <button class="quick-link" id="clear-${k}">${this._html("Clear")}</button>
-      ${available[k].size>6?`<input type="search" aria-label="${esc(labels[k])}" style="width:100%">`:''}
-      <div style="max-height:12rem;overflow:auto;overflow-wrap:anywhere">${[...available[k]].map(([v,n],i)=>`<label><input id="path-${k}-${i}" type="checkbox" value="${esc(v)}" ${filters[k].includes(v)?'checked':''}> ${esc(n)}<br></label>`).join('')}</div></fieldset>`).join('');
+    const fields=keys.map(k=>this._multi('map-'+k,labels[k],[...available[k]],filters[k],values=>{
+      this._pathFilters[k]=values;this._render();
+    })).join('');
     const toolbar=`<label>${this._html("Group by")} <select id="map-group"><option value="">${this._html("None")}</option>${keys.map(k=>`<option value="${k}" ${group===k?'selected':''}>${esc(labels[k])}</option>`).join('')}</select></label>`;
     const filterPanel=`<details id="map-filters"><summary>${this._html("Filters")} ${active.map(k=>`<span class="tag">${esc(labels[k])} (${filters[k].length})</span>`).join(' ')}</summary><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px">${fields}</div></details>`;
 

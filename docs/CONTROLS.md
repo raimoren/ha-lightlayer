@@ -312,6 +312,10 @@ In a saved light, open **Diagnostics → Light diagnostics**. Switch on with the
 
 The last recorded switch press uses input time as zero. Each isolated test starts from OFF with its own clock. Compare a bare HA call, 25% brightness, supported white temperature, the instant scheme and a native fade up to ten seconds if configured. Use the actual switch trace for software or multi-step fades. HA ON is an upper bound measured after the service returns and ON is reported. Lux marks the first observed rise by at least 1 lx and 5% after acknowledgement. A slow sensor or other light sources can skew this result. The test stops on lost ownership and never overrides a newer command to restore the bulb.
 
+### Selecting several items
+
+In scenes, Connections filters, scheme assignments, shared behaviors, weekdays and dashboard views, open the field and type to filter. Choose several items without closing the list. Use the arrow keys and Enter, or click a row. Remove a chip with × or press Backspace in an empty search. Escape or a click outside closes the list. Select all adds the matching options. The separate all-lights setting also includes future lights.
+
 ### Scene scope
 
 Select several rooms and individual lights in the same dropdown. Room membership is checked on activation, so new lights inherit the scene default. An explicitly selected light stays in scope when moved to another room. Each light is addressed once. Choose **Entire controller** to replace the selection or remove a selection using its × button. Overlapping scenes share targets. Their priority order determines which wins when both are active.

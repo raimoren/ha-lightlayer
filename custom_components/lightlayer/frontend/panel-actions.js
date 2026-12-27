@@ -1,5 +1,120 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  // Options are [value, label, detail, disabled, group]. Values never become DOM IDs.
+  _multi(key,title,options,values,change,{bulk=true}={}){
+    (this._multiHandlers??=new Map()).set(key,change);
+    const selected=new Set(values.map(String)),names=new Map(options.map(([v,n])=>[String(v),n]));
+    const id='multi-'+key;
+    const chips=[...selected].map(v=>`<button type="button" class="ms-chip" data-remove="${esc(v)}" aria-label="${this._html("Remove {0}",{0:esc(names.get(v)??v)})}">${esc(names.get(v)??v)} <span aria-hidden="true">×</span></button>`).join('');
+    return `<div class="ms" data-multi="${esc(key)}"><label for="${id}">${esc(title)}</label>
+      <div class="ms-field">${chips?`<div class="ms-values">${chips}</div>`:''}<input type="text" role="combobox" id="${id}" aria-controls="${id}-options" aria-expanded="false" aria-autocomplete="list" autocomplete="off" placeholder="${this._html("Choose or search…")}"><span aria-hidden="true">▾</span></div>
+      <div class="ms-menu" popover="manual" hidden>
+      <div class="ms-tools">${bulk?`<button type="button" class="quick-link" data-ms-all>${this._html("Select all")}</button>`:''}<button type="button" class="quick-link" data-ms-clear>${this._html("Clear")}</button><button type="button" class="quick-link" data-ms-done>${this._html("Done")}</button></div>
+      <div role="listbox" aria-label="${esc(title)}" aria-multiselectable="true" id="${id}-options">${options.map(([value,name,note,disabled,group],i)=>`
+        <div role="option" id="${id}-opt-${i}" data-value="${esc(value)}" aria-selected="${selected.has(String(value))}" aria-disabled="${!!disabled}">
+          <span>${esc(name)}${group||note?`<small>${esc(group||note)}</small>`:''}</span>
+        </div>`).join('')}</div>
+      <div class="hint" role="status" hidden>${this._html("No matches")}</div></div></div>`;
+  },
+  _bindMultis(){
+    const root=this.shadowRoot;
+    for(const field of root.querySelectorAll('[data-multi]')){
+      const key=field.dataset.multi,change=this._multiHandlers.get(key);
+      const input=field.querySelector('input'),anchor=field.querySelector('.ms-field'),menu=field.querySelector('.ms-menu');
+      const list=menu.querySelector('[role=listbox]'),options=[...list.children],selected=[...field.querySelectorAll('[data-remove]')].map(x=>x.dataset.remove);
+      let active,events;
+      const visible=()=>options.filter(x=>!x.hidden&&x.getAttribute('aria-disabled')!=='true');
+      const highlight=(item,scroll=false)=>{
+        active?.classList.remove('ms-focus');active=item;
+        if(!active){input.removeAttribute('aria-activedescendant');return;}
+        active.classList.add('ms-focus');input.setAttribute('aria-activedescendant',active.id);
+        if(scroll)active.scrollIntoView({block:'nearest'});
+      };
+      const filter=()=>{
+        const words=fold(input.value).trim().split(/\s+/);
+        for(const x of options){
+          const haystack=fold([x.textContent,x.dataset.value].join(' '));
+          x.hidden=!words.every(w=>haystack.includes(w));
+        }
+        menu.querySelector('[role=status]').hidden=options.some(x=>!x.hidden);
+        highlight(visible()[0]);list.scrollTop=0;
+      };
+      const close=()=>{
+        events?.abort();events=null;
+        if(menu.hidePopover&&menu.matches(':popover-open'))menu.hidePopover();
+        menu.hidden=true;input.value='';input.setAttribute('aria-expanded','false');highlight(null);
+        if(this._closeMulti===close)this._closeMulti=null;
+      };
+      const place=()=>{
+        const r=anchor.getBoundingClientRect(),viewport=window.visualViewport;
+        const top=viewport?.offsetTop||0,bottom=top+(viewport?.height||innerHeight);
+        if(r.bottom<top||r.top>bottom){close();return;}
+        const up=bottom-r.bottom<235&&r.top-top>bottom-r.bottom;
+        const width=Math.min(Math.max(260,r.width),innerWidth-16);
+        const height=Math.min(340,Math.max(90,(up?r.top-top:bottom-r.bottom)-14));
+        Object.assign(menu.style,{width:width+'px',maxHeight:height+'px',left:Math.max(8,Math.min(r.left,innerWidth-width-8))+'px',
+          top:up?'auto':r.bottom+5+'px',bottom:up?innerHeight-r.top+5+'px':'auto'});
+      };
+      const open=(query='',value,scroll=0)=>{
+        if(events)return;
+        this._closeMulti?.();this._closeMulti=close;events=new AbortController();
+        const signal=events.signal;
+        input.value=query;input.setAttribute('aria-expanded','true');
+        menu.hidden=false;menu.showPopover?.();filter();place();
+        input.focus({preventScroll:true});
+        const item=visible().find(x=>x.dataset.value===value);
+        if(item)highlight(item);
+        list.scrollTop=scroll;
+        const chips=anchor.querySelector('.ms-values');
+        if(chips)chips.scrollTop=chips.scrollHeight;
+        const outside=e=>{if(!e.composedPath().includes(field))close();};
+        document.addEventListener('pointerdown',outside,{capture:true,signal});
+        document.addEventListener('focusin',outside,{capture:true,signal});
+        root.addEventListener('scroll',place,{capture:true,signal});
+        window.addEventListener('resize',place,{signal});
+        window.visualViewport?.addEventListener('resize',place,{signal});
+      };
+      field.openMulti=open;
+      const apply=(values,value)=>{
+        const keep=!!events,query=input.value,scroll=list.scrollTop;
+        close();change(values,value);
+        const updated=root.getElementById(input.id);
+        if(keep)updated?.closest('[data-multi]').openMulti(query,value,scroll);
+        else updated?.focus({preventScroll:true});
+      };
+      field.addEventListener('focusout',e=>{if(events&&!field.contains(e.relatedTarget))close();});
+      const toggle=id=>apply(selected.includes(id)?selected.filter(v=>v!==id):[...selected,id],id);
+      anchor.onclick=e=>{
+        const chip=e.target.closest('[data-remove]');
+        if(chip)toggle(chip.dataset.remove);
+        else if(events&&e.target!==input)close();
+        else open();
+      };
+      input.oninput=e=>{e.stopPropagation();if(!events)open(input.value);else filter();};
+      input.onchange=e=>e.stopPropagation();
+      field.onkeydown=e=>{
+        if(e.isComposing)return;
+        if(e.key==='Escape'&&events){e.stopPropagation();e.preventDefault();close();input.focus();return;}
+        if(e.target!==input)return;
+        if(e.key==='Tab'&&e.shiftKey){close();return;}
+        if(e.key==='Backspace'&&!input.value&&selected.length){e.preventDefault();toggle(selected.at(-1));return;}
+        if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
+        e.preventDefault();e.stopPropagation();
+        if(!events){open();if(e.key==='ArrowUp')highlight(visible().at(-1),true);return;}
+        if(e.key==='Enter'){if(active)toggle(active.dataset.value);return;}
+        const items=visible(),i=items.indexOf(active);
+        highlight(items[(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length],true);
+      };
+      menu.onmousedown=e=>{if(e.target!==list)e.preventDefault();};
+      menu.onclick=e=>{
+        const option=e.target.closest('[role=option]');
+        if(option&&option.getAttribute('aria-disabled')!=='true')toggle(option.dataset.value);
+        if(e.target.hasAttribute('data-ms-all'))apply([...new Set([...selected,...visible().map(x=>x.dataset.value)])]);
+        if(e.target.hasAttribute('data-ms-clear'))apply([]);
+        if(e.target.hasAttribute('data-ms-done')){close();input.focus();}
+      };
+    }
+  },
   _creationChoices(){
     if(!this._zones.length&&!this._entry?.light_presets?.length)return '';
     const c=this._creation;
@@ -411,35 +526,21 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       return row&&z.management_enabled!==false&&(z.lights?.length?z.lights.some(id=>(row.outputs?.[id]||row).mode!=='keep'):row.mode!=='keep');
     };
     const overlaps=this._rankedScenes().filter(s=>s.id!==d.id&&targets.some(z=>touches(d,z)&&this._inSceneScope(z,s.scope||'custom')&&touches(s,z)));
-    const option=([id,name])=>`<label class="zone-check"><input type="checkbox" data-scene-scope="${esc(id)}" ${selected.includes(id)?'checked':''}>${esc(name)}</label>`;
-    const chips=selected.map(id=>`<button type="button" class="btn" data-remove-scope="${esc(id)}">${esc(choices.find(x=>x[0]===id)?.[1]||id)} ×</button>`).join('');
-    return `<div class="field"><details class="minor-details" data-scope-menu>
-      <summary>${this._html("Scene scope")} · ${targets.length}</summary>
-      <div style="max-height:16rem;overflow:auto">${option(choices[0])}
-        <strong>${this._html("Rooms")}</strong>${choices.slice(1,1+this._areas.length).map(option).join('')}
-        <strong>${this._html("Individual lights")}</strong>${choices.slice(1+this._areas.length).map(option).join('')}
-      </div></details><div class="inline">${chips}</div>
+    const options=choices.map(([id,name])=>[id,name,'',false,id==='all'?'':id.startsWith('area:')?this._t("Rooms"):this._t("Individual lights")]);
+    const scope=this._multi('scene',this._t("Scene scope"),options,selected,(next,id)=>{
+      if(id==='all'&&next.includes(id))next=['all'];
+      else next=next.filter(v=>v!=='all');
+      if(!next.length){d.scope='custom';d.targets={};}
+      else d.scope=next.includes('all')?'all':next;
+      this._sceneResult=null;this._render();
+    },{bulk:false});
+    return `<div class="field">${scope}
       <small>${this._html("Rooms")} · ${selected.filter(id=>id.startsWith('area:')).length} · ${this._html("Lights")} · ${targets.length}</small>
       ${overlaps.length?`<small>${this._html("Overlapping scenes")} (${overlaps.length}) · ${esc(overlaps.map(s=>s.name).join(', '))}</small>`:''}</div>`;
   },
   _sceneSelections(d){
     if(!d.scope||d.scope==='custom')return Object.keys(d.targets).map(k=>'light:'+k);
     return Array.isArray(d.scope)?d.scope:[d.scope];
-  },
-  _setSceneScope(d,id,checked,keepOpen){
-    const next=new Set(this._sceneSelections(d));
-    if(checked){
-      if(id==='all')next.clear();else next.delete('all');
-      next.add(id);
-    }else next.delete(id);
-    if(!next.size){d.scope='custom';d.targets={};}
-    else d.scope=next.has('all')?'all':[...next];
-    this._sceneResult=null;
-    this._render();
-    const menu=this.shadowRoot.querySelector('[data-scope-menu]');
-    if(!menu)return;
-    menu.open=keepOpen;
-    (keepOpen?[...menu.querySelectorAll('input')].find(x=>x.dataset.sceneScope===id):menu.querySelector('summary'))?.focus();
   },
   _inSceneScope(z,scope){
     if(Array.isArray(scope))return scope.includes('light:'+z.key)||scope.includes('area:'+this._entry.entity_areas?.[z.key]);
@@ -705,7 +806,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${d?`${d.targets?this._sceneEditor(d,button):`<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
       <p class="hint">${this._html("Default for all bulbs. Set brightness to 0 for OFF. Role values override these defaults.")}</p>
       <div class="grid">${numbers(d)}</div>
-      ${[...roles].map(r=>`<label class="zone-check"><input type="checkbox" data-use-role="${esc(r)}" ${d.roles[r]?'checked':''}>${esc(r)}</label>${d.roles[r]?`<div class="grid">${numbers(d.roles[r],r)}</div>`:''}`).join('')}
+      ${roles.size?this._multi('roles',this._t("Output roles"),[...roles].map(r=>[r,r]),Object.keys(d.roles),values=>{
+        d.roles=Object.fromEntries(values.map(r=>[r,d.roles[r]||{brightness:d.brightness,kelvin:d.kelvin}]));
+        this._sceneResult=null;this._render();
+      }):''}
+      ${[...roles].filter(r=>d.roles[r]).map(r=>`<strong>${esc(r)}</strong><div class="grid">${numbers(d.roles[r],r)}</div>`).join('')}
       <label class="zone-check"><input type="checkbox" data-scene-favorite ${d.favorites.includes(room)?'checked':''}>${this._html("Favorite in this room")}</label>
 `}
       <div class="inline">${button('preview',this._t("Preview"))}${button('save',this._t("Save"))}${button('cancel',this._t("Cancel"))}${d.id?button('delete',this._t("Delete")):''}</div>`:
@@ -750,13 +855,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(x.hasAttribute('data-scene-name'))d.name=x.value;
       if(k||x.hasAttribute('data-scene-name')){this._sceneResult=null;root.querySelector('[data-scene-result]')?.remove();}
     };
-    for(const chip of root.querySelectorAll('[data-remove-scope]'))chip.onclick=()=>this._setSceneScope(d,chip.dataset.removeScope,false,false);
     root.onchange=e=>{
-      const x=e.target,r=x.dataset.useRole;
-      if(d?.targets&&x.dataset.sceneScope)return this._setSceneScope(d,x.dataset.sceneScope,x.checked,true);
+      const x=e.target;
       if(d?.targets&&!x.hasAttribute('data-scene-name'))return this._editSceneField(x,d);
       if(x.hasAttribute('data-scene-room'))this._sceneRoom=x.value;
-      else if(r){if(x.checked)d.roles[r]={brightness:d.brightness,kelvin:d.kelvin};else delete d.roles[r];}
       else if(x.hasAttribute('data-scene-favorite'))d.favorites=x.checked?[...d.favorites,this._sceneRoom]:d.favorites.filter(a=>a!==this._sceneRoom);
       else return;
       this._sceneResult=null;this._render();
@@ -1533,6 +1635,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       +`<p class="hint">${this._html("Higher priority wins. Ties follow the order shown. Manual control takes precedence.")}</p>`;
   },
   _bind(){
+    this._bindMultis();
     this.shadowRoot.querySelectorAll('[data-expose-gestures]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.exposeGestures,x.checked)));
     this.shadowRoot.querySelectorAll('[data-gesture-mode]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.gestureMode,true,x.value)));
     this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));
@@ -1573,7 +1676,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       v[x.dataset.luxField]=x.type==='number'&&x.value!==''?Number(x.value):x.value;
       this._periodChanged(scope);
     }));
-    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-day],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];if(x.hasAttribute('data-period-day')){const day=Number(x.dataset.periodDay);p.weekdays=p.weekdays.filter(d=>d!==day);if(x.checked)p.weekdays.push(day);}else p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;}this._periodChanged(scope);}));
+    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;}this._periodChanged(scope);}));
     if(!this._scheduleDayListener){this._scheduleDayListener=e=>{const x=e.target;if(x.matches('[data-schedule-day]')){this._scheduleDay=Number(x.value);this._render();}};this.shadowRoot.addEventListener('change',this._scheduleDayListener);}
     this.shadowRoot.querySelectorAll('[data-field]').forEach(x=>x.addEventListener('change',()=>{
       if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
@@ -1647,10 +1750,6 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(e.target.checked){r.all_lights=true;r.targets=[];}else delete r.all_lights;
       this._markSharedDirty();this._render();
     });
-    this.shadowRoot.querySelectorAll('[data-rule-target]').forEach(x=>x.addEventListener('change',()=>{
-      const r=this._sharedRules[this._editRule];if(!r)return;r.targets=this._zones.filter(z=>this.shadowRoot.querySelector(`[data-rule-target="${z.key}"]`)?.checked).map(z=>z.key);
-      this._markSharedDirty();
-    }));
     const expose=this.shadowRoot.querySelector('[data-rule-expose]');
     expose?.addEventListener('change',()=>{
       this._sharedRules[this._editRule].expose_switch=expose.checked;this._markSharedDirty();});
@@ -1659,9 +1758,6 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const presetName=this.shadowRoot.querySelector('[data-preset-name]');if(presetName)presetName.addEventListener('change',()=>{
       this._sharedProfiles[this._editPreset].name=presetName.value;this._markSharedDirty();});
     if(this._mode==='profiles')this._sharedSupport();
-    this.shadowRoot.querySelectorAll('[data-preset-target]').forEach(x=>x.addEventListener('change',()=>{
-      const p=this._sharedProfiles[this._editPreset];if(!p)return;p.targets=this._zones.filter(z=>this.shadowRoot.querySelector(`[data-preset-target="${z.key}"]`)?.checked).map(z=>z.key);
-      this._sharedSupport();this._markSharedDirty();}));
     this.shadowRoot.querySelectorAll('[data-preset-field]').forEach(x=>x.addEventListener('change',()=>{
       const p=this._sharedProfiles[this._editPreset];if(!p)return;const k=x.dataset.presetField;
       p.settings[k]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;

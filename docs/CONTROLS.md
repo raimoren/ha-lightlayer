@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc7`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc8`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 
@@ -278,7 +278,11 @@ Drag the dotted handle beside a section heading or light name. Use arrow keys on
 
 ## Device support and timing
 
-Open **Settings → Light Library** to search the reference catalog. Expand **Profile by bulb** in a scheme or light to check dimming and white temperature. Hover over the heading for a quick preview. An explicit device override takes precedence over reported support.
+Open **Settings → Device Library** and choose Lights, Switches or Relays. My devices shows installed candidates. All supported devices adds model references. Filter by manufacturer, integration or capability. Open a device name to see its capabilities and the managed lights using it. A switch entity can be a relay output, so check the wiring before using it. Under Switches, choose **Manage switch recipes** to learn inputs and review mappings.
+
+In the editor or wizard, **Device Library** opens a picker for the current field. Adding an output changes the draft. Inspect a switch before linking it. **Light Library** in the output section still lets you compare the selected bulb with a catalog reference.
+
+Expand **Profile by bulb** in a scheme or light to check dimming and white temperature. Hover over the heading for a quick preview. An explicit device override takes precedence over reported support.
 
 For one light, open **Switch → Press timing**, press the switch and refresh. Compare the time to send a request with the first ON report. The clock starts when LightLayer receives the event. Home Assistant cannot measure the first visible light.
 
@@ -307,6 +311,10 @@ LightLayer adds missing switch recipes without replacing conflicting recipes in 
 In a saved light, open **Diagnostics → Light diagnostics**. Switch on with the physical button, switch off again and let the bulb settle. Select a powered, dimmable bulb and optionally a nearby illuminance sensor. Check the preview and confirm only when repeated switching is safe. HA automations may respond.
 
 The last recorded switch press uses input time as zero. Each isolated test starts from OFF with its own clock. Compare a bare HA call, 25% brightness, supported white temperature, the instant scheme and a native fade up to ten seconds if configured. Use the actual switch trace for software or multi-step fades. HA ON is an upper bound measured after the service returns and ON is reported. Lux marks the first observed rise by at least 1 lx and 5% after acknowledgement. A slow sensor or other light sources can skew this result. The test stops on lost ownership and never overrides a newer command to restore the bulb.
+
+### Selecting several items
+
+In scenes, Connections filters, scheme assignments, shared behaviors, weekdays and dashboard views, open the field and type to filter. Choose several items without closing the list. Use the arrow keys and Enter, or click a row. Remove a chip with × or press Backspace in an empty search. Escape or a click outside closes the list. Select all adds the matching options. The separate all-lights setting also includes future lights.
 
 ### Scene scope
 

@@ -42,7 +42,10 @@ with sync_playwright() as pw:
         assert page.locator('.path-group').count()>=2
     page.locator('#map-filters summary').press('Enter')
     def pick(key,value):
-        page.locator(f'[data-path-key={key}] input[value="{value}"]').press('Space')
+        field=page.locator(f'[data-multi=map-{key}]')
+        field.get_by_role('combobox').click()
+        field.locator(f'[data-value="{value}"]').click()
+        field.get_by_role('combobox').press('Escape')
     pick('area','office')
     pick('area','hallway')
     assert rows.filter(has_text='Everywhere').count()==2

@@ -35,14 +35,14 @@ export function wizardView(p,esc){
   const summary=(name,body,i)=>`<div class="wizard-summary-row"><div class="grow"><b>${esc(name)}</b><div class="wizard-summary-value">${body}</div></div>${edit(i)}</div>`;
   const nameList=ids=>ids.map(id=>`<div>${esc(p._entityName(id))}<small> · ${esc(id)}</small></div>`).join('');
   const choices=[
-    ['auto',p._t("Not sure — detect automatically"),p._t("Select the devices below and LightLayer will infer the lighting type.")],
-    ['DIRECT_CONNECT_SMART_LIGHT',p._t("Smart bulbs with constant power"),p._t("Choose smart bulbs. They remain powered and LightLayer sends on, off, brightness and color commands.")],
-    ['SMART_RELAY_NORMAL_LIGHT',p._t("Ordinary bulbs controlled by a smart relay"),p._t("Choose the relay output that switches the bulbs' power. Brightness and color cannot be controlled.")],
-    ['SMART_RELAY_SMART_LIGHT',p._t("Smart bulbs powered through a smart relay"),p._t("Choose the bulbs and the relay supplying them. LightLayer can keep the bulbs powered when the virtual light is off.")],
-    ['SMART_LIGHT_WITH_NORMAL_SWITCH',p._t("Smart bulbs with a conventional wall switch"),p._t("Choose smart bulbs. If the wall switch cuts their power, software cannot turn them back on until power is restored.")]
+    ['auto',p._t("Not sure — detect automatically")],
+    ['DIRECT_CONNECT_SMART_LIGHT',p._t("Smart bulbs with constant power")],
+    ['SMART_RELAY_NORMAL_LIGHT',p._t("Ordinary bulbs controlled by a smart relay")],
+    ['SMART_RELAY_SMART_LIGHT',p._t("Smart bulbs powered through a smart relay")],
+    ['SMART_LIGHT_WITH_NORMAL_SWITCH',p._t("Smart bulbs with a conventional wall switch")]
   ];
-  const current=choices.find(c=>c[0]===d.lighting_type)||choices[0];
-  const output=(kind,items,title,hint)=>`<div class="card output-card"><div class="output-heading"><h3>${esc(title)}</h3><p class="hint">${esc(hint)}</p></div><div class="list-add">${p._entitySelector('add-'+kind,kind==='light'?'light':'switch')}<button class="btn primary" data-action="add-${kind}">${h("+ Add")}</button></div><div class="output-items">${kind==='light'?'<div class="hint" role="status" data-output-capabilities style="white-space:pre-line;overflow-wrap:anywhere"></div>':''}${items.length?items.map((id,i)=>`<div class="row"><div class="grow"><b>${esc(p._entityName(id))}</b><div class="meta">${p._haLink(id)}</div></div><button class="btn danger" data-action="remove-${kind}" data-index="${i}">${h("Remove")}</button></div>`).join(''):`<div class="empty">${h("No outputs selected yet")}</div>`}</div></div>`;
+
+  const output=(kind,items,title,hint)=>`<div class="card output-card"><div class="output-heading"><h3>${esc(title)}</h3><p class="hint">${esc(hint)}</p></div>${p._devicePicker?.(kind)||""}<div class="list-add">${p._entitySelector('add-'+kind,kind==='light'?'light':'switch')}<button class="btn primary" data-action="add-${kind}">${h("+ Add")}</button></div><div class="output-items">${kind==='light'?'<div class="hint" role="status" data-output-capabilities style="white-space:pre-line;overflow-wrap:anywhere"></div>':''}${items.length?items.map((id,i)=>`<div class="row"><div class="grow"><b>${esc(p._entityName(id))}</b><div class="meta">${p._haLink(id)}</div></div><button class="btn danger" data-action="remove-${kind}" data-index="${i}">${h("Remove")}</button></div>`).join(''):`<div class="empty">${h("No outputs selected yet")}</div>`}</div></div>`;
   const switchStep=()=>`<p class="hint">${h("Learning may save a local switch recipe. Explicitly confirmed device settings are applied to that device immediately and are not undone if you cancel this light.")}</p><div class="wizard-switches" id="lightlayer-inputs">${p._inputs()}${p._inputLearningCurrent()?'':p._capabilityProgressMarkup()+p._doubleTestMarkup()+p._calibrationMarkup()}</div><p class="hint">${h("Additional gestures can be assigned in the Behaviors step. If you have no physical switch, just continue.")}</p>`;
   const schemeStep=()=>{
     const v=p._effectiveFadeSettings(d).settings,bulbs=!!d.lights.length;
@@ -59,7 +59,7 @@ export function wizardView(p,esc){
   if(step===0)body=(p._creationChoices?.()||'')+`<div class="card"><div class="grid cols2">${p._field('name',p._t("Light name"))}${p._areaField()}</div><p class="hint">${h("For example: Kitchen ceiling, Bedroom lamps or Dining table.")}</p></div>`;
   if(step===1){
     const {lights:showLights,relays:showRelays}=p._wiringVisibility(),role=p._relayRole();
-    body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}<p class="hint">${esc(current[2])}${d.lighting_type==='auto'&&(d.lights.length||d.relay_outputs.length)?' · '+h("Detected: ")+esc(p._typeLabel(d)):''}</p></div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}${d.lights.length||d.relay_outputs.length?`<div class="card">${p._outputVisibility()}</div>`:''}<div class="card">${p._areaField()}</div>`;
+    body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}${p._wiringPreview()}</div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}${d.lights.length||d.relay_outputs.length?`<div class="card">${p._outputVisibility()}</div>`:''}<div class="card">${p._areaField()}</div>`;
   }
   if(step===2)body=switchStep();
   if(step===3)body=p._tour&&d.lights.length?p._profiles():schemeStep();
@@ -70,6 +70,38 @@ export function wizardView(p,esc){
 }
 
 export function outputRoles(esc){return {
+  _wiringPreview(){
+    const d=this._draft,auto=!d.lighting_type||d.lighting_type==='auto';
+    if(auto&&!d.lights.length&&!d.relay_outputs.length)
+      return `<p class="hint" role="status">${this._html("Select the devices below and LightLayer will infer the lighting type.")}</p>`;
+    const type=this._lightingType(),normal=type==='SMART_RELAY_NORMAL_LIGHT',
+      wall=type==='SMART_LIGHT_WITH_NORMAL_SWITCH',both=type==='SMART_RELAY_SMART_LIGHT';
+    const art={
+      power:'<circle cx="24" cy="24" r="19"/><path fill="currentColor" d="M27 10 15 26h8l-2 12 12-17h-9z"/>',
+      relay:'<rect x="5" y="6" width="38" height="36" rx="8"/><path d="M6 32h36M15 20h4l10-6M29 20h4"/><circle cx="12" cy="20" r="3"/><circle cx="36" cy="20" r="3"/><path d="M15 37h2m6 0h2m6 0h2"/>',
+      switch:'<rect x="6" y="4" width="36" height="40" rx="7"/><path d="M14 12h20v24H14zM14 32h20m-12-5h4"/>',
+      bulb:'<path fill="currentColor" fill-opacity=".2" d="M17 33c0-6-7-8-7-17a14 14 0 0 1 28 0c0 9-7 11-7 17z"/><path d="M18 37h12m-11 4h10m-7 4h4"/>',
+      ha:'<path d="m3 22 21-18 21 18M8 19v23h32V19M24 42V20m0 14-8-8m8 4 8-8"/><circle cx="24" cy="18" r="2"/><circle cx="15" cy="25" r="2"/><circle cx="33" cy="21" r="2"/>'
+    };
+    const node=(icon,title,detail='')=>`<span class="wire-node"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${art[icon]}${detail}</svg>${title}</span>`;
+    const route=(...nodes)=>nodes.filter(Boolean).join('<span class="wire-arrow" aria-hidden="true"></span>');
+    const relay=this._html("Smart relay"),bulb=normal?this._html("Ordinary bulb"):this._html("Smart bulb");
+    const middle=wall?node('switch',this._html("Wall switch")):normal||both?node('relay',relay):'';
+    const receiver=normal?relay:both?this._html("Relay and bulb"):bulb;
+    const caption=normal?this._html("The relay switches power to the bulb. Only on and off are available."):
+      wall?this._html("When the wall switch cuts power, turn it back on at the wall before using Home Assistant."):
+      both?(d.keep_relay_power?this._html("When the bulb turns off, the relay stays on so the bulb remains reachable."):
+        this._html("The relay cuts power after the bulb turns off. Next time, LightLayer waits for it to reconnect.")):
+      this._html("The bulb stays powered even when the light is off. Home Assistant can turn it back on.");
+    return `<figure class="wiring-preview" data-wiring="${esc(type)}" aria-live="polite">
+      ${auto?`<strong>${this._html("Suggested setup")} · ${esc(this._typeLabel())}</strong>`:''}
+      <div class="wire-route">${route(node('power',this._html("Power")),middle,node('bulb',bulb,normal?'<path d="m19 16 5 6 5-6m-5 6v10"/>':'<path d="M16 17q8-7 16 0M20 21q4-4 8 0m-4 4h.1"/>'))}</div>
+      <div class="wire-route command" aria-label="${this._html("Control signal")}" role="group">${route(both?node('switch',this._html("Optional button")):'',node('ha','HA · LightLayer'),`<span class="wire-node">${receiver}</span>`)}</div>
+      <figcaption>${caption}${both?' '+this._html("In detached mode the switch sends a command without cutting power itself."):''}
+      ${auto?`<small>${this._html("Check the actual power path. Device selection alone cannot confirm the wiring.")}</small>`:''}</figcaption>
+    </figure>`;
+  },
+
   _roleEditor(){
     const d=this._draft,roles=d.output_roles||{};
     if(!d.lights.length)return '';

@@ -47,13 +47,44 @@ def exercise(browser, lang, width):
     }""", [data,library,lang])
     page.wait_for_function('lang=>panel._loaded&&!panel._busy&&panel._locale.language===lang',arg=lang)
     page.locator('#settings-nav').evaluate('e=>e.open=true')
-    page.locator('[data-action=catalog-open]').click()
-    catalog_dialog=page.locator('[data-light-library]')
-    catalog_dialog.locator('[data-lib-search]').fill('LED1836G9')
-    assert 'LED1836G9' in catalog_dialog.locator('[data-lib-model]').inner_text()
-    assert catalog_dialog.locator('[data-lib-output]').is_hidden()
-    assert not catalog_dialog.locator('[data-lib-detail] button').count()
-    catalog_dialog.locator('footer button').click()
+    page.set_default_timeout(4000)
+    page.locator('[data-global=device-library]').click()
+    assert not page.locator('dialog').count()
+    page.locator('[data-device-search]').wait_for()
+    assert 'light.bulb' in page.locator('[data-device-list]').inner_text()
+    page.locator('[data-details]').first.click()
+    assert 'Room' in page.locator('dialog').inner_text()
+    page.keyboard.press('Escape')
+    page.locator('[data-scope]').select_option('all')
+    page.locator('[data-device-search]').fill('LED1836G9')
+    assert 'LED1836G9' in page.locator('[data-device-list]').inner_text()
+    page.locator('[data-details]').first.click()
+    assert not page.locator('dialog [data-injected]').count()
+    page.keyboard.press('Escape')
+    page.locator('[data-action=devices-tab][data-kind=relay]').click()
+    page.locator('[data-device-search]').wait_for()
+    assert not page.locator('[data-device-list] [data-details]').count()
+    page.evaluate("""()=>{
+      panel._hass.states['light.spare']={state:'off',attributes:{friendly_name:'<img data-injected>',supported_color_modes:['brightness']}};
+      panel._entityMeta['light.spare']={manufacturer:'Example',platform:'mqtt',model:'L7'};
+      panel._hass.states['switch.relay']={state:'on',attributes:{}};
+      panel._entityMeta['switch.relay']={device_id:'r1',platform:'mqtt',manufacturer:'Relay',model:'A01'};
+      panel._entityMeta['select.mode']={device_id:'r1'};
+      panel._hass.states['select.mode']={state:'coupled',attributes:{options:['coupled','detached']}};
+    }""")
+    page.locator('[data-action=devices-tab][data-kind=light]').click()
+    page.locator('[data-device-browser] summary').click()
+    page.locator('[data-filter=vendor]').select_option('Example')
+    page.locator('[data-filter=providers]').select_option('mqtt')
+    page.locator('[data-filter=features]').select_option(page.evaluate("panel._t('Dimming')"))
+    assert page.locator('[data-details]').count()==1
+    assert not page.locator('[data-injected]').count()
+    assert page.locator('.editor').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+    page.locator('[data-action=devices-tab][data-kind=relay]').click()
+    page.locator('[data-details]').click()
+    assert 'switch.relay' in page.locator('dialog').inner_text()
+    assert page.locator('[data-filter=features] option').count()==3
+    page.keyboard.press('Escape')
     open_light(page, 'room')
     button = page.locator('[data-action=light-library]')
     def show():
@@ -61,6 +92,24 @@ def exercise(browser, lang, width):
             page.locator('#lightlayer-outputs > summary').click()
         button.click()
         page.locator('[data-lib-model]').wait_for(state='visible')
+    choose=page.locator('[data-action=devices-pick][data-kind=light]')
+    if not choose.is_visible():
+        page.locator('#lightlayer-outputs > summary').click()
+    choose.click()
+    assert page.locator('dialog [data-choose]').count()==1
+    page.keyboard.press('Escape')
+    assert page.evaluate('panel._draft.lights')==['light.bulb']
+    choose.click()
+    page.locator('dialog [data-choose]').click()
+    assert page.evaluate('panel._draft.lights')==['light.bulb','light.spare']
+    assert not page.evaluate('writes')
+    page.evaluate("""()=>{panel._draft.lighting_type='SMART_RELAY_SMART_LIGHT';panel._render()}""")
+    relay=page.locator('[data-action=devices-pick][data-kind=relay]')
+    if not relay.is_visible():
+        page.locator('#lightlayer-outputs > summary').click()
+    relay.click()
+    page.locator('dialog [data-choose]').click()
+    assert page.evaluate('panel._draft.relay_outputs')==['switch.relay']
     show()
     dialog = page.locator('[data-light-library]')
     assert ('Knihovna světel' if lang=='cs' else 'Light Library') in dialog.inner_text()

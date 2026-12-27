@@ -1,5 +1,185 @@
 /* Read-only model catalog presentation. Matching and writes stay in panel.js. */
 export function catalogView(esc,fold){return {
+  _deviceKinds(){
+    return {light:this._t("Lights"),switch:this._t("Switches"),relay:this._t("Relays")};
+  },
+  _deviceLibraryView(){
+    const kinds=this._deviceKinds(),kind=this._libraryKind||'light';
+    return `<div class="page-title"><h1>${this._html("Device Library")}</h1>
+      <button class="btn" data-action="devices-refresh">${this._html("Refresh")}</button></div>
+      <nav class="section-nav" aria-label="${this._html("Device Library")}">${Object.entries(kinds).map(([id,title])=>`<button class="tab ${kind===id?'active':''}" aria-pressed="${kind===id}" data-action="devices-tab" data-kind="${id}">${esc(title)}</button>`).join('')}</nav>
+      ${kind==='switch'?`<div class="row"><button class="btn" data-global="switch-library">${this._html("Manage switch recipes")}</button></div>`:''}
+      <section data-device-browser class="card">${this._html("Loading devices…")}</section>`;
+  },
+  _devicePicker(kind){
+    if(!this._hass?.user?.is_admin)return '';
+    return `<button type="button" class="quick-link" data-action="devices-pick" data-kind="${kind}" ${this._busy||this._learning?'disabled':''}>${this._html("Device Library")} · ${esc(this._deviceKinds()[kind])}</button>`;
+  },
+  _deviceDialog(title){
+    const dialog=document.createElement('dialog');
+    dialog.className='import-dialog';dialog.setAttribute('aria-label',title);
+    dialog.innerHTML=`<header class="import-header"><h2>${esc(title)}</h2></header><div class="import-body"></div><footer class="import-footer"><button type="button" class="btn">${this._html("Close")}</button></footer>`;
+    this.shadowRoot.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.showModal();
+    return dialog;
+  },
+  _pickDevice(kind){
+    const select=this.shadowRoot.getElementById(kind==='switch'?'learn-device':'add-'+kind);
+    if(!select||this._busy||this._learning)return;
+    const draft=this._draft,dialog=this._deviceDialog(this._deviceKinds()[kind]);
+    const choices=new Set([...select.options].filter(o=>o.value&&!o.disabled).map(o=>o.value));
+    this._mountDevices(dialog.querySelector('.import-body'),kind,{choices,choose:id=>{
+      if(!select.isConnected||draft!==this._draft||this._learning||this._busy||!choices.has(id))return;
+      select.value=id;
+      if(select.value!==id)return;
+      dialog.close();
+      if(kind==='switch')select.dispatchEvent(new Event('change'));
+      else this._act('add-'+kind,select);
+    }});
+  },
+  _deviceRows(kind,lib,picker){
+    const states=this._hass.states||{},meta=this._entityMeta||{},rows=[];
+    const zones=this._entries.flatMap(e=>e.managed_lights||[]);
+    const virtual=new Set(this._entries.flatMap(e=>Object.values(e.light_entity_ids||{})));
+    const devices=new Map(this._devices.map(d=>[d.id,d]));
+    const owners=new Map(),addOwner=(id,z)=>{if(!id)return;if(!owners.has(id))owners.set(id,new Set());owners.get(id).add(z.name);};
+    for(const z of zones){
+      for(const id of [...(z.lights||[]),...(z.relay_outputs||[])])addOwner(id,z);
+      for(const s of z.sources||[]){
+        addOwner(s.device_id,z);addOwner(meta[s.entity_id]?.device_id,z);
+        if(s.topic)addOwner(this._devices.find(d=>d.mqtt_topic===s.topic)?.id,z);
+      }
+    }
+    const add=(id,name,vendor,model,providers,caps,detail='')=>{
+      if(picker&&(!id||!picker.choices.has(id)))return;
+      const used=[...(owners.get(id)||[])],features=[...new Set(caps.filter(Boolean))];
+      rows.push({id,name,vendor,model,providers:[...new Set(providers.filter(Boolean))],features,used,detail,
+        search:fold([id,name,vendor,model,...providers,...features,...used].join(' '))});
+    };
+    const models=picker||!lib||kind==='light'?[]:this._catalogModels();
+    const modeNames={detach:this._t("Detached relay"),partial:this._t("Partial decoupling"),smart_bulb:this._t("Smart bulb mode"),scene:this._t("Scene mode — verify relay behavior")};
+    const modes=m=>[...m.converter,...m.liveConverter].flatMap(c=>c.relay_modes||[]);
+    const gestures=m=>[...m.converter,...m.liveConverter].flatMap(c=>c.actions||[]).map(a=>this._catalogGesture(a));
+    const entities=new Set([...Object.keys(states),...Object.keys(meta)]);
+    const detached=new Set();
+    if(kind==='relay')for(const info of this._installedDevices()){
+      if(info.relay_settings?.some(r=>/detach|decoupl/.test(r.property||'')||r.expected?.some?.(v=>/^(detached|decoupled)$/i.test(v))))detached.add(info.id);
+    }
+    if(kind==='relay')for(const [key,m] of Object.entries(meta)){
+      if(key.startsWith('select.')&&states[key]?.attributes?.options?.some?.(v=>/^(detached|decoupled)$/i.test(v)))detached.add(m.device_id);
+    }
+    if(kind==='switch'){
+      const installed=new Map(this._installedDevices().map(d=>[d.id,d]));
+      const byDevice=new Map();
+      for(const id of entities){
+        const owner=meta[id]?.device_id;
+        if(!owner||meta[id].disabled_by)continue;
+        if(!byDevice.has(owner))byDevice.set(owner,[]);
+        byDevice.get(owner).push(id);
+      }
+      for(const [id,d] of installed)if(!devices.has(id))devices.set(id,d);
+      for(const d of devices.values()){
+        const info=installed.get(d.id)||d,ids=byDevice.get(d.id)||[];
+        const caps=ids.flatMap(id=>states[id]?.attributes?.event_types||[]).map(a=>this._catalogGesture(a));
+        for(const a of info.converter_device?.actions||[])caps.push(this._catalogGesture(a));
+        for(const s of info.sources||[])if(s.subtype||s.event_type)caps.push(this._catalogGesture(s.subtype||s.event_type));
+        if(d.preset_count||d.switch_profile||info.presets?.length)caps.push(this._t("Saved recipe"));
+        if(!installed.has(d.id)&&!owners.has(d.id)&&!caps.length&&!d.mqtt_topic&&!d.community_switch_profile&&
+           !ids.some(id=>/^(event|input_boolean)\./.test(id)||id.startsWith('switch.')&&!meta[id].category||
+             id.startsWith('binary_sensor.')&&['button','switch'].includes(states[id]?.attributes?.device_class)))continue;
+        const identity=this._catalogDeviceIdentity(info);
+        add(d.id,d.name||d.model||d.id,identity.vendor,identity.model,[...ids.map(id=>meta[id]?.platform),...(info.fingerprint?.integrations||[])],caps,ids.join('\n'));
+      }
+    }else{
+      for(const id of entities){
+        const e=meta[id]||{},d=devices.get(e.device_id)||{},a=states[id]?.attributes||{};
+        if(!id.startsWith(kind==='light'?'light.':'switch.')||e.disabled_by||virtual.has(id)||e.platform==='lightlayer')continue;
+        if(kind==='relay'&&e.category&&!owners.has(id))continue;
+        const colors=Array.isArray(a.supported_color_modes)?a.supported_color_modes:[];
+        const caps=kind==='light'?[colors.length&&this._t("On/off"),colors.some(c=>!['onoff','unknown'].includes(c))&&this._t("Dimming"),
+          colors.includes('color_temp')&&this._t("White temperature"),colors.some(c=>['xy','hs','rgb','rgbw','rgbww'].includes(c))&&this._t("Color"),
+          (a.supported_features&32)&&this._t("Native transition"),...(Array.isArray(a.effect_list)?a.effect_list:[])]:[this._t("On/off")];
+        if(kind==='relay'&&e.device_id&&detached.has(e.device_id))caps.push(this._t("Detached relay"));
+        add(id,this._entityName(id),e.manufacturer||d.manufacturer,e.model||d.model,[e.platform],caps);
+      }
+    }
+    if(!picker&&kind==='light'){
+      for(const [vendor,model,ep,g] of lib?.models||[]){
+        const fs=lib.groups[g]||[],names=fs.map(f=>f.name||f.property);
+        add('',[vendor,model,ep].filter(Boolean).join(' · '),vendor,model,['Zigbee2MQTT'],[
+          names.includes('state')&&this._t("On/off"),names.includes('brightness')&&this._t("Dimming"),names.includes('color_temp')&&this._t("White temperature"),
+          names.some(k=>['color','color_xy','color_hs','color_rgb'].includes(k))&&this._t("Color")],
+          fs.map(f=>[f.property,f.low,f.high,f.kelvin?.join("–"),f.unit,...(f.values||[])].filter(x=>x!=null).join(' ')).join('\n'));
+      }
+    }
+    if(!picker)for(const m of models){
+      const relay=modes(m);
+      if(kind==='relay'&&!relay.length)continue;
+      const caps=kind==='relay'?relay.map(r=>modeNames[r.kind]||this._t("Relay separation setting")):
+        [...gestures(m),...m.matter.flatMap(v=>v.events||[]).map(x=>this._catalogGesture(x)),...m.recipes.map(()=>this._t("Saved recipe")),...m.liveMatter.flatMap(v=>v.endpoints.flatMap(e=>e.events)).map(x=>this._catalogGesture(x))];
+      add('',m.vendor+' · '+m.model,m.vendor,m.model,[...m.providers],caps,kind==='relay'?relay.map(r=>[r.property,...(r.detached_values||[])].join(' · ')).join('\n'):'');
+    }
+    return rows;
+  },
+  async _mountDevices(box,kind,picker=null){
+    if(!box||!this._hass?.user?.is_admin)return;
+    const h=k=>this._html(k),key=kind==='light'?'light_library':'switch_presets';
+    let lib,warning='';
+    if(!picker){
+      this._catalogRequests??=new Map();
+      if(!this._catalogRequests.has(key))this._catalogRequests.set(key,this._ws(key,kind==='light'?{entity_ids:[]}:{}));
+      try{
+        lib=await this._catalogRequests.get(key);
+        if(!box.isConnected)return;
+        if(kind!=='light')this._library=lib;
+      }catch{
+        this._catalogRequests.delete(key);
+        warning=h("Catalog unavailable. Showing installed devices only.");
+      }
+    }
+    const rows=this._deviceRows(kind,lib,picker);
+    const filter=(field,title,values)=>`<label class="field">${h(title)}<select data-filter="${field}"><option value="">${h("All")}</option>${[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(v=>`<option>${esc(v)}</option>`).join('')}</select></label>`;
+    box.innerHTML=`${warning?`<p role="status">${warning}</p>`:''}
+      <div class="grid cols2"><label class="field">${h("Search by name, manufacturer or model")}<input type="search" data-device-search></label>
+      ${picker?'':`<label class="field">${h("Show")}<select data-scope><option value="mine">${h("My devices")}</option><option value="all">${h("All supported devices")}</option></select></label>`}</div>
+      <details class="minor-details"><summary>${h("Filters")}</summary><div class="grid cols3">
+      ${filter('vendor',"Manufacturer",rows.map(r=>r.vendor))}${filter('providers',"Integration",rows.flatMap(r=>r.providers))}${filter('features',"Capability",rows.flatMap(r=>r.features))}</div></details>
+      ${kind==='relay'?`<p class="hint">${h("Switch entities are possible relay outputs. Check wiring and detached mode on the device.")}</p>`:''}
+      <p class="hint" role="status"></p><div data-device-list></div><button class="btn" data-more>${h("Show more")}</button>`;
+    const q=s=>box.querySelector(s),scope=q('[data-scope]'),input=q('input'),more=q('[data-more]'),list=q('[data-device-list]');
+    if(scope&&!rows.some(r=>r.id))scope.value='all';
+    let limit=40;
+    const paint=()=>{
+      const words=fold(input.value).split(/\s+/),filters=[...box.querySelectorAll('[data-filter]')].filter(e=>e.value);
+      const hits=rows.filter(r=>(r.id||scope?.value==='all')&&words.every(w=>r.search.includes(w))&&filters.every(e=>{
+        const prop=r[e.dataset.filter];return Array.isArray(prop)?prop.includes(e.value):prop===e.value;
+      }));
+      q('p[role=status].hint').textContent=hits.length?this._t("Devices ({0})",{0:hits.length}):this._t("No matching devices");
+      more.hidden=hits.length<=limit;
+      list.replaceChildren();
+      for(const row of hits.slice(0,limit)){
+        const line=document.createElement('div');line.className='row device-result';
+        line.innerHTML=`<div class="grow"><button class="quick-link" type="button" data-details>${esc(row.name)}</button>
+          <div class="meta">${esc([row.id,...(row.id?[row.vendor,row.model]:[]),...row.providers].filter(Boolean).join(' · '))}</div>
+          ${row.features.slice(0,4).map(v=>`<span class="tag">${esc(v)}</span>`).join(' ')}</div>
+          ${picker?`<button class="btn" type="button" data-choose>${h(kind==='switch'?"Inspect":"+ Add")}</button>`:''}`;
+        line.querySelector('[data-details]').onclick=()=>{
+          const d=this._deviceDialog(row.name);
+          d.querySelector('.import-body').innerHTML=`<p>${esc([row.id,row.vendor,row.model,...row.providers].filter(Boolean).join(' · '))}</p>
+            <h3>${h("Device capabilities")}</h3><p>${esc(row.features.join(' · ')||this._t("Not reported"))}</p>
+            <div style="white-space:pre-line">${esc(row.detail)}</div>
+            ${row.id?`<h3>${h("Used by")}</h3><p>${esc(row.used.join(', ')||'—')}</p>`:`<p class="hint">${h("Model reference. Actual capabilities depend on the device and firmware.")}</p>`}`;
+        };
+        if(picker)line.querySelector('[data-choose]').onclick=()=>picker.choose(row.id);
+        list.append(line);
+      }
+    };
+    for(const x of box.querySelectorAll('select,input'))x.oninput=()=>{limit=40;paint();};
+    more.onclick=()=>{limit+=40;paint();};
+    paint();
+  },
   _catalogPresetProviders(p){
     const providers=this._catalogProviders(p.device||{},p.kind);
     const review=this._converterReviewFor(p.id);

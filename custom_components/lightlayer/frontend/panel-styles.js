@@ -1,5 +1,19 @@
 /* LightLayer panel styles, kept separate to reduce the entry module size. */
 export const STYLES = `
+.wiring-preview{margin:12px 0 0;padding:14px;border:1px solid var(--lightlayer-line);border-radius:12px;background:var(--primary-background-color,#14171c);font-size:14px;line-height:1.45}
+.wire-route{display:flex;align-items:flex-start;justify-content:space-between;max-width:530px;margin:auto;--route:var(--ll-warning-text)}
+.wiring-preview strong{display:block;text-align:center;margin-bottom:12px}
+.wire-node{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;flex:0 1 min(28%,120px);min-width:0;font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.wire-node svg{width:42px;height:42px;color:var(--route)}
+.wire-node:last-child svg{filter:drop-shadow(0 0 6px color-mix(in srgb,var(--route) 28%,transparent))}
+.wire-arrow{position:relative;flex:1;margin:21px 2px 0;border-top:2px solid var(--route)}
+.wire-arrow:after{content:"";position:absolute;top:-5px;right:0;width:6px;height:6px;border:solid var(--route);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.wire-route.command{--route:var(--lightlayer-accent);align-items:center;margin-top:12px}
+.wire-route.command .wire-node{color:var(--route);font-size:12px;gap:2px}
+.wire-route.command svg{width:24px;height:24px}
+.wire-route.command .wire-arrow{border-top-style:dashed;margin-top:0}
+.wiring-preview figcaption{max-width:62ch;margin:12px auto 0;border-top:1px solid var(--lightlayer-line);padding-top:10px}
+.wiring-preview small{display:block;color:var(--lightlayer-muted);margin-top:5px}
 [data-order] ol{padding:0}
 [data-overview-group]>h3{display:flex;align-items:center}
 .overview-grip::before{content:"⠿"}
@@ -226,6 +240,35 @@ pre{font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere
 .communication-dot{display:block;width:9px;height:9px;border-radius:50%;background:currentColor}
 .control-communication[data-control-communication=pending] .communication-dot{animation:lightlayer-communication 1.15s ease-in-out infinite}
 @keyframes lightlayer-communication{0%,100%{opacity:1}50%{opacity:.3}}
+.device-result{padding:12px 0;border-bottom:1px solid var(--lightlayer-line)}
+.device-result .grow,.device-result .quick-link,.import-dialog .import-body{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.device-result .quick-link{text-align:start;font-weight:600;max-width:100%}
+.device-result .tag{margin-top:5px;max-width:100%;white-space:normal}
+.ms{min-width:0;display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.ms>label{color:var(--primary-text-color);font-size:14px;font-weight:600}
+.ms-values{display:flex;gap:5px;flex-wrap:wrap;max-height:106px;overflow:auto;overscroll-behavior:contain;min-width:0}
+.ms-field{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-height:44px;padding:5px 9px;border:1px solid var(--lightlayer-line);border-radius:10px;background:var(--primary-background-color);cursor:text}
+.ms-field:focus-within{border-color:var(--lightlayer-accent);box-shadow:0 0 0 1px var(--lightlayer-accent)}
+.ms .ms-field input[role=combobox]:focus-visible{outline:none!important}
+.ms-field:has(.ms-values) input[aria-expanded=false]:placeholder-shown{flex-basis:0;width:0;padding:0;opacity:0}
+.ms-field:has(.ms-values) input[aria-expanded=false]:focus{flex-basis:5em;opacity:1}
+.ms .ms-field input{flex:1 1 10em;width:4em;min-width:0;height:32px;min-height:0;padding:0 3px;border:0;outline:none;background:transparent;box-shadow:none}
+.ms-field>span{color:var(--lightlayer-muted);cursor:pointer;padding:4px}
+.ms .ms-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:32px;border:0;border-radius:16px;padding:4px 10px;color:var(--primary-text-color);background:color-mix(in srgb,var(--lightlayer-accent) 16%,transparent);font:inherit;font-size:14px;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
+.ms .ms-chip span{font-size:18px;color:var(--lightlayer-accent)}
+.ms-menu{position:fixed;inset:auto;margin:0;padding:5px;box-sizing:border-box;z-index:1000;flex-direction:column;border:1px solid var(--lightlayer-line);border-radius:12px;background:var(--card-background-color,#202020);color:var(--primary-text-color);box-shadow:0 6px 24px #0003;overflow:auto}
+.ms-menu:not([hidden]){display:flex}
+.ms-menu [hidden],.ms-menu[hidden]{display:none!important}
+.ms-tools{display:flex;align-items:center;gap:12px;padding:0 8px;flex-wrap:wrap}
+.ms-tools button{min-height:36px}
+.ms-tools button:last-child{margin-left:auto}
+.ms-menu [role=listbox]{min-height:0;overflow:auto;overscroll-behavior:contain}
+.ms-menu [role=option]{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;min-height:42px;border-radius:8px;cursor:pointer;overflow-wrap:anywhere;box-sizing:border-box}
+.ms-menu small{display:block;color:var(--lightlayer-muted);font-size:12px}
+.ms-menu [aria-selected=true]{background:color-mix(in srgb,var(--lightlayer-accent) 16%,transparent);font-weight:600}
+.ms-menu [aria-selected=true]::after{content:"✓";color:var(--lightlayer-accent)}
+.ms-menu [aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.ms-menu .ms-focus,.ms-menu [aria-disabled=false]:hover{outline:1px solid var(--lightlayer-accent);outline-offset:-2px}
 @media(prefers-reduced-motion:reduce){.control-communication[data-control-communication=pending] .communication-dot{animation:none}}
 .control-communication[data-control-communication=error]>summary{color:var(--error-color,#dc7777)}
 .control-communication[data-control-communication=error] .communication-dot{width:12px;height:12px;background:none;border:2px solid currentColor;box-sizing:border-box;position:relative}

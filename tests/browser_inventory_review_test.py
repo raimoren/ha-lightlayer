@@ -40,7 +40,7 @@ with sync_playwright() as pw:
       const panel=document.querySelector('lightlayer-panel');window.confirm=()=>true;window.saves=[];
       const original=JSON.stringify(data.entries[0].managed_lights[0]);
       window.resetReview=()=>{data.entries[0].managed_lights[0]=JSON.parse(original);data.entries[0].revision='rev';};
-      panel.hass={states:{'light.hall':{state:'off',attributes:{friendly_name:'Hall',supported_color_modes:['brightness']}},'switch.hall':{state:'on',attributes:{}}},callWS:async(msg)=>{
+      panel.hass={user:{is_admin:true},states:{'light.hall':{state:'off',attributes:{friendly_name:'Hall',supported_color_modes:['brightness']}},'switch.hall':{state:'on',attributes:{}}},callWS:async(msg)=>{
         if(msg.type.endsWith('/switch_presets'))return lib;
         if(msg.type.endsWith('/device_info'))return device;
         if(msg.type.endsWith('/save_zone')){window.saves.push(JSON.parse(JSON.stringify(msg)));data.entries[0].managed_lights[0]=msg.zone;data.entries[0].revision='next';return {saved:true,light_key:'hall'};}
@@ -65,7 +65,15 @@ with sync_playwright() as pw:
     # Start with exactly the original saved configuration again and enter
     # via Installed switches, not the editor. Applying returns to the list.
     page.evaluate("async()=>{window.resetReview();await document.querySelector('lightlayer-panel')._load();}")
-    open_settings(page);page.locator('[data-global="switch-library"]').click()
+    open_settings(page)
+    page.locator('[data-global=device-library]').click()
+    page.locator('[data-action=devices-tab][data-kind=switch]').click()
+    page.locator('[data-device-browser] [data-device-search]').fill('sonoff')
+    page.locator('[data-details]').click()
+    assert 'Hall relay' in page.locator('dialog').inner_text()
+    assert 'Hall' in page.locator('dialog p').last.inner_text()
+    page.keyboard.press('Escape')
+    page.locator('[data-global="switch-library"]').click()
     if not page.locator('#inventory-search').is_visible():
         page.locator('.tab[data-action="switch-library-tab"][data-tab="installed"]').click()
     page.get_by_role('button',name='Review',exact=True).click()

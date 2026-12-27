@@ -36,6 +36,7 @@ with sync_playwright() as pw:
     assert 'Večer' in page.locator('.zone-card').inner_text() or 'Evening' in page.locator('.zone-card').inner_text()
     page.screenshot(path=str(root/'czech_overview.png'))
     open_light(page, 'room')
+    assert "Chytrá žárovka" in page.locator(".wiring-preview").inner_text()
     page.locator('#saved-light-name').wait_for()
     assert page.locator('#saved-light-name').input_value()==probe
     assert 'Typ zapojení' in page.locator('.editor').inner_text()

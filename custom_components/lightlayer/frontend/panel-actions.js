@@ -1684,6 +1684,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       else this._draft[x.dataset.field]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
       this._dirty=true;
       if(x.dataset.field==='lighting_type')this._error='';
+      if(x.dataset.field==='keep_relay_power'){
+        const preview=this.shadowRoot.querySelector('.wiring-preview');
+        if(preview)preview.outerHTML=this._wiringPreview();
+      }
       // These scalar values affect only the saved settings, never the light preview.
       if(['verify_attempts','verify_timeout','verify_brightness_tolerance','verify_kelvin_tolerance','scheme_hold_minutes'].includes(x.dataset.field)){
         this._syncSaveBar();

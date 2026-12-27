@@ -22,7 +22,44 @@ with sync_playwright() as pw:
     page.get_by_role('button',name='+ Add first light',exact=True).click()
     assert page.locator('[data-field="name"]').is_visible()
     assert not page.evaluate("window.calls.some(c=>c.type.endsWith('/save_zone'))")
+    # Both editors share the same passive power and control diagram.
+    page.evaluate('''() => {
+        const panel=document.querySelector('lightlayer-panel');
+        panel._wizardStep=1;
+        panel._draft.lighting_type='auto';
+        panel._render();
+    }''')
+    diagram=page.locator('.wiring-preview')
+    picker=page.locator('[data-field=lighting_type]')
+    assert diagram.count()==0
+    for kind,label in [('SMART_RELAY_NORMAL_LIGHT','Ordinary bulb'),
+                       ('SMART_LIGHT_WITH_NORMAL_SWITCH','Wall switch'),
+                       ('DIRECT_CONNECT_SMART_LIGHT','stays powered'),
+                       ('SMART_RELAY_SMART_LIGHT','detached mode')]:
+        picker.select_option(kind)
+        assert diagram.get_attribute('data-wiring')==kind and label in diagram.inner_text()
+        assert diagram.locator('.command .wire-arrow').count()>0
+    page.set_viewport_size({'width':320,'height':844})
+    assert diagram.evaluate('e=>e.scrollWidth<=e.clientWidth && e.getBoundingClientRect().right<=320')
+    page.evaluate('''() => {
+        const p=document.querySelector('lightlayer-panel');
+        p._draft.relay_outputs=['switch.supply'];
+        p._draft.lights=['light.white'];
+        p._render();
+    }''')
+    keep=page.locator('[data-field=keep_relay_power]')
+    keep.check()
+    assert 'relay stays on' in diagram.inner_text()
+    keep.uncheck()
+    assert 'cuts power' in diagram.inner_text()
+    page.evaluate("document.querySelector('lightlayer-panel')._draft.lights=[]")
+    picker.select_option('auto')
+    assert diagram.get_attribute('data-wiring')=='SMART_RELAY_NORMAL_LIGHT'
+    assert 'Suggested setup' in diagram.inner_text()
+    page.evaluate("document.querySelector('lightlayer-panel')._draft.relay_outputs=[]")
+    page.set_viewport_size({'width':390,'height':844})
     # Live discovery in the wizard and editor must not mutate the draft.
+    prior_requests=page.evaluate("calls.filter(c=>c.type.endsWith('/light_capabilities')).length")
     page.evaluate("""() => {
       const p=window.panel=document.querySelector('lightlayer-panel');
       const original=p._hass.callWS;
@@ -47,17 +84,19 @@ with sync_playwright() as pw:
       p._wizardStep=1;
       p._render();
     }""")
+    assert diagram.get_attribute('data-wiring')=='DIRECT_CONNECT_SMART_LIGHT'
     box=page.locator('[data-output-capabilities]')
     box.filter(has_text='2200–6000 K').wait_for()
     assert 'White temperature 1/2' in box.inner_text()
     assert 'RGB' in box.inner_text()
     page.evaluate("refreshBulbs()")
-    assert page.evaluate("calls.filter(c=>c.type.endsWith('/light_capabilities')).length")==1
+    assert page.evaluate("calls.filter(c=>c.type.endsWith('/light_capabilities')).length")==prior_requests+1
     page.locator('[data-action="wizard-full-editor"]').click()
     page.wait_for_function("""()=>document.querySelector('lightlayer-panel').shadowRoot
         .querySelector('[data-tuning="light.rgb"][data-tune-key="kelvin_offset"]')?.disabled""")
-    assert page.evaluate("calls.filter(c=>c.type.endsWith('/light_capabilities')).length")==1
+    assert page.evaluate("calls.filter(c=>c.type.endsWith('/light_capabilities')).length")==prior_requests+1
     assert page.locator('[data-tuning="light.white"][data-tune-key="kelvin_offset"]').is_enabled()
+    assert diagram.get_attribute('data-wiring')=='DIRECT_CONNECT_SMART_LIGHT'
     page.locator('#output-roles summary').click()
     page.locator('#role-select-0').select_option('ambient')
     page.locator('#role-select-1').select_option('ambient')

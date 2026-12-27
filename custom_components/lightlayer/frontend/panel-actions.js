@@ -2178,6 +2178,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
 
     if(action==='refresh-view'){this._render();return;}
+    if(action==='confirm-supply'||action==='dismiss-supply'){this._reviewSupply(button,action==='confirm-supply');return;}
     if(action==='enable-power-relay'){if(!this._draft||this._busy||this._learning||this._wiringVisibility().relays)return;this._draft.lighting_type='SMART_RELAY_SMART_LIGHT';this._dirty=true;this._error='';this._render();return;}
     if(action==='bulk-lights'){if(!this._wiringVisibility().lights)return;const f=this._pickerFilters['add-light']||{};if(!f.area&&!f.query?.trim()){this._error=this._t("Choose an HA Area or enter a search before adding matching lights.");this._render();return;}
       const taken=new Set(this._entries.flatMap(e=>(e.managed_lights||[]).flatMap(z=>[...(z.lights||[]),...(z.relay_outputs||[]),...(z.behaviors||[]).map(r=>r.target)].filter(Boolean))));

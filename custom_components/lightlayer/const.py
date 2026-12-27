@@ -6,7 +6,7 @@ HOME_MODES = ('home', 'away', 'sleep', 'guest', 'vacation')
 MODE_EVENT = 'lightlayer_mode_changed'
 DEFAULTS = {
     'management_enabled': True, 'expose_runtime': False,
-    'lighting_type': 'auto', 'source_kind': 'mqtt_device', 'entity_behavior': 'toggle', 'default_when_enabled': True,
+    'light_preset_id': '', 'lighting_type': 'auto', 'source_kind': 'mqtt_device', 'entity_behavior': 'toggle', 'default_when_enabled': True,
     'day_start': '07:00:00', 'evening_start': '18:00:00', 'night_start': '22:00:00',
     'schedule_mode': 'fixed',
     'schedule_sensor': '', 'schedule_low': 20, 'schedule_high': 200, 'schedule_margin': 5,

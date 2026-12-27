@@ -26,6 +26,17 @@ class FullRestore(unittest.IsolatedAsyncioTestCase):
                         revision=_revision(data['managed_lights'], [], data['lighting_schemes']),
                         full_revision=backup.revision(data))
 
+    async def test_preset_round_trip(self):
+        from lightlayer_runtime_test.light_presets import propose
+        from lightlayer_runtime_test.panel_api import _normalized_zone
+        self.payload.update(propose(self.payload,'room','Bedroom','',_normalized_zone)[0])
+        with patch('lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
+            await ws_import_backup(self.h,self.c,self.msg)
+        self.c.send_error.assert_not_called()
+        result = self.h.entry.options
+        self.assertEqual(result['light_presets'],self.payload['light_presets'])
+        self.assertEqual(result['managed_lights'][0]['light_preset_id'],result['light_presets'][0]['id'])
+
     async def test_replace(self):
         with patch('lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
             await ws_import_backup(self.h,self.c,self.msg)

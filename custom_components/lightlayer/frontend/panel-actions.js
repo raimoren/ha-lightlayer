@@ -1,5 +1,86 @@
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
+  _creationChoices(){
+    if(!this._zones.length&&!this._entry?.light_presets?.length)return '';
+    const c=this._creation;
+    const group=(title,rows,kind)=>rows?.length?`<optgroup label="${esc(title)}">${rows.map(z=>`<option value="${kind}:${esc(z.key||z.id)}" ${c?.id===kind+':'+(z.key||z.id)?'selected':''}>${esc(z.name)}</option>`).join('')}</optgroup>`:'';
+    const used=new Set(this._entries.flatMap(e=>[...Object.values(e.light_entity_ids||{}),...(e.managed_lights||[]).flatMap(z=>[...(z.lights||[]),...(z.relay_outputs||[])])]));
+    const options=id=>Object.keys(this._hass?.states||{}).filter(x=>x.startsWith(id.split('.')[0]+'.')&&!used.has(x)).sort().map(x=>`<option value="${esc(x)}" ${c.map.get(id)===x?'selected':''}>${esc(this._entityName(x))} · ${esc(x)}</option>`).join('');
+    return `<div class="card"><label>${this._html("Start from")}<select class="input" data-create-from><option value="">${this._html("New light")}</option>${group(this._t("Copy existing light"),this._zones,'copy')}${group(this._t("Light Presets"),this._entry.light_presets,'preset')}</select></label>
+      ${c?`<p class="hint">${esc(c.copy?this._t("Independent copy. Choose new outputs and link switches again. Shared schemes stay linked."):this._t("Linked settings follow the preset. Choose devices for this room."))}</p>
+      ${c.applied?'':`<div class="grid cols2">${[...c.map.keys()].map(id=>`<label>${esc(id==='binary_sensor.motion_placeholder'?this._t("Motion sensor"):id)}<select class="input" data-map-id="${esc(id)}"><option value="">${this._html("Select entity")}</option>${options(id)}</select></label>`).join('')}</div>
+      <button class="btn" data-action="light-preset-use">${this._html("Use settings")}</button>`}`:''}</div>`;
+  },
+  _chooseCreation(id){
+    const d=this._draft;
+    if((this._creation?.applied||d.lights.length||d.relay_outputs.length||d.sources.length||d.rules.length||d.behaviors.length)&&!window.confirm(this._t("Replace the current draft settings and device selections?"))){this._render();return;}
+    this._creation=null;
+    this._draft={...this._makeDraft(),name:d.name,area_id:d.area_id};
+    if(id){
+      const copy=id.startsWith('copy:'),key=id.slice(id.indexOf(':')+1);
+      const source=copy?this._zones.find(z=>z.key===key):this._entry.light_presets.find(p=>p.id===key);
+      const data=copy?this._clone(source):{...source.settings,scheme_id:source.scheme_id,light_preset_id:key};
+      if(copy){
+        delete data.verification;
+        Object.assign(data,{key:'',sources:[],recipe_links:[],light_preset_id:'',management_enabled:true,scheme_id:this._scheme(source)?.id||''});
+        for(const settings of Object.values(data.per_light||{}))for(const field of Object.keys(settings))
+          if(field.startsWith('cap_')||['verification','library_reference'].includes(field))delete settings[field];
+      }else if(Object.keys(source.motion||{}).length){
+        data.behaviors=[{...source.motion,name:this._t("Motion"),type:'motion',enabled:true,motion_entity:'binary_sensor.motion_placeholder'}];
+      }
+      const map=new Map();
+      this._mappedSettings(data,{get:x=>{if(/^[a-z_]+\.[a-z0-9_]+$/.test(x))map.set(x,'');}});
+      this._creation={id,copy,data,map};
+    }
+    this._error='';this._render();
+  },
+  _lightPresetControls(){
+    const d=this._draft;
+    if(!d?.key||d.standalone)return '';
+    const p=this._entry?.light_presets?.find(x=>x.id===d.light_preset_id);
+    const button=(act,title)=>`<button class="btn" data-action="light-preset-${act}">${esc(title)}</button>`;
+    const motion=d.behaviors?.find(b=>b.type==='motion');
+    const custom=(o,s)=>Object.keys(s).filter(k=>JSON.stringify(o[k]??this._defaults[k])!==JSON.stringify(s[k]));
+    const changed=p?[...custom(d,p.settings),...(motion?custom(motion,p.motion):[]),...(p.scheme_id!==d.scheme_id?['scheme_id']:[])]:[];
+    return `<details class="minor-details"><summary>${this._html("Light Presets")}${p?' · '+esc(p.name):''}</summary>
+      <p class="hint">${this._html("Save edits first. Outputs, switches, sensor bindings and actions stay local.")}</p>
+      ${p?`<p>${this._html("Local overrides")} · ${esc(changed.map(k=>k.replaceAll('_',' ')).join(', ')||'—')}</p><div class="row">${button('update',this._t("Update preset from saved light"))}${button('reset',this._t("Reset to preset"))}${button('unlink',this._t("Unlink"))}</div>`:
+      `<div class="row"><label>${this._html("Preset name")}<input class="input" maxlength="60" data-preset-name></label>${button('create',this._t("Save as preset"))}</div>`}</details>`;
+  },
+  async _presetAction(action){
+    if(this._busy)return;
+    const d=this._draft;
+    if(action==='use'){
+      const c=this._creation;
+      if(!c||c.applied)return;
+      if([...c.map.values()].includes('')){this._error=this._t("Select every replacement entity.");this._render();return;}
+      const data=this._mappedSettings(c.data,c.map),outputs=[...(data.lights||[]),...(data.relay_outputs||[])];
+      if(new Set(outputs).size!==outputs.length)throw Error(this._t("Duplicate entity mapping"));
+      Object.assign(d,data,{name:d.name,area_id:d.area_id,key:''});
+      c.applied=true;
+    }else if(action==='unlink')d.light_preset_id='';
+    else if(action==='reset'){
+      const p=this._entry.light_presets.find(x=>x.id===d.light_preset_id);
+      const settings=this._clone(p.settings);
+      delete settings.schedule_sensor;
+      for(const field of ['schedule_low','schedule_high'])if(typeof settings[field]==='string'||typeof d[field]==='string')delete settings[field];
+      Object.assign(d,settings,{scheme_id:p.scheme_id});
+      const motion=d.behaviors.find(b=>b.type==='motion');
+      if(motion)Object.assign(motion,p.motion);
+    }else{
+      if(this._dirty||this._sharedDirty||this._visibilityDirty)throw Error(this._t("Save edits first."));
+      const payload={entry_id:this._entryId,light_key:d.key,revision:this._entry.revision,preset_id:d.light_preset_id||'',name:this.shadowRoot.querySelector('[data-preset-name]')?.value.trim()||''};
+      this._busy=true;
+      try{
+        const {review,changes}=await this._ws('light_preset',payload);
+        const summary=changes.map(r=>r.name+' · '+r.fields.map(f=>f.replaceAll('_',' ')).join(', ')).join('\n');
+        if(this._draft!==d||this._dirty||!window.confirm(this._t("Apply preset changes?")+'\n'+summary))return;
+        await this._ws('light_preset',{...payload,review});
+      }finally{this._busy=false;}
+      return this._load();
+    }
+    this._dirty=true;this._error='';this._render();
+  },
   _overviewPreference(){
     return 'lightlayer.overview.'+JSON.stringify([this._hass?.user?.id||'',this._entryId]);
   },
@@ -1113,6 +1194,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   _remapBackup(backup){
     const ids=new Map([...this.shadowRoot.querySelectorAll('[data-restore-entity]')].filter(x=>x.value).map(x=>[x.dataset.restoreEntity,x.value]));
     const rooms=new Map([...this.shadowRoot.querySelectorAll('[data-restore-area]')].map(x=>[x.dataset.restoreArea,x.value]));
+    return this._restoreMapped(backup,ids,rooms);
+  },
+  _mappedSettings(value,ids,rooms=new Map()){
     const remap=(v,field='')=>{
       if(Array.isArray(v))return v.map(x=>remap(x,field));
       if(typeof v==='string'){
@@ -1126,8 +1210,12 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(new Set(rows.map(([k])=>k)).size!==rows.length)throw Error(this._t("Duplicate entity mapping"));
       return Object.fromEntries(rows);
     };
+    return remap(value);
+  },
+  _restoreMapped(backup,ids,rooms){
+    const remap=v=>this._mappedSettings(v,ids,rooms);
     const result={...backup};
-    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes'])result[k]=remap(backup[k]);
+    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets'])result[k]=remap(backup[k]);
     if(backup.visibility_entities&&backup.visibility_policy){
       const overrides={};
       for(const [oldId,setting] of Object.entries(backup.visibility_policy.overrides||{})){
@@ -1225,7 +1313,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   },
   async _applyImportPreview(full=false){
     const p=this._importPreview;if(!p||p.applying||(!full&&!p.selected.size&&!p.options.standalone_controls))return;
-    const backup={schema_version:p.backup.schema_version,name:p.backup.name,managed_lights:p.backup.managed_lights.filter(z=>p.selected.has(z.key))};
+    const backup={schema_version:p.backup.schema_version,name:p.backup.name,light_presets:p.backup.light_presets,managed_lights:p.backup.managed_lights.filter(z=>p.selected.has(z.key))};
     const import_profiles=!!p.options.lighting_schemes,import_rules=!!p.options.shared_behaviors,import_visibility=!!p.options.visibility_policy&&this._importVisibilityAllowed();
     const restore_standalone=!!p.options.standalone_controls&&Array.isArray(p.backup.standalone_controls);
     if(restore_standalone)backup.standalone_controls=p.backup.standalone_controls;
@@ -1462,6 +1550,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.querySelectorAll('[data-global]').forEach(x=>x.addEventListener('click',()=>{if(x.dataset.libraryTab)this._switchLibraryTab=x.dataset.libraryTab;this._global(x.dataset.global);}));
     this.shadowRoot.querySelectorAll('[data-zone]').forEach(x=>x.addEventListener('click',()=>this._chooseZone(x.dataset.zone)));
     this.shadowRoot.querySelector('[data-draft-graph]')?.addEventListener('click',e=>{const b=e.target.closest('[data-graph-jump]');if(!b)return;const el=this.shadowRoot.getElementById(b.dataset.graphJump);if(!el)return;for(let p=el;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;}el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.remove('jump-highlight');void el.offsetWidth;el.classList.add('jump-highlight');el.addEventListener('animationend',()=>el.classList.remove('jump-highlight'),{once:true});});
+    this.shadowRoot.querySelector('[data-create-from]')?.addEventListener('change',e=>this._chooseCreation(e.target.value));
+    this.shadowRoot.querySelectorAll('[data-map-id]').forEach(x=>x.onchange=()=>this._creation.map.set(x.dataset.mapId,x.value));
     this.shadowRoot.querySelectorAll('[data-scroll]').forEach(x=>x.addEventListener('click',()=>{const el=this.shadowRoot.getElementById(x.dataset.scroll);if(!el&&this._wizardStep!=null&&x.dataset.scroll==='lightlayer-inputs'){this._wizardGo(2);return;}if(el){for(let p=el;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;}el.scrollIntoView({behavior:'smooth',block:'start'});}}));
 
     this.shadowRoot.getElementById('em-prefix')?.addEventListener('input',e=>{this._renamePrefix=e.target.value;});
@@ -1867,6 +1957,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     start();
   },
   async _act(action,button){
+    if(action.startsWith('light-preset-'))return this._presetAction(action.slice(13));
     if(action.startsWith('builder-'))return this._builderAction(action.slice(8));
     if(action.startsWith('setup-'))return this._setupAction(action,button);
     if(action==='effective-day')return this._effectiveDay(button);
@@ -2014,7 +2105,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const entry=this._entries.find(e=>e.id===button.dataset.entryId);
       if(!entry)return;
       const blob=new Blob([JSON.stringify({schema_version:4,controller_backup:1,name:entry.title,
-        room_scenes:entry.room_scenes||[],initial_setup:entry.initial_setup??null,home_mode:entry.home_mode||'home',
+        room_scenes:entry.room_scenes||[],light_presets:entry.light_presets||[],initial_setup:entry.initial_setup??null,home_mode:entry.home_mode||'home',
         visibility_entities:Object.fromEntries((entry.visibility_entities||[]).filter(x=>x.registry_id&&Object.hasOwn(entry.visibility_policy?.overrides||{},x.registry_id)).map(x=>[x.registry_id,x.entity_id])),
         switch_presets:this._switchPresets||[],overview:this._backupView(entry.id),managed_lights:entry.managed_lights.map(z=>({...z,area_id:Object.hasOwn(entry.entity_areas||{},z.key)?entry.entity_areas[z.key]||'':z.area_id})),
         standalone_controls:entry.standalone_controls||[],shared_behaviors:entry.shared_behaviors,lighting_schemes:entry.lighting_schemes,visibility_policy:entry.visibility_policy})],{type:'application/json'});

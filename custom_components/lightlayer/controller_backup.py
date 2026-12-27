@@ -22,7 +22,7 @@ def references(backup):
                     if isinstance(value, str) and re.fullmatch(r'[a-z_]+\.[a-z0-9_]+', value):
                         yield value
                 yield from walk(value)
-    return {eid for field in ('managed_lights', 'shared_behaviors', 'lighting_schemes', 'standalone_controls', 'room_scenes')
+    return {eid for field in ('managed_lights', 'shared_behaviors', 'lighting_schemes', 'standalone_controls', 'room_scenes', 'light_presets')
             for eid in walk(backup.get(field))}
 
 

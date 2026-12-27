@@ -81,18 +81,42 @@ with sync_playwright() as pw:
         el._hass.states['switch.projector']={state:'off',attributes:{}}}''')
     page.locator('[data-scene-op=targeted]').click()
     page.locator('[data-scene-name]').fill('Cinema')
-    page.locator('[data-scope-menu] summary').click()
-    scope=lambda value:page.locator(f'[data-scene-scope="{value}"]')
-    scope('area:k').check()
+    field=page.locator('[data-multi=scene]')
+    search=field.get_by_role('combobox')
+    search.click()
+    scope=lambda value:field.locator(f'[data-value="{value}"]')
+    scope('area:k').click()
     assert page.locator('[data-plan-zone]').count()==2
-    scope('light:a').check()
+    assert scope('area:k').get_attribute('aria-selected')=='true'
+    scope('light:a').click()
     assert page.locator('[data-plan-zone]').count()==2
-    scope('light:c').check()
+    search.fill('Lamp')
+    search.press('Enter')
     assert page.locator('[data-plan-zone]').count()==3
-    scope('all').check()
-    assert not scope('light:c').is_checked()
+    assert field.locator('.ms-chip').count()==3
+    assert search.input_value()=='Lamp'
+    original_size=page.viewport_size
+    search.fill('')
+    page.set_viewport_size({'width':390,'height':780})
+    # The viewport changes before Chromium delivers the resize event to the popup.
+    page.wait_for_function('''() => {
+        const menu=el.shadowRoot.querySelector('[data-multi="scene"] .ms-menu');
+        return innerWidth===390 && menu.getBoundingClientRect().width<=innerWidth;
+    }''',timeout=2500)
+    menu_bounds=field.locator('.ms-menu').bounding_box()
+    assert 0<=menu_bounds['x'] and menu_bounds['x']+menu_bounds['width']<=390
+    assert 0<=menu_bounds['y'] and menu_bounds['y']+menu_bounds['height']<=780
+    page.set_viewport_size(original_size)
+    search.press('Escape')
+    assert search.get_attribute('aria-expanded')=='false'
+    search.click()
+    scope('all').click()
+    assert scope('light:c').get_attribute('aria-selected')=='false'
+    assert field.locator('.ms-chip').count()==1
     assert page.locator('[data-plan-zone]').count()==3
-    page.locator('[data-remove-scope=all]').click()
+    page.locator('[data-scene-name]').click()
+    assert not field.get_by_role('listbox').is_visible()
+    field.locator('[data-remove=all]').click()
     assert not page.locator('[data-plan-field=priority]').count()
     page.locator('[data-plan-zone=a] [data-plan-target]').check()
     page.locator('[data-plan-zone=b] [data-plan-target]').check()

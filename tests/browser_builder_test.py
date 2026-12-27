@@ -35,6 +35,16 @@ with sync_playwright() as pw:
         return page.locator('[data-action="builder-'+key+'"]')
     page.locator('#settings-nav summary').click()
     btn('open').click()
+    page.locator('[data-builder=dynamic]').uncheck()
+    field=page.locator('[data-multi=dashboard]')
+    field.get_by_role('combobox').press('ArrowDown')
+    field.get_by_role('combobox').press('Enter')
+    assert field.locator('[data-remove=desk]').count()==1
+    assert page.evaluate('panel._builder.options.keys')==['desk']
+    field.get_by_role('combobox').press('Backspace')
+    assert not page.evaluate('panel._builder.options.keys')
+    field.get_by_role('combobox').press('Escape')
+    page.locator('[data-builder=dynamic]').check()
     btn('preview').click()
     assert btn('create').is_disabled()
     assert btn('export').is_enabled()

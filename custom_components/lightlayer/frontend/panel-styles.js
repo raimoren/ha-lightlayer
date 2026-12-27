@@ -230,6 +230,31 @@ pre{font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere
 .device-result .grow,.device-result .quick-link,.import-dialog .import-body{min-width:0;overflow-wrap:anywhere;white-space:normal}
 .device-result .quick-link{text-align:start;font-weight:600;max-width:100%}
 .device-result .tag{margin-top:5px;max-width:100%;white-space:normal}
+.ms{min-width:0;display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.ms>label{color:var(--primary-text-color);font-size:14px;font-weight:600}
+.ms-values{display:flex;gap:5px;flex-wrap:wrap;max-height:106px;overflow:auto;overscroll-behavior:contain;min-width:0}
+.ms-field{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-height:44px;padding:5px 9px;border:1px solid var(--lightlayer-line);border-radius:10px;background:var(--primary-background-color);cursor:text}
+.ms-field:focus-within{border-color:var(--lightlayer-accent);box-shadow:0 0 0 1px var(--lightlayer-accent)}
+.ms .ms-field input[role=combobox]:focus-visible{outline:none!important}
+.ms-field:has(.ms-values) input[aria-expanded=false]:placeholder-shown{flex-basis:0;width:0;padding:0;opacity:0}
+.ms-field:has(.ms-values) input[aria-expanded=false]:focus{flex-basis:5em;opacity:1}
+.ms .ms-field input{flex:1 1 10em;width:4em;min-width:0;height:32px;min-height:0;padding:0 3px;border:0;outline:none;background:transparent;box-shadow:none}
+.ms-field>span{color:var(--lightlayer-muted);cursor:pointer;padding:4px}
+.ms .ms-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:32px;border:0;border-radius:16px;padding:4px 10px;color:var(--primary-text-color);background:color-mix(in srgb,var(--lightlayer-accent) 16%,transparent);font:inherit;font-size:14px;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
+.ms .ms-chip span{font-size:18px;color:var(--lightlayer-accent)}
+.ms-menu{position:fixed;inset:auto;margin:0;padding:5px;box-sizing:border-box;z-index:1000;flex-direction:column;border:1px solid var(--lightlayer-line);border-radius:12px;background:var(--card-background-color,#202020);color:var(--primary-text-color);box-shadow:0 6px 24px #0003;overflow:auto}
+.ms-menu:not([hidden]){display:flex}
+.ms-menu [hidden],.ms-menu[hidden]{display:none!important}
+.ms-tools{display:flex;align-items:center;gap:12px;padding:0 8px;flex-wrap:wrap}
+.ms-tools button{min-height:36px}
+.ms-tools button:last-child{margin-left:auto}
+.ms-menu [role=listbox]{min-height:0;overflow:auto;overscroll-behavior:contain}
+.ms-menu [role=option]{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;min-height:42px;border-radius:8px;cursor:pointer;overflow-wrap:anywhere;box-sizing:border-box}
+.ms-menu small{display:block;color:var(--lightlayer-muted);font-size:12px}
+.ms-menu [aria-selected=true]{background:color-mix(in srgb,var(--lightlayer-accent) 16%,transparent);font-weight:600}
+.ms-menu [aria-selected=true]::after{content:"✓";color:var(--lightlayer-accent)}
+.ms-menu [aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.ms-menu .ms-focus,.ms-menu [aria-disabled=false]:hover{outline:1px solid var(--lightlayer-accent);outline-offset:-2px}
 @media(prefers-reduced-motion:reduce){.control-communication[data-control-communication=pending] .communication-dot{animation:none}}
 .control-communication[data-control-communication=error]>summary{color:var(--error-color,#dc7777)}
 .control-communication[data-control-communication=error] .communication-dot{width:12px;height:12px;background:none;border:2px solid currentColor;box-sizing:border-box;position:relative}

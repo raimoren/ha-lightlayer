@@ -10,7 +10,9 @@ export function guidedView(esc){return {
       <label class="field">${this._html("FloorLayer path (optional)")}<input data-builder="floor" placeholder="/floor-layer/home" value="${esc(o.floor)}"></label></div>
       <p><label><input type="checkbox" data-builder="compact" ${o.compact?'checked':''}> ${this._html("Compact controls")}</label></p>
       <p><label><input type="checkbox" data-builder="dynamic" ${o.dynamic?'checked':''}> ${this._html("All lights including future additions")}</label></p>
-      ${o.dynamic?'':`<div class="grid cols2">${this._zones.map(z=>`<label><input type="checkbox" data-view-light="${esc(z.key)}" ${o.keys.includes(z.key)?'checked':''} ${this._entry.light_entity_ids?.[z.key]?'':'disabled'}> ${esc(z.name)}</label>`).join('')}</div>`}
+      ${o.dynamic?'':this._multi('dashboard',this._t("Lights"),this._zones.map(z=>[z.key,z.name,'',!this._entry.light_entity_ids?.[z.key]]),o.keys,keys=>{
+        o.keys=keys;b.view=null;this._render();
+      })}
       <p>${btn('preview',this._html("Preview view"))}</p>
       ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.0rc7</code></p>`}
       ${b.view?`<section id="view-review">
@@ -33,10 +35,9 @@ export function guidedView(esc){return {
     if(this._mode!=='builder')return;
     const b=this._builder,root=this.shadowRoot;
     if(!b||b.id!==this._entryId)return;
-    for(const el of root.querySelectorAll('[data-builder],[data-view-light]'))el.oninput=()=>{
+    for(const el of root.querySelectorAll('[data-builder]'))el.oninput=()=>{
       const key=el.dataset.builder;
       if(key)b.options[key]=el.type==='checkbox'?el.checked:el.value;
-      else b.options.keys=[...root.querySelectorAll('[data-view-light]:checked')].map(e=>e.dataset.viewLight);
       b.view=null;root.getElementById('view-review')?.remove();
       if(key==='dynamic')this._render();
     };

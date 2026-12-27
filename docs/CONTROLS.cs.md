@@ -170,6 +170,10 @@ V uloženém světle otevřete **Diagnostika → Diagnostika světla**. Rozsviť
 
 Čas posledního stisku běží od přijetí vstupu. Každý samostatný test začíná zhasnutý a měří čas od povelu. Porovnejte přímý povel HA, jas 25 %, podporovanou teplotu bílé, okamžité schéma a případný nativní přechod do deseti sekund. Softwarový nebo vícekrokový přechod posuzujte podle skutečného stisku. HA ON udává horní mez po dokončení služby a ohlášení zapnutí. Lux označuje první pozorovaný nárůst alespoň o 1 lx a 5 % po potvrzení. Výsledek ovlivní pomalé čidlo i další zdroje světla. Pokud zasáhne jiný povel, průvodce ho při obnově nepřepíše.
 
+### Výběr více položek
+
+U scén, filtrů propojení, přiřazení profilů, společných chování, dnů v týdnu a dashboardů otevřete pole a začněte psát. Položky vybírejte kliknutím nebo šipkami a klávesou Enter. Nabídka zůstane otevřená. Vybranou položku odeberete křížkem nebo klávesou Backspace v prázdném vyhledávání. Nabídku zavřete klávesou Escape nebo kliknutím mimo ni. Vybrat vše přidá položky odpovídající hledání. Samostatná volba všech světel zahrnuje i ta, která přidáte později.
+
 ### Rozsah scény
 
 V rozbalovací nabídce můžete kombinovat místnosti i jednotlivá světla. Při spuštění se ověří aktuální přiřazení do místností. Nová světla dostanou výchozí nastavení scény. Samostatně vybrané světlo zůstane součástí scény i po přesunu jinam. Každé světlo se započítá jen jednou. Výběr můžete nahradit celým řadičem nebo odebrat položku pomocí ×. Při souběhu překrývajících se scén rozhoduje jejich pořadí.

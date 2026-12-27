@@ -2196,6 +2196,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     if(action==='catalog-open'){await this._lightLibrary(true);return;}
     if(action==='light-library'){await this._lightLibrary();return;}
+    if(action==='timing-open'){await this._suiteDialog('timing');return;}
     if(action==='suite-open'){await this._suiteDialog();return;}
     if(action==='probe-bulb'){await this._probeDialog();return;}
     if(action==='guided-profiles'){await this._guidedProfiles();return;}

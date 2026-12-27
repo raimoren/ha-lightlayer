@@ -187,11 +187,11 @@ class WakeTest:
             raise ValueError('Unknown wake-up test action')
         return {'state': self._state, 'test_id': self._id, 'restored': self._restored}
 
-    async def _command(self, eid, operation, **attrs):
+    async def _command(self, eid, operation, *, direct=False, **attrs):
         context = Context()
-        self._contexts.setdefault(eid, {})[context.id] = dict(attrs)
+        self._contexts.setdefault(eid, {})[context.id] = {'direct': True} if direct else dict(attrs)
         self.zone._own_output_contexts.append(context.id)
-        if self.zone._capabilities(eid)[2]:
+        if not direct and self.zone._capabilities(eid)[2]:
             attrs.setdefault('transition', 0)
         async with asyncio.timeout(SERVICE_TIMEOUT):
             await self.zone.hass.services.async_call(

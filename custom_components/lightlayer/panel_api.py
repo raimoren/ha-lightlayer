@@ -3498,6 +3498,7 @@ async def ws_external_control(hass, connection, msg):
     vol.Required('entry_id'): str, vol.Required('light_key'): str,
     vol.Required('output'): str, vol.Required('action'): str,
     vol.Optional('kind'): str, vol.Optional('confirm'): bool, vol.Optional('test_id'): str,
+    vol.Optional('sensor'): str,
     vol.Optional('plan_id'): str, vol.Optional('visual'): str, vol.Optional('profile'): dict,
 })
 @websocket_api.require_admin

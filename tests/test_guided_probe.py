@@ -151,11 +151,39 @@ class ProbeTests(IsolatedAsyncioTestCase):
         self.h.services.async_call.assert_not_called()
 
 
+    async def test_latency_comparison(self):
+        self.enterContext(patch.object(guided_test, 'DARK_PAUSE', 0))
+        self.h.states['sensor.lux'] = state('1', device_class='illuminance')
+        self.z._events.extend([
+            dict(event='input_received', press_id='one', offset_ms=.4),
+            dict(event='output_dispatched', press_id='one', light='light.a', operation='turn_on', offset_ms=12, at='now'),
+            dict(event='output_state_reported', press_id='two', light='light.a', state='on', offset_ms=50),
+            dict(event='output_state_reported', press_id='one', light='light.a', state='on', offset_ms=154),
+        ])
+        await self.call('preview','timing',sensor='light.b',error=True)
+        p = await self.call('preview','timing',sensor='sensor.lux')
+        await self.call('start','timing',confirm=True,plan_id=p['plan_id'],error=True)
+        async def echo_lux(domain, op, data, **kw):
+            await self.echo(domain,op,data,**kw)
+            self.h.states['sensor.lux'].state = '40' if op=='turn_on' else '1'
+        self.h.services.async_call.side_effect = echo_lux
+        run = await self.call('start','timing',sensor='sensor.lux',confirm=True,plan_id=p['plan_id'])
+        for step in self.test._report['steps']:
+            step['seconds'] = 0
+        await self.test._task
+        r = await self.call('status',test_id=run['test_id'])
+        self.assertEqual(r['press']['on'],154)
+        self.assertEqual(r['restore'],'restored')
+        self.assertTrue(all(o['lux_ms'] is not None for o in r['observations']))
+        calls = self.h.services.async_call.await_args_list
+        self.assertEqual(calls[0].args[2], {'entity_id':'light.a'})
+        self.assertEqual([c.args[1] for c in calls], ['turn_on','turn_off']*len(p['steps']))
+
     async def test_suite_is_read_only(self):
         from lightlayer_runtime_test.suite_110 import LIVE
         suite = await self.call('suite')
         self.assertEqual({c['id'] for c in suite['cases'] if c['mode']=='live'}, set(LIVE))
-        self.assertEqual(len({c['issue'] for c in suite['cases']}),20)
+        self.assertEqual(len({c['issue'] for c in suite['cases']}),21)
         self.assertEqual([x['action'] for x in suite['examples']['presence']['commands']],['on','off'])
         self.h.services.async_call.assert_not_called()
         await self.call('suite', output='light.other', error=True)
@@ -165,6 +193,7 @@ class ProbeTests(IsolatedAsyncioTestCase):
         from lightlayer_runtime_test import suite_110
         original = deepcopy(self.z._settings)
         self.z._output_intents['light.b'] = dict(confirmed=True)
+        self.enterContext(patch.object(guided_test, 'DARK_PAUSE', 0))
         for kind in suite_110.LIVE:
             with self.subTest(kind=kind):
                 plan = await self.call('preview', kind)

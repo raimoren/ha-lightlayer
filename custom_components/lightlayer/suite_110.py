@@ -1,7 +1,7 @@
 """LightLayer 1.1.0 acceptance scenarios. Never accept payloads from the client."""
 from .schedule import category_values
 
-LIVE = ('wake_off', 'wake_return', 'wake_profile', 'levels', 'occupancy', 'stop_early')
+LIVE = ('timing', 'wake_off', 'wake_return', 'wake_profile', 'levels', 'occupancy', 'stop_early')
 FADE = 15
 HOLD = 10
 
@@ -91,6 +91,9 @@ def suite(settings, states, eid):
 
 # ID, issue, mode and localized texts are deliberately independent of the UI.
 CASES = [
+    dict(id='timing', issue=100, mode='live', title="Light diagnostics",
+         action="Press the physical switch once to turn on, then turn off and wait for the bulb to settle. The test will switch it on and off several times.",
+         expected="Compare the last switch press with isolated commands. HA feedback does not prove the bulb emitted light. A lux increase can include sensor latency or other light sources."),
     dict(id='wake_off', issue=27, mode='live', title="Wake up and turn off",
          action="Start with the bulb off. Watch a 15 s stepped fade and a 10 s hold.",
          expected="The bulb reaches the target and goes completely dark after the hold."),

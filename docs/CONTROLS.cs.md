@@ -159,3 +159,9 @@ Pokud práh chybí nebo není číselný, spouštěč ani podmínka se nesplní 
 Soubor vyberte v zálohách konfigurace nebo v průvodci. Výběrový import zachová ostatní světla a podporuje starší soubory v4. **Úplná obnova** použije celý obsah nové zálohy včetně scén, stavu průvodce, režimu domácnosti a viditelnosti. Nejprve zálohujte současné nastavení. Před potvrzením zkontrolujte odebíraná světla a přiřaďte chybějící entity a místnosti.
 
 Chybějící předvolby vypínačů se doplní do společné knihovny. Při konfliktu se obnova zastaví. Rozložení přehledu se obnoví pro aktuálního uživatele a prohlížeč. Zařízení HA, externí automatizace, historie testů, časovače ani běžící scény se neobnovují. Pro data celé instalace si ponechte zálohu Home Assistantu.
+
+### Diagnostika světla
+
+V uloženém světle otevřete **Diagnostika → Diagnostika světla**. Rozsviťte vypínačem, zhasněte a počkejte na ustálení. Vyberte napájenou stmívatelnou žárovku a případně čidlo osvětlenosti poblíž. Zkontrolujte náhled. Opakované rozsvícení může spustit automatizace HA.
+
+Čas posledního stisku běží od přijetí vstupu. Každý samostatný test začíná zhasnutý a měří čas od povelu. Porovnejte přímý povel HA, jas 25 %, podporovanou teplotu bílé, okamžité schéma a případný nativní přechod do deseti sekund. Softwarový nebo vícekrokový přechod posuzujte podle skutečného stisku. HA ON udává horní mez po dokončení služby a ohlášení zapnutí. Lux označuje první pozorovaný nárůst alespoň o 1 lx a 5 % po potvrzení. Výsledek ovlivní pomalé čidlo i další zdroje světla. Pokud zasáhne jiný povel, průvodce ho při obnově nepřepíše.

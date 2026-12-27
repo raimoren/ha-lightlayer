@@ -226,6 +226,10 @@ pre{font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere
 .communication-dot{display:block;width:9px;height:9px;border-radius:50%;background:currentColor}
 .control-communication[data-control-communication=pending] .communication-dot{animation:lightlayer-communication 1.15s ease-in-out infinite}
 @keyframes lightlayer-communication{0%,100%{opacity:1}50%{opacity:.3}}
+.device-result{padding:12px 0;border-bottom:1px solid var(--lightlayer-line)}
+.device-result .grow,.device-result .quick-link,.import-dialog .import-body{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.device-result .quick-link{text-align:start;font-weight:600;max-width:100%}
+.device-result .tag{margin-top:5px;max-width:100%;white-space:normal}
 @media(prefers-reduced-motion:reduce){.control-communication[data-control-communication=pending] .communication-dot{animation:none}}
 .control-communication[data-control-communication=error]>summary{color:var(--error-color,#dc7777)}
 .control-communication[data-control-communication=error] .communication-dot{width:12px;height:12px;background:none;border:2px solid currentColor;box-sizing:border-box;position:relative}

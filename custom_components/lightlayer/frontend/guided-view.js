@@ -298,9 +298,9 @@ export function guidedView(esc){return {
       target.textContent=this._t("Cannot resolve this day. Check the schedule and retry.");
     }finally{button.disabled=false;}
   },
-  async _lightLibrary(browse=false){
+  async _lightLibrary(){
     if(!this._hass?.user?.is_admin||this.shadowRoot.querySelector('[data-light-library]'))return;
-    const draft=this._draft,ids=browse?[]:[...draft.lights],dialog=document.createElement('dialog');
+    const draft=this._draft,ids=[...draft.lights],dialog=document.createElement('dialog');
     dialog.className='import-dialog';dialog.dataset.lightLibrary='';
     dialog.setAttribute('aria-labelledby','light-library-title');
     dialog.innerHTML=`<header class="import-header"><h2 id="light-library-title">${this._html("Light Library")}</h2>

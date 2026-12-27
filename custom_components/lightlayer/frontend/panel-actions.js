@@ -1547,6 +1547,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     };
     this.shadowRoot.querySelectorAll('[data-view-filter]').forEach(bar=>{bar.querySelectorAll('input,select').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',()=>this._applyViewFilter(bar)));this._applyViewFilter(bar);});
     this.shadowRoot.querySelectorAll('[data-import-controller]').forEach(x=>x.addEventListener('change',()=>this._importBackup(x)));
+    if(this._mode==='device-library')this._mountDevices(this.shadowRoot.querySelector('[data-device-browser]'),this._libraryKind||'light');
     this.shadowRoot.querySelectorAll('[data-global]').forEach(x=>x.addEventListener('click',()=>{if(x.dataset.libraryTab)this._switchLibraryTab=x.dataset.libraryTab;this._global(x.dataset.global);}));
     this.shadowRoot.querySelectorAll('[data-zone]').forEach(x=>x.addEventListener('click',()=>this._chooseZone(x.dataset.zone)));
     this.shadowRoot.querySelector('[data-draft-graph]')?.addEventListener('click',e=>{const b=e.target.closest('[data-graph-jump]');if(!b)return;const el=this.shadowRoot.getElementById(b.dataset.graphJump);if(!el)return;for(let p=el;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;}el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.remove('jump-highlight');void el.offsetWidth;el.classList.add('jump-highlight');el.addEventListener('animationend',()=>el.classList.remove('jump-highlight'),{once:true});});
@@ -2327,7 +2328,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       };
       dialog.showModal();await refresh.onclick();return;
     }
-    if(action==='catalog-open'){await this._lightLibrary(true);return;}
+    if(action==='devices-pick')return this._pickDevice(button.dataset.kind);
+    if(action==='devices-refresh'){this._catalogRequests?.clear();return this._load();}
+    if(action==='devices-tab'){
+      if(this._busy||this._learning)return;
+      this._libraryKind=button.dataset.kind;
+      if(this._mode==='device-library')this._render();else this._global('device-library');
+      return;
+    }
     if(action==='light-library'){await this._lightLibrary();return;}
     if(action==='timing-open'){await this._suiteDialog('timing');return;}
     if(action==='suite-open'){await this._suiteDialog();return;}

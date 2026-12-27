@@ -83,11 +83,16 @@ export function outputRoles(esc){return {
       bulb:'<path fill="currentColor" fill-opacity=".2" d="M17 33c0-6-7-8-7-17a14 14 0 0 1 28 0c0 9-7 11-7 17z"/><path d="M18 37h12m-11 4h10m-7 4h4"/>',
       ha:'<path d="m3 22 21-18 21 18M8 19v23h32V19M24 42V20m0 14-8-8m8 4 8-8"/><circle cx="24" cy="18" r="2"/><circle cx="15" cy="25" r="2"/><circle cx="33" cy="21" r="2"/>'
     };
-    const node=(icon,title,detail='')=>`<span class="wire-node"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${art[icon]}${detail}</svg>${title}</span>`;
+    const node=(icon,title,detail='')=>`<span class="wire-node">${both&&['relay','bulb'].includes(icon)?`<span class="wire-number" aria-hidden="true">${icon==='relay'?1:2}</span>`:''}<svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${art[icon]}${detail}</svg>${title}</span>`;
     const route=(...nodes)=>nodes.filter(Boolean).join('<span class="wire-arrow" aria-hidden="true"></span>');
     const relay=this._html("Smart relay"),bulb=normal?this._html("Ordinary bulb"):this._html("Smart bulb");
     const middle=wall?node('switch',this._html("Wall switch")):normal||both?node('relay',relay):'';
-    const receiver=normal?relay:both?this._html("Relay and bulb"):bulb;
+    const steps=both?[
+      [relay,this._html("Check the relay and switch it on if needed.")],
+      [bulb,this._html("Once power is confirmed and the bulb is available, send the lighting profile to the bulb.")]
+    ]:normal?[[relay,this._html("Switch the relay on to power the bulb.")]]:
+      [[bulb,wall?this._html("Send the turn-on command if the wall switch is on."):
+        this._html("Send the turn-on command directly to the bulb.")]];
     const caption=normal?this._html("The relay switches power to the bulb. Only on and off are available."):
       wall?this._html("When the wall switch cuts power, turn it back on at the wall before using Home Assistant."):
       both?(d.keep_relay_power?this._html("When the bulb turns off, the relay stays on so the bulb remains reachable."):
@@ -96,7 +101,10 @@ export function outputRoles(esc){return {
     return `<figure class="wiring-preview" data-wiring="${esc(type)}" aria-live="polite">
       ${auto?`<strong>${this._html("Suggested setup")} · ${esc(this._typeLabel())}</strong>`:''}
       <div class="wire-route">${route(node('power',this._html("Power")),middle,node('bulb',bulb,normal?'<path d="m19 16 5 6 5-6m-5 6v10"/>':'<path d="M16 17q8-7 16 0M20 21q4-4 8 0m-4 4h.1"/>'))}</div>
-      <div class="wire-route command" aria-label="${this._html("Control signal")}" role="group">${route(both?node('switch',this._html("Optional button")):'',node('ha','HA · LightLayer'),`<span class="wire-node">${receiver}</span>`)}</div>
+      <div class="wire-sequence">
+        <div class="wire-heading">${node('ha','')}${this._html("How LightLayer turns the light on")}</div>
+        <ol>${steps.map(([name,action],i)=>`<li><span aria-hidden="true">${i+1}</span><div><b>${name}</b>${action}</div></li>`).join('')}</ol>
+      </div>
       <figcaption>${caption}${both?' '+this._html("In detached mode the switch sends a command without cutting power itself."):''}
       ${auto?`<small>${this._html("Check the actual power path. Device selection alone cannot confirm the wiring.")}</small>`:''}</figcaption>
     </figure>`;

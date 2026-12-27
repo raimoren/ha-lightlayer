@@ -304,7 +304,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }).join('');
     return `<label class="field">${this._html("Name")}<input data-scene-name maxlength="60" value="${esc(d.name)}"></label>
       <div class="grid">
-        ${field('scope',this._t("Scene scope"),[['custom',this._t("Selected lights")],['all',this._t("Entire controller")],...this._areas.map(a=>['area:'+a.id,a.name])])}
+        ${this._sceneScopePicker(d,scoped)}
       </div>
       ${d.scope==='custom'?`<p class="hint">${this._html("Select lights from any room. Capture reads only selected lights and replaces their draft values.")}</p>`:
         `<div class="card" data-plan-default><b>${this._html("Default for all lights in scope")}</b>${settings(d.default,scoped.flatMap(z=>z.lights||[]))}</div>`}
@@ -321,7 +321,47 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${entity('on_start',this._t("Automation on start"),'automation')}${entity('on_end',this._t("Automation on end"),'automation')}</div>
       <p class="hint">lightlayer_scene_changed · started / ended</p></details>`;
   },
+  _sceneScopePicker(d,scoped){
+    const choices=[['all',this._t("Entire controller")],...this._areas.map(a=>['area:'+a.id,a.name]),...this._zones.map(z=>['light:'+z.key,z.name])];
+    const selected=this._sceneSelections(d);
+    const targets=scoped.filter(z=>d.scope!=='custom'||d.targets[z.key]);
+    const touches=(scene,z)=>{
+      const row=scene.targets[z.key]||(scene.scope&&scene.scope!=='custom'?scene.default:null);
+      return row&&z.management_enabled!==false&&(z.lights?.length?z.lights.some(id=>(row.outputs?.[id]||row).mode!=='keep'):row.mode!=='keep');
+    };
+    const overlaps=this._rankedScenes().filter(s=>s.id!==d.id&&targets.some(z=>touches(d,z)&&this._inSceneScope(z,s.scope||'custom')&&touches(s,z)));
+    const option=([id,name])=>`<label class="zone-check"><input type="checkbox" data-scene-scope="${esc(id)}" ${selected.includes(id)?'checked':''}>${esc(name)}</label>`;
+    const chips=selected.map(id=>`<button type="button" class="btn" data-remove-scope="${esc(id)}">${esc(choices.find(x=>x[0]===id)?.[1]||id)} ×</button>`).join('');
+    return `<div class="field"><details class="minor-details" data-scope-menu>
+      <summary>${this._html("Scene scope")} · ${targets.length}</summary>
+      <div style="max-height:16rem;overflow:auto">${option(choices[0])}
+        <strong>${this._html("Rooms")}</strong>${choices.slice(1,1+this._areas.length).map(option).join('')}
+        <strong>${this._html("Individual lights")}</strong>${choices.slice(1+this._areas.length).map(option).join('')}
+      </div></details><div class="inline">${chips}</div>
+      <small>${this._html("Rooms")} · ${selected.filter(id=>id.startsWith('area:')).length} · ${this._html("Lights")} · ${targets.length}</small>
+      ${overlaps.length?`<small>${this._html("Overlapping scenes")} (${overlaps.length}) · ${esc(overlaps.map(s=>s.name).join(', '))}</small>`:''}</div>`;
+  },
+  _sceneSelections(d){
+    if(!d.scope||d.scope==='custom')return Object.keys(d.targets).map(k=>'light:'+k);
+    return Array.isArray(d.scope)?d.scope:[d.scope];
+  },
+  _setSceneScope(d,id,checked,keepOpen){
+    const next=new Set(this._sceneSelections(d));
+    if(checked){
+      if(id==='all')next.clear();else next.delete('all');
+      next.add(id);
+    }else next.delete(id);
+    if(!next.size){d.scope='custom';d.targets={};}
+    else d.scope=next.has('all')?'all':[...next];
+    this._sceneResult=null;
+    this._render();
+    const menu=this.shadowRoot.querySelector('[data-scope-menu]');
+    if(!menu)return;
+    menu.open=keepOpen;
+    (keepOpen?[...menu.querySelectorAll('input')].find(x=>x.dataset.sceneScope===id):menu.querySelector('summary'))?.focus();
+  },
   _inSceneScope(z,scope){
+    if(Array.isArray(scope))return scope.includes('light:'+z.key)||scope.includes('area:'+this._entry.entity_areas?.[z.key]);
     return scope==='custom'||scope==='all'||scope==='area:'+this._entry.entity_areas?.[z.key];
   },
   _sceneDefaults(zone){
@@ -573,7 +613,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     return `<div class="page-title"><h1>${this._html("Scenes")}</h1></div><section class="card" data-room-scenes>
       ${!d?`<div class="inline">${button('targeted',this._t("New scene"))} ${all.filter(s=>s.targets).length>1?button('order',this._t("Scene order")):''}</div>
       <p class="hint">${this._html("New scenes start at the bottom of the list.")}</p>
-      ${this._rankedScenes().map(s=>`<div class="row scene-row" role="group" aria-label="${esc(s.name)}"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(s.scope==='all'?this._t("Entire controller"):s.scope?.startsWith('area:')?this._areaName(s.scope.slice(5))||s.scope:Object.keys(s.targets).map(k=>this._zones.find(z=>z.key===k)?.name||k).join(', '))}</div></div>
+      ${this._rankedScenes().map(s=>`<div class="row scene-row" role="group" aria-label="${esc(s.name)}"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(this._sceneSelections(s).map(id=>id==='all'?this._t("Entire controller"):id.startsWith('area:')?this._areaName(id.slice(5))||id:this._zones.find(z=>z.key===id.slice(6))?.name||id).join(', '))}</div></div>
         <div class="inline">${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}
         <span data-scene-running="${esc(s.id)}" hidden><b></b> ${button('stop',this._t("Stop"),s.id)}</span>
         ${button('edit',this._t("Edit"),s.id)}</div></div>`).join('')}`:''}
@@ -629,8 +669,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(x.hasAttribute('data-scene-name'))d.name=x.value;
       if(k||x.hasAttribute('data-scene-name')){this._sceneResult=null;root.querySelector('[data-scene-result]')?.remove();}
     };
+    for(const chip of root.querySelectorAll('[data-remove-scope]'))chip.onclick=()=>this._setSceneScope(d,chip.dataset.removeScope,false,false);
     root.onchange=e=>{
       const x=e.target,r=x.dataset.useRole;
+      if(d?.targets&&x.dataset.sceneScope)return this._setSceneScope(d,x.dataset.sceneScope,x.checked,true);
       if(d?.targets&&!x.hasAttribute('data-scene-name'))return this._editSceneField(x,d);
       if(x.hasAttribute('data-scene-room'))this._sceneRoom=x.value;
       else if(r){if(x.checked)d.roles[r]={brightness:d.brightness,kelvin:d.kelvin};else delete d.roles[r];}

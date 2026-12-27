@@ -165,3 +165,7 @@ Chybějící předvolby vypínačů se doplní do společné knihovny. Při konf
 V uloženém světle otevřete **Diagnostika → Diagnostika světla**. Rozsviťte vypínačem, zhasněte a počkejte na ustálení. Vyberte napájenou stmívatelnou žárovku a případně čidlo osvětlenosti poblíž. Zkontrolujte náhled. Opakované rozsvícení může spustit automatizace HA.
 
 Čas posledního stisku běží od přijetí vstupu. Každý samostatný test začíná zhasnutý a měří čas od povelu. Porovnejte přímý povel HA, jas 25 %, podporovanou teplotu bílé, okamžité schéma a případný nativní přechod do deseti sekund. Softwarový nebo vícekrokový přechod posuzujte podle skutečného stisku. HA ON udává horní mez po dokončení služby a ohlášení zapnutí. Lux označuje první pozorovaný nárůst alespoň o 1 lx a 5 % po potvrzení. Výsledek ovlivní pomalé čidlo i další zdroje světla. Pokud zasáhne jiný povel, průvodce ho při obnově nepřepíše.
+
+### Rozsah scény
+
+V rozbalovací nabídce můžete kombinovat místnosti i jednotlivá světla. Při spuštění se ověří aktuální přiřazení do místností. Nová světla dostanou výchozí nastavení scény. Samostatně vybrané světlo zůstane součástí scény i po přesunu jinam. Každé světlo se započítá jen jednou. Výběr můžete nahradit celým řadičem nebo odebrat položku pomocí ×. Při souběhu překrývajících se scén rozhoduje jejich pořadí.

@@ -151,6 +151,18 @@ class TestSceneAutomation(IsolatedAsyncioTestCase):
         await self.settle()
         self.assertNotIn('light.other',[x['entity_id'] for x in self.calls('light')])
 
+    def test_multi_scope_recomputes_room_membership(self):
+        self.setup_scene(scope=['area:office','area:kitchen','light:a'], targets={})
+        scene = self.m.scenes[self.sid]
+        areas = {'a':'office','b':'bed'}
+        with patch('lightlayer_runtime_test.panel_api._zone_entity_area',side_effect=lambda h,e,k:areas[k]):
+            self.assertEqual(list(self.m.targets(scene)), ['a'])
+            areas.update(a='bed',b='kitchen')
+            self.assertEqual(set(self.m.targets(scene)), {'a','b'})
+        for invalid in [[], ['all','area:office'], ['light:missing'], [None]]:
+            with self.assertRaises(ValueError):
+                self.setup_scene(scope=invalid, targets={})
+
     def layered(self, quiet=30, cinema=70):
         self.setup_scene(priority=cinema,scope='area:living',targets={},default=dict(mode='rgb',rgb='#801020',brightness=20))
         data = {**self.h.entry.data,**self.h.entry.options}

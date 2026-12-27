@@ -40,7 +40,15 @@ def normalize(raw, zones):
     scope = raw.get('scope','custom')
     priority = raw.get('priority',50)
     check(type(priority) is int and 0 <= priority <= 100)
-    check(isinstance(scope,str) and (scope in ('custom','all') or re.fullmatch('area:[a-z0-9_]+',scope)))
+    if isinstance(scope, list):
+        check(0 < len(scope) <= 120)
+        for token in scope:
+            check(isinstance(token, str) and (
+                re.fullmatch('area:[a-z0-9_]{1,128}', token)
+                or token.startswith('light:') and token[6:] in known))
+        scope = list(dict.fromkeys(scope))
+    else:
+        check(isinstance(scope,str) and (scope in ('custom','all') or re.fullmatch('area:[a-z0-9_]+',scope)))
     check(isinstance(targets, dict) and (targets or scope!='custom') and targets.keys() <= known.keys())
     default = setting(raw.get('default',dict(mode='white',brightness=60)))
     result = {}

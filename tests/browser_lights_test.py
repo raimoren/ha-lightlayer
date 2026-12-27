@@ -81,12 +81,18 @@ with sync_playwright() as pw:
         el._hass.states['switch.projector']={state:'off',attributes:{}}}''')
     page.locator('[data-scene-op=targeted]').click()
     page.locator('[data-scene-name]').fill('Cinema')
-    scope=page.locator('[data-plan-field=scope]')
-    scope.select_option('area:k')
+    page.locator('[data-scope-menu] summary').click()
+    scope=lambda value:page.locator(f'[data-scene-scope="{value}"]')
+    scope('area:k').check()
     assert page.locator('[data-plan-zone]').count()==2
-    scope.select_option('all')
+    scope('light:a').check()
+    assert page.locator('[data-plan-zone]').count()==2
+    scope('light:c').check()
     assert page.locator('[data-plan-zone]').count()==3
-    scope.select_option('custom')
+    scope('all').check()
+    assert not scope('light:c').is_checked()
+    assert page.locator('[data-plan-zone]').count()==3
+    page.locator('[data-remove-scope=all]').click()
     assert not page.locator('[data-plan-field=priority]').count()
     page.locator('[data-plan-zone=a] [data-plan-target]').check()
     page.locator('[data-plan-zone=b] [data-plan-target]').check()
@@ -125,7 +131,7 @@ with sync_playwright() as pw:
     assert page.locator('.editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
     page.locator('[data-scene-op=cancel]').click()
     page.evaluate('''()=>{
-      el._entry.room_scenes.push({id:'two',name:'Quiet',priority:90,scope:'all',targets:{},default:{mode:'white'}});
+      el._entry.room_scenes.push({id:'two',name:'Quiet',priority:90,scope:['area:k','light:c'],targets:{},default:{mode:'white'}});
       const old=el._hass.callWS;
       el._hass.callWS=async m=>{
         if(m.operation!=='reorder')return old(m);

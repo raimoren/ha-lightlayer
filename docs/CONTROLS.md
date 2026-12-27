@@ -301,3 +301,9 @@ If a threshold is missing or nonnumeric, the trigger or condition does not match
 Choose a controller backup in Configuration backups or Setup. **Import selected** keeps other lights and supports older v4 files. **Full restore** uses the entire new backup, including scenes, setup progress, Home mode and visibility. Check the lights that will be removed and reassign missing entities and rooms before confirming. Back up the current controller first.
 
 LightLayer adds missing switch recipes without replacing conflicting recipes in the installation. Overview layout is restored for the current browser and user. This does not recreate HA devices, external automations, test history, timers or active scenes. Keep a Home Assistant backup for installation-wide data.
+
+### Light diagnostics
+
+In a saved light, open **Diagnostics → Light diagnostics**. Switch on with the physical button, switch off again and let the bulb settle. Select a powered, dimmable bulb and optionally a nearby illuminance sensor. Check the preview and confirm only when repeated switching is safe. HA automations may respond.
+
+The last recorded switch press uses input time as zero. Each isolated test starts from OFF with its own clock. Compare a bare HA call, 25% brightness, supported white temperature, the instant scheme and a native fade up to ten seconds if configured. Use the actual switch trace for software or multi-step fades. HA ON is an upper bound measured after the service returns and ON is reported. Lux marks the first observed rise by at least 1 lx and 5% after acknowledgement. A slow sensor or other light sources can skew this result. The test stops on lost ownership and never overrides a newer command to restore the bulb.

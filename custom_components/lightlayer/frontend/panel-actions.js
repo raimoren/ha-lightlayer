@@ -1036,6 +1036,68 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       show();
     }catch{body.textContent=this._t("Could not load the saved light. Check that it is enabled.");}
   },
+  _backupView(entryId,restore){
+    const base='lightlayer.overview.'+JSON.stringify([this._hass?.user?.id||'',entryId]);
+    const allowed=s=>s===''||/^\.(order|collapsed)\.(room|none|scheme|type)$/.test(s)||s.startsWith('.lights.[');
+    const saved={};
+    try{
+      for(const key of Object.keys(localStorage)){
+        if(key.startsWith(base)&&allowed(key.slice(base.length)))saved[key.slice(base.length)]=localStorage.getItem(key);
+      }
+      if(restore){
+        for(const suffix of Object.keys(saved))localStorage.removeItem(base+suffix);
+        for(const [suffix,v] of Object.entries(restore)){
+          if(allowed(suffix)&&typeof v==='string'&&v.length<=65536)localStorage.setItem(base+suffix,v);
+        }
+        this._groupPreferences?.clear();this._collapsedByView?.clear();this._sectionOrders?.clear();
+      }
+    }catch{if(restore)return false;}
+    return saved;
+  },
+  _restoreOptions(p){
+    if(p.backup.controller_backup!==1||!p.preview.full_revision)return '';
+    const removed=p.preview.existing_keys.filter(k=>!p.backup.managed_lights.some(z=>z.key===k));
+    const warnings=[...p.preview.lights.flatMap(z=>z.warnings||[]),...(p.preview.shared_warnings||[]).flat()];
+    const missing=[...new Set(warnings.filter(w=>w.kind==='missing_entity').map(w=>w.id))];
+    const roomIds=[...new Set(p.backup.managed_lights.map(z=>z.area_id).filter(id=>id&&!this._areas.some(a=>a.id===id)))];
+    const entities=Object.keys(this._hass?.states||{}).sort();
+    return `<details class="import-options"><summary>${this._html("Full restore")}</summary>
+      <p>${this._html("Replace the entire controller regardless of the selection below. Restore scenes, setup progress, home mode and this browser’s Overview. Add missing switch presets.")}</p>
+      <p>${this._html("Lights removed")}: ${esc(removed.join(', ')||'—')}</p>
+      ${roomIds.map(id=>`<label class="field">${this._html("Missing room")} · ${esc(id)}<select data-restore-area="${esc(id)}"><option value="">—</option>${this._areas.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`).join('')}
+      ${missing.map(id=>`<label class="field">${esc(id)}<select data-restore-entity="${esc(id)}"><option value="">${this._html("Keep existing ID")}</option>${entities.filter(e=>e.split('.')[0]===id.split('.')[0]).map(e=>`<option>${esc(e)}</option>`).join('')}</select></label>`).join('')}
+      <button type="button" class="btn danger" data-full-restore>${this._html("Restore entire controller")}</button></details>`;
+  },
+  _remapBackup(backup){
+    const ids=new Map([...this.shadowRoot.querySelectorAll('[data-restore-entity]')].filter(x=>x.value).map(x=>[x.dataset.restoreEntity,x.value]));
+    const rooms=new Map([...this.shadowRoot.querySelectorAll('[data-restore-area]')].map(x=>[x.dataset.restoreArea,x.value]));
+    const remap=(v,field='')=>{
+      if(Array.isArray(v))return v.map(x=>remap(x,field));
+      if(typeof v==='string'){
+        if(field==='area_id'||field==='favorites')return rooms.get(v)??v;
+        if(field==='scope'&&v.startsWith('area:')&&rooms.get(v.slice(5)))return 'area:'+rooms.get(v.slice(5));
+        if(field==='source'&&v.includes('|'))return v.split('|').map(part=>ids.get(part)??part).join('|');
+        if(field.endsWith('_entity')||['entity_id','lights','relay_outputs','source','target','on_start','on_end','cancel_event','threshold','lux_threshold','schedule_sensor','schedule_low','schedule_high'].includes(field))return ids.get(v)??v;
+      }
+      if(!v||typeof v!=='object')return v;
+      const rows=Object.entries(v).map(([k,x])=>[ids.get(k)??k,remap(x,k)]);
+      if(new Set(rows.map(([k])=>k)).size!==rows.length)throw Error(this._t("Duplicate entity mapping"));
+      return Object.fromEntries(rows);
+    };
+    const result={...backup};
+    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes'])result[k]=remap(backup[k]);
+    if(backup.visibility_entities&&backup.visibility_policy){
+      const overrides={};
+      for(const [oldId,setting] of Object.entries(backup.visibility_policy.overrides||{})){
+        const before=backup.visibility_entities[oldId],entity=ids.get(before)??before;
+        const registryId=this._entityMeta?.[entity]?.registry_id||oldId;
+        if(Object.hasOwn(overrides,registryId))throw Error(this._t("Duplicate entity mapping"));
+        overrides[registryId]=setting;
+      }
+      result.visibility_policy={...backup.visibility_policy,overrides};
+    }
+    return result;
+  },
   _importWarning(warnings){
     if(!warnings?.length)return '';
     const description=warnings.map(w=>w.kind==='missing_entity'?this._t("Missing HA entity: {0}",{0:w.id}):w.kind==='missing_device'?this._t("Missing HA device: {0}",{0:w.id}):this._t("HA entity has no usable state: {0}",{0:w.id})).join('\n');
@@ -1048,7 +1110,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const section=(key,title,description)=>Array.isArray(b[key])?`<div class="import-option"><label><input type="checkbox" data-import-option="${key}"><span>${title} <span data-import-section-count="${key}"></span></span></label><span class="small">${description}</span>${items(key)}</div>`:'';
     return `<dialog class="import-dialog" id="import-dialog" aria-labelledby="import-title" aria-describedby="import-description">
       <header class="import-header"><h2 id="import-title">${this._html("Review configuration import")}</h2><p id="import-description" class="hint">${esc(p.filename)} · ${esc(p.controller)}</p></header>
-      <div class="import-body"><p class="hint">${this._html("Matching light IDs are compared with saved light settings. No change refers to the light itself; shared sections are imported separately. Unselected lights are kept. Missing entities are warnings, not import errors.")}</p>
+      <div class="import-body">${this._restoreOptions(p)}<p class="hint">${this._html("Matching light IDs are compared with saved light settings. No change refers to the light itself; shared sections are imported separately. Unselected lights are kept. Missing entities are warnings, not import errors.")}</p>
       <label class="import-select-all"><input type="checkbox" data-import-all> ${this._html("Select all lights")}</label>
       <div class="import-list">${b.managed_lights.map(z=>{const row=previous.get(z.key),merge=row.existing_name!==null,status=row.status==='unchanged'?'unchanged':row.status==='new'?'create':'merge';return `<div class="import-row"><label><input type="checkbox" data-import-light="${esc(z.key)}"><span class="grow"><strong>${esc(z.name||z.key)}</strong>${merge&&row.existing_name!==z.name?`<span class="small">${this._html("Existing light: {0}",{0:esc(row.existing_name)})}</span>`:''}</span></label>${this._importWarning(row.warnings)}<span class="import-mode ${status}">${status==='unchanged'?this._html("No change"):status==='create'?this._html("New"):this._html("Update")}</span></div>`;}).join('')}</div>
       ${Array.isArray(b.standalone_controls)||Array.isArray(b.lighting_schemes)||Array.isArray(b.shared_behaviors)||b.visibility_policy?`<div class="import-options"><h3>${this._html("Also import")}</h3>
@@ -1099,6 +1161,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     d.querySelector('[data-import-all]').addEventListener('change',e=>{p.selected=new Set(e.target.checked?p.backup.managed_lights.map(z=>z.key):[]);this._updateImportPreview();});
     for(const input of d.querySelectorAll('[data-import-light]'))input.addEventListener('change',()=>{if(input.checked)p.selected.add(input.dataset.importLight);else p.selected.delete(input.dataset.importLight);this._updateImportPreview();});
     for(const input of d.querySelectorAll('[data-import-option]'))input.addEventListener('change',()=>{p.options[input.dataset.importOption]=input.checked;this._updateImportPreview();});
+    d.querySelector('[data-full-restore]')?.addEventListener('click',()=>{
+      if(!p.applying&&window.confirm(this._t("Replace all controller settings and remove lights absent from the backup?")))this._applyImportPreview(true);
+    });
     d.querySelector('[data-import-submit]').addEventListener('click',()=>this._applyImportPreview());
     this._updateImportPreview();d.showModal();
   },
@@ -1108,16 +1173,16 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(this._dirty||this._sharedDirty||this._visibilityDirty){this._error=this._t("Save or discard unsaved changes before importing.");this._render();return;}
     this._busy=true;this._error='';this._message='';this._render();
     try{
-      if(file.size>250000)throw new Error(this._t("Backup exceeds 250 KB"));
+      if(file.size>4000000)throw new Error(this._t("Controller backup exceeds 4 MB"));
       const backup=JSON.parse(await file.text());
-      if(backup?.schema_version!==4||!Array.isArray(backup.managed_lights)||!backup.managed_lights.length&&!backup.standalone_controls?.length)throw new Error(this._t("Use a v4 backup containing lights or standalone controls."));
+      if(backup?.schema_version!==4||!Array.isArray(backup.managed_lights)||!backup.managed_lights.length&&!backup.standalone_controls?.length&&backup.controller_backup!==1)throw new Error(this._t("Use a v4 backup containing lights or standalone controls."));
       const preview=await this._ws('import_preview',{entry_id:entryId,backup});
       this._importPreview={backup,preview,entryId,filename:file.name,controller:this._entries.find(e=>e.id===entryId)?.title||entryId,selected:new Set(backup.managed_lights.map(z=>z.key)),options:{},applying:false,error:''};
     }catch(e){this._error=this._t("Import failed: {0}",{0:String(e.message||e)});}
     finally{this._busy=false;this._render();}
   },
-  async _applyImportPreview(){
-    const p=this._importPreview;if(!p||p.applying||(!p.selected.size&&!p.options.standalone_controls))return;
+  async _applyImportPreview(full=false){
+    const p=this._importPreview;if(!p||p.applying||(!full&&!p.selected.size&&!p.options.standalone_controls))return;
     const backup={schema_version:p.backup.schema_version,name:p.backup.name,managed_lights:p.backup.managed_lights.filter(z=>p.selected.has(z.key))};
     const import_profiles=!!p.options.lighting_schemes,import_rules=!!p.options.shared_behaviors,import_visibility=!!p.options.visibility_policy&&this._importVisibilityAllowed();
     const restore_standalone=!!p.options.standalone_controls&&Array.isArray(p.backup.standalone_controls);
@@ -1127,8 +1192,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(import_visibility)backup.visibility_policy=p.backup.visibility_policy;
     p.applying=true;p.error='';this._busy=true;this._updateImportPreview();
     try{
-      const result=await this._ws('import_backup',{entry_id:p.entryId,backup,import_profiles,import_rules,import_visibility,restore_standalone,revision:p.preview.revision});
-      this.shadowRoot.getElementById('import-dialog')?.close();this._importPreview=null;this._busy=false;const setup=this._mode==='setup';await this._load();if(setup){
+      const payload=full?{full_revision:p.preview.full_revision,backup:this._remapBackup(p.backup)}:{backup,import_profiles,import_rules,import_visibility,restore_standalone};
+      const result=await this._ws('import_backup',{entry_id:p.entryId,...payload,revision:p.preview.revision});
+      if(full){
+        if(!this._backupView(p.entryId,p.backup.overview||{}))result.visibility_warnings=[...(result.visibility_warnings||[]),this._t("Overview preferences could not be restored")];
+        this._entryId=p.entryId;this._mode='dashboard';
+      }
+      this.shadowRoot.getElementById('import-dialog')?.close();this._importPreview=null;this._busy=false;const setup=this._mode==='setup';await this._load();if(full){this._mode=this._offerSetup()?'setup':'dashboard';}else if(setup){
         if(!this._error&&this._entryId===p.entryId){
           try{await this._saveCursor('visibility','active',true);}
           catch(e){this._error=String(e.message||e);}
@@ -1901,8 +1971,12 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='export-controller'){
       const entry=this._entries.find(e=>e.id===button.dataset.entryId);
       if(!entry)return;
-      const blob=new Blob([JSON.stringify({schema_version:4,name:entry.title,managed_lights:entry.managed_lights.map(z=>({...z,area_id:Object.hasOwn(entry.entity_areas||{},z.key)?entry.entity_areas[z.key]||'':z.area_id})),
-        standalone_controls:entry.standalone_controls||[],shared_behaviors:entry.shared_behaviors,lighting_schemes:entry.lighting_schemes,visibility_policy:entry.visibility_policy},null,2)],{type:'application/json'});
+      const blob=new Blob([JSON.stringify({schema_version:4,controller_backup:1,name:entry.title,
+        room_scenes:entry.room_scenes||[],initial_setup:entry.initial_setup??null,home_mode:entry.home_mode||'home',
+        visibility_entities:Object.fromEntries((entry.visibility_entities||[]).filter(x=>x.registry_id&&Object.hasOwn(entry.visibility_policy?.overrides||{},x.registry_id)).map(x=>[x.registry_id,x.entity_id])),
+        switch_presets:this._switchPresets||[],overview:this._backupView(entry.id),managed_lights:entry.managed_lights.map(z=>({...z,area_id:Object.hasOwn(entry.entity_areas||{},z.key)?entry.entity_areas[z.key]||'':z.area_id})),
+        standalone_controls:entry.standalone_controls||[],shared_behaviors:entry.shared_behaviors,lighting_schemes:entry.lighting_schemes,visibility_policy:entry.visibility_policy})],{type:'application/json'});
+      if(blob.size>4000000){this._error=this._t("Controller backup exceeds 4 MB");this._render();return;}
       const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;
       a.download=`lightlayer-backup-${entry.id.slice(0,8)}.json`;a.click();URL.revokeObjectURL(url);return;
     }

@@ -480,6 +480,7 @@
   "Check single and double presses without linking a control.": "Check single and double presses without linking a control.",
   "Check that management is active and no effect or alarm is due to run.": "Check that management is active and no effect or alarm is due to run.",
   "Check the actual power path. Device selection alone cannot confirm the wiring.": "Check the actual power path. Device selection alone cannot confirm the wiring.",
+  "Check the brightness range and lux deadband": "Check the brightness range and lux deadband",
   "Check the lights. They may still be on.": "Check the lights. They may still be on.",
   "Check the outputs and actions. Go back to correct a choice before saving.": "Check the outputs and actions. Go back to correct a choice before saving.",
   "Check the reasons below. If no compatible recipe exists, use guided learning for the same physical input.": "Check the reasons below. If no compatible recipe exists, use guided learning for the same physical input.",

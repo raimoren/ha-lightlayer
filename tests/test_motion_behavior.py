@@ -64,6 +64,41 @@ class MotionRuntimeTests(IsolatedAsyncioTestCase):
         settings=_normalized_zone(zone(behaviors=[motion(**kw)]),'zone')
         z=SmartZone(h,'demo',settings);z._needs_adopt=False;z._apply_outputs=AsyncMock()
         return h,z
+    async def test_explanation_tracks_requests_separately_from_blocks(self):
+        h,z=self.make_zone(motion_timeout=20,manual_hold_minutes=5)
+        self.assertIsNone(z.extra_state_attributes['last_light_request'])
+        h.states['sensor.lux']=state('500')
+        z._motion_changed(event('off','on'))
+        self.assertEqual(z.extra_state_attributes['last_blocked_request']['event'],'motion_ignored_bright_room')
+        await z.async_turn_on()
+        await z._active_task
+        z._motion_changed(event('on','off'))
+        attrs=z.extra_state_attributes
+        self.assertEqual(attrs['last_light_request']['reason'],'virtual_light')
+        self.assertEqual(attrs['last_blocked_request']['event'],'motion_ignored_manual_override')
+        self.assertGreater(attrs['manual_hold_seconds'],290)
+        z._record('rule_condition_skipped',condition='condition 2: sensor.private',source='secret',rule='Hall')
+        for _ in range(25):
+            z._record('output_verified')
+        block=z.extra_state_attributes['last_blocked_request']
+        self.assertEqual(block['index'],2)
+        self.assertNotIn('private',str(block))
+        self.assertNotIn('secret',str(block))
+        z._record('behavior_wakeup_skipped',reason='manual_override',rule='Alarm')
+        self.assertEqual(z.extra_state_attributes['last_blocked_request']['reason'],'manual_override')
+        z._record('external_light_state_adopted')
+        self.assertEqual(z.extra_state_attributes['last_light_request']['event'],'external_light_state_adopted')
+
+    async def test_vacancy_deadline_clears_on_return(self):
+        h,z=self.make_zone(motion_timeout=20)
+        z._desired_on=True
+        z._motion_changed(event('on','off'))
+        self.assertIsNotNone(z.extra_state_attributes['vacancy_off_at'])
+        z._motion_changed(event('off','on'))
+        self.assertIsNone(z.extra_state_attributes['vacancy_off_at'])
+        if z._active_task:
+            await z._active_task
+
     async def test_pause_resume_and_stale_vacancy(self):
         h,z=self.make_zone(motion_resume='off', manual_hold_minutes=5)
         z._desired_on=True

@@ -172,6 +172,10 @@ Soubor vyberte v zálohách konfigurace nebo v průvodci. Výběrový import zac
 
 Úplná záloha obsahuje předvolby průvodce a vypínačů, ignorované duplicity a volby převodníků. Knihovna je společná pro všechny kontroléry. Konflikt zablokuje úplnou obnovu, výběrový import zůstane dostupný. Starší zálohy zachovají chybějící volby beze změny. Rozložení přehledu se obnoví pro aktuálního uživatele a prohlížeč. Zařízení HA, externí automatizace, historie testů, časovače ani běžící scény se neobnovují. Pro data celé instalace si ponechte zálohu Home Assistantu.
 
+### Proč tento stav?
+
+Na kartě světla v přehledu otevřete **Proč tento stav? · Propojení**. Porovnejte požadovaný stav s hlášením výstupů. Poslední povel a poslední zamítnutý pokus se zobrazují zvlášť. Dřívější překážka už nemusí platit. Odkaz otevře příslušné pravidlo, scénu nebo senzor. Odpočty jsou orientační. Pozastavené schéma nebo řízení podle přítomnosti obnovíte přímo na kartě.
+
 ### Diagnostika světla
 
 V uloženém světle otevřete **Diagnostika → Diagnostika světla**. Rozsviťte vypínačem, zhasněte a počkejte na ustálení. Vyberte napájenou stmívatelnou žárovku a případně čidlo osvětlenosti poblíž. Zkontrolujte náhled. Opakované rozsvícení může spustit automatizace HA.

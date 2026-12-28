@@ -33,6 +33,30 @@ with sync_playwright() as pw:
         page.evaluate('''([data,states])=>{const el=document.querySelector('lightlayer-panel');window.el=el;window.services=[];window.calls=[];window.more=[];el.addEventListener('hass-more-info',e=>more.push(e.detail.entityId));el.hass={locale:{language:'cs'},states,callWS:async msg=>{calls.push(msg);return data},callService:async(...a)=>{services.push(a);if(window.fail)throw Error('Rejected <img data-test-probe src=x>');if(window.hold)await new Promise(r=>window.release=r);}};window.state=(id,value,attrs)=>{const prev=el._hass.states[id];el.hass={...el._hass,states:{...el._hass.states,[id]:{state:value,attributes:{...prev.attributes,...attrs}}}}};}''',[data,states])
         page.get_by_role('heading',name='Přehled osvětlení').wait_for()
     load_panel()
+    why=page.locator('[data-live-detail-zone=bed] [data-why-state]')
+    page.locator('#overview-connections-bed summary').first.click()
+    assert 'Neznámý zdroj' in why.inner_text()
+    page.evaluate('''()=>{
+      el._zones[0].behaviors=[{type:'motion',lux_entity:'sensor.desk'}];
+      el._entry.room_scenes=[{name:'Cinema',id:'cinema'}];
+      state('light.virtual_bed','on',{desired_state:'off',observed_state:'on',winning_scene:'cinema',
+        last_light_request:{event:'desired_state',reason:'physical'},manual_hold_seconds:48,
+        last_blocked_request:{event:'motion_ignored_bright_room'}});
+      el._updateLive();
+    }''')
+    assert 'Cinema' in why.inner_text() and '48 s' in why.inner_text() and 'příliš světla' in why.inner_text()
+    why.locator('[data-live-action=why-sensor]').click()
+    assert page.evaluate('more.pop()')=='sensor.desk'
+    page.set_viewport_size({'width':320,'height':800})
+    assert why.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    page.set_viewport_size({'width':1400,'height':1000})
+    page.evaluate('''()=>{
+      el._zones[0].behaviors=[];el._entry.room_scenes=[];
+      state('light.virtual_bed','on',{desired_state:'on',winning_scene:null,last_light_request:null,
+        last_blocked_request:null,manual_hold_seconds:0});el._updateLive();
+    }''')
+    assert 'Cinema' not in why.inner_text()
+    page.locator('#overview-connections-bed summary').first.click()
     group=page.locator('[data-overview-grouping]')
     assert group.input_value()=='room'
     page.evaluate('''()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"b"};el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Bedroom"}];el._render()}''')

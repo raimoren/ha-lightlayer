@@ -219,6 +219,8 @@ class SmartZone(LightEntity, RestoreEntity):
         self._unsubscribe: list = []
         self._tasmota_decoders = {}
         self._events: deque[dict] = deque(maxlen=20)
+        self._last_request = self._last_block = self._request_rule = None
+        self._vacancy_deadline = None
         self._failures: dict[str, int] = {}
         self._error: str | None = None
         self._last_input_at: str | None = None
@@ -384,6 +386,12 @@ class SmartZone(LightEntity, RestoreEntity):
             'last_error': 'Output or control error — see Activity history' if self._error else None,
             'unavailable_targets': [light for light in self._lights if self._is_missing(light)],
             'ignored_input_count': self._suppressed,
+            'external_change_at': getattr(self, '_last_external_change', None),
+            'last_light_request': self._last_request,
+            'last_blocked_request': self._last_block,
+            'winning_scene': getattr(self._scene_owner, 'winners', {}).get(self),
+            'vacancy_off_at': self._vacancy_deadline if self._motion_task and not (
+                self._motion_task.done() or self._motion_task.cancelling()) else None,
             'recent_activity': public_activity(list(self._events)[-8:]),
             'last_fade_decisions': self._last_fade_decisions.copy(),
             'last_gesture_decisions': {rid: {k: v for k, v in decision.items() if k != 'source'}
@@ -451,6 +459,31 @@ class SmartZone(LightEntity, RestoreEntity):
             detail.update(press_id=trace[0], offset_ms=round((time.monotonic()-trace[1])*1000, 1))
         item = {'at': dt_util.utcnow().isoformat(), 'event': event, **detail}
         self._events.append(item)
+        if event == 'external_change_adopted':
+            self._last_external_change = item['at']
+        if event in ('desired_state', 'external_light_state_adopted', 'behavior_wakeup_completed'):
+            self._last_request = public_activity([item])[0]
+            if event == 'desired_state' and self._request_rule:
+                self._last_request['rule'] = self._request_rule['name'][:90]
+            if event == 'desired_state' and detail.get('reason') in ('scene', 'occupancy_limit', 'wake_hold_expired'):
+                self._last_request['reason'] = detail['reason']
+        elif event in ('motion_ignored_manual_override', 'motion_ignored_suspended',
+                       'motion_ignored_priority', 'motion_ignored_bright_room', 'motion_ignored_missing_lux',
+                       'lux_threshold_unavailable', 'rule_cooldown_skipped', 'rule_condition_skipped',
+                       'behavior_wakeup_skipped', 'behavior_skipped', 'scene_request_blocked'):
+            self._last_block = public_activity([item])[0]
+            # Do not publish arbitrary condition strings, alarm data or entity IDs.
+            failure = detail.get('condition', '')
+            if isinstance(failure, str) and failure.startswith('condition '):
+                index = failure.split(':', 1)[0].split()[-1]
+                if index.isdecimal() and len(index) <= 3:
+                    self._last_block['index'] = int(index)
+            if failure == 'conditions: none matched':
+                self._last_block['condition'] = 'none_matched'
+            if detail.get('reason') in ('another_behavior_active', 'manual_override',
+                    'startup_state_unknown', 'lights_already_on_or_unavailable',
+                    'no_dimmable_light', 'alarm_elapsed', 'start_missed'):
+                self._last_block['reason'] = detail['reason']
         notify_runtime(self, event, **detail)
         activity = journal(self.hass, self._entry_id)
         if activity:
@@ -1720,7 +1753,11 @@ class SmartZone(LightEntity, RestoreEntity):
 
         # Preserve immediate local response and the original first-match contract.
         prior = self._active_task
-        accepted = self._start_rule_light(rule, reason, count)
+        self._request_rule = rule
+        try:
+            accepted = self._start_rule_light(rule, reason, count)
+        finally:
+            self._request_rule = None
         if accepted and extras:
             pending = self._active_task if self._active_task is not prior else None
             if kind in ('slow_off', 'delayed_off', 'smart_hold'):
@@ -1849,6 +1886,8 @@ class SmartZone(LightEntity, RestoreEntity):
                     'occupancy_limit_locked': self._occupancy_locked,
                     'occupancy_limit_sensor': self._settings.get('motion_entity')}
                    if self._settings.get('motion_on_limit') else {}),
+                'manual_hold_seconds': (-1 if self._manual_until == float('inf') else
+                                        max(0, round(self._manual_until - time.monotonic()))),
                 'occupancy_suspended_seconds': (-1 if max(self._manual_until,self._occupancy_suspended_until)==float('inf')
                     else max(0,round(max(self._manual_until,self._occupancy_suspended_until)-time.monotonic()))),
                 'occupancy_adaptive': bool(self._settings.get('motion_adaptive')),
@@ -2016,12 +2055,15 @@ class SmartZone(LightEntity, RestoreEntity):
                     fallback = self._settings.get('lux_fallback', 'ignore')
                     self._record('lux_unavailable', fallback=fallback)
                     if fallback == 'block':
+                        self._record('motion_ignored_missing_lux')
                         return
                     if fallback == 'recent':
                         if not self._last_lux or time.monotonic()-self._last_lux[0] > self._settings['lux_max_age']*60:
+                            self._record('motion_ignored_missing_lux')
                             return
                         reading = self._last_lux[1]
                     if fallback == 'schedule' and self._current_profile() == 'day':
+                        self._record('motion_ignored_missing_lux')
                         return
                 if reading is not None and reading > limit:
                     self._record('motion_ignored_bright_room')
@@ -2039,7 +2081,9 @@ class SmartZone(LightEntity, RestoreEntity):
         elif immediate:
             self._set_desired(False, reason='motion')
         else:
+            self._vacancy_deadline = (dt_util.utcnow() + timedelta(seconds=self._motion_current_timeout)).isoformat()
             self._motion_task = self.hass.async_create_task(self._motion_timeout())
+            self._publish_runtime_status()
 
     async def _motion_timeout(self) -> None:
         try:
@@ -2053,8 +2097,10 @@ class SmartZone(LightEntity, RestoreEntity):
             if self._presence_available() and self._desired_on:
                 self._motion_recent_off = time.monotonic()
                 self._set_desired(False, reason='motion')
-        except asyncio.CancelledError:
-            raise
+        finally:
+            if self._motion_task is asyncio.current_task():
+                self._vacancy_deadline = None
+                self._publish_runtime_status()
 
     def _stop_hold_dim(self, reason, *, clear=False):
         state = self._hold_dim
@@ -2190,6 +2236,7 @@ class SmartZone(LightEntity, RestoreEntity):
         if avoid_startup and self._needs_adopt:
             return
         if self._scene_owner and reason!='scene' and self._scene_owner.interrupt(self,reason):
+            self._record('scene_request_blocked', reason=reason)
             return
         self._color_effect.stop('new_command' if desired_on else 'off')
         self.cancel_sleep_fade(reason)

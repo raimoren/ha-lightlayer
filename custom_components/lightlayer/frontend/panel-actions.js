@@ -196,6 +196,61 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     this._dirty=true;this._error='';this._render();
   },
+  _explainLight(z,l){
+    const c=this._controlState(z),a=l.a;
+    if(!c.owned||!['on','off'].includes(this._hass?.states?.[l.id]?.state)||
+       a.lightlayer_controller&&a.lightlayer_controller!==this._entryId)return this._html("Not available");
+    const state=v=>v==='on'?this._html("ON"):v==='off'?this._html("OFF"):'—';
+    const rows=[],row=(title,value)=>rows.push(`<div class="live-detail"><b>${esc(title)}</b> · ${value}</div>`);
+    const link=(kind,id,label)=>`<button type="button" class="quick-link" data-live-action="why-${kind}" data-key="${esc(z.key)}" data-ref="${esc(id)}">${esc(label)}</button>`;
+    const stamp=at=>Number.isFinite(Date.parse(at))?' · '+esc(new Date(at).toLocaleTimeString(this._locale.language)):'';
+    const rule=name=>{
+      if(!name)return '';
+      const local=(z.rules||[]).filter(r=>r.name===name),shared=this._sharedRules.filter(r=>r.name===name&&(r.all_lights||r.targets?.includes(z.key)));
+      return ' · '+(local.length+shared.length===1?link(local.length?'local':'shared',(local[0]||shared[0]).id,name):esc(name));
+    };
+    row(this._t("Requested"),state(a.desired_state));
+    row(this._t("Reported by outputs"),state(a.observed_state));
+    const req=a.last_light_request,block=a.last_blocked_request;
+    const reasons={physical:this._t("Physical switch"),virtual_light:this._t("HA control"),motion:this._t("Motion / presence"),
+      schedule:this._t("Lighting schedule"),scene:this._t("Scene"),external:this._t("External control"),
+      occupancy_limit:this._t("Occupancy time limit"),wake_hold_expired:this._t("Wake-up hold ended")};
+    const source=req?.event==='external_light_state_adopted'?reasons.external:req?.event==='behavior_wakeup_completed'?this._t("Wake-up"):reasons[req?.reason];
+    row(this._t("Last request"),esc(source||this._t("Unknown source"))+rule(req?.rule)+stamp(req?.at));
+    if(a.external_change_at)row(this._t("External change accepted"),esc(new Date(a.external_change_at).toLocaleTimeString(this._locale.language)));
+    const scene=this._entry.room_scenes?.find(s=>s.id===a.winning_scene);
+    if(scene)row(this._t("Controlling scene"),link('scene',scene.id,scene.name));
+    if(a.active_behavior)row(this._t("Active behavior"),esc(a.active_behavior));
+    if(a.scheme_period)row(this._t("Scheduled profile"),esc([this._scheme(z)?.name,this._t(a.scheme_period)].filter(Boolean).join(' · ')));
+    const motion=z.behaviors?.find(b=>b.type==='motion'&&b.enabled!==false);
+    if(block){
+      const labels={motion_ignored_bright_room:this._t("Room too bright"),motion_ignored_missing_lux:this._t("No usable lux reading"),
+        lux_threshold_unavailable:this._t("Lux threshold unavailable"),motion_ignored_manual_override:this._t("Manual override"),
+        motion_ignored_suspended:this._t("Occupancy paused"),motion_ignored_priority:this._t("Higher priority behavior"),
+        scene_request_blocked:this._t("Held scene"),rule_cooldown_skipped:this._t("Cooldown"),rule_condition_skipped:this._t("Condition failed"),
+        behavior_wakeup_skipped:this._t("Wake-up skipped"),behavior_skipped:this._t("Higher priority behavior")};
+      const conditions={manual_override:this._t("Manual override"),another_behavior_active:this._t("Higher priority behavior"),
+        home_mode:this._t("Home mode"),light_state:this._t("Light state"),profile:this._t("Scheduled profile"),none_matched:this._t("No matching condition"),
+        start_missed:this._t("Start time missed"),alarm_elapsed:this._t("Alarm elapsed"),startup_state_unknown:this._t("Unknown startup state"),
+        lights_already_on_or_unavailable:this._t("Already on or unavailable"),no_dimmable_light:this._t("No dimmable light")};
+      const condition=block.index?this._t("Condition {0}",{0:block.index}):conditions[block.condition]||conditions[block.reason];
+      const sensor=/lux|bright_room/.test(block.event)?motion?.lux_entity:block.event?.startsWith('motion_')?motion?.motion_entity:null;
+      row(this._t("Last blocked request"),esc([labels[block.event],condition].filter(Boolean).join(' · '))+rule(block.rule)+stamp(block.at)+(sensor?' · '+link('sensor',sensor,this._entityName(sensor)):''));
+    }
+    const now=Date.now(),age=Math.max(0,(now-Date.parse(this._hass.states[l.id].last_updated))/1000)||0;
+    const countdown=(label,seconds)=>{
+      if(seconds>0)row(label,esc(this._t("{0} s remaining",{0:Math.ceil(seconds)})));
+    };
+    if(a.manual_hold_seconds===-1)row(this._t("Manual override"),this._html("Until next manual action"));
+    else countdown(this._t("Manual override"),a.manual_hold_seconds-age);
+    if(motion&&a.occupancy_suspended_seconds!==a.manual_hold_seconds)countdown(this._t("Occupancy paused"),a.occupancy_suspended_seconds-age);
+    if(a.occupancy_suspended_seconds===-1&&a.manual_hold_seconds!==-1)row(this._t("Occupancy paused"),this._html("Until the next switch-on"));
+    if(a.scheme_override_active&&a.scheme_resume_policy==='next_on')row(this._t("Scheme paused"),this._html("Until the next switch-on"));
+    if(a.scheme_override_active)countdown(this._t("Scheme paused"),a.scheme_override_remaining_seconds-age);
+    if(a.sleep_fade_active)countdown(this._t("Delayed OFF"),(Date.parse(a.sleep_fade_ends_at)-now)/1000);
+    if(a.desired_state==='on')countdown(this._t("Vacancy switch-off"),(Date.parse(a.vacancy_off_at)-now)/1000);
+    return `<div data-why-state>${rows.join('')}</div>`;
+  },
   _overviewPreference(){
     return 'lightlayer.overview.'+JSON.stringify([this._hass?.user?.id||'',this._entryId]);
   },
@@ -2370,6 +2425,29 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       return this._removePoint(scope,Number(button.dataset.index));
     }this._periodChanged(scope);return;}
     if(action==='replace-output'){if(this._dirty||this._sharedDirty||this._learning){this._error=this._t("Save or discard your draft before replacing an output.");this._render();return;}const old=button.dataset.old,newId=this.shadowRoot.getElementById(button.dataset.replacementPicker)?.value;if(!newId||newId===old){this._error=this._t("Choose a replacement output.");this._render();return;}const req={entry_id:this._entryId,light_key:this._zoneKey,old,new:newId,revision:this._entry.revision};try{const p=await this._ws('replace_output',req);const describe=x=>`${x.state} · ${x.color_modes.join(', ')||this._t("ON/OFF or unknown")} · ${x.transition?this._t("native transition"):this._t("no reported native transition")}`;if(!window.confirm(this._t("Replace {0} with {1}?\n\nOld: {2}\nNew: {3}\n\n{4} managed lights, {5} shared behaviors updated. The generated light ID stays unchanged. Native HA references are not rewritten. Verify the physical wiring. No device commands will be sent.",{0:(p.old),1:(p.new),2:(describe(p.before)),3:(describe(p.after)),4:(p.changed_lights),5:(p.changed_shared_behaviors)})))return;await this._ws('replace_output',{...req,apply:true});await this._load();this._message=this._t("Physical output replaced; test normal ON and OFF.");this._render();}catch(e){this._error=String(e.message||e);this._render();}return;}
+    if(action.startsWith('why-')){
+      const {key,ref}=button.dataset,z=this._zones.find(x=>x.key===key);
+      if(!z||!this._controlState(z).owned)return;
+      if(action==='why-sensor'){
+        this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:ref},bubbles:true,composed:true}));
+      }else if(action==='why-scene'){
+        const scene=this._entry.room_scenes?.find(s=>s.id===ref);
+        if(!scene||this._sceneEdit)return;
+        this._global('scenes');
+        if(this._mode==='scenes'){this._sceneEdit=this._clone(scene);this._render();}
+      }else if(action==='why-shared'){
+        this._global('rules');
+        if(this._mode==='rules'){this._editRule=this._sharedRules.findIndex(r=>r.id===ref);this._render();}
+      }else if(action==='why-local'){
+        this._chooseZone(key);
+        if(this._mode==='zone'&&this._zoneKey===key){
+          const el=this.shadowRoot.getElementById('lightlayer-local-'+this._draft.rules.findIndex(r=>r.id===ref));
+          for(let node=el;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;
+          el?.scrollIntoView({block:'center'});
+        }
+      }
+      return;
+    }
     if(action==='resume-scheme'||action==='occupancy-suspend'||action==='occupancy-resume'){try{const args={entry_id:this._entryId,light_key:button.dataset.key};if(action==='resume-scheme')await this._ws('resume_scheme',args);else {
       let minutes=0;
       if(action==='occupancy-suspend'){

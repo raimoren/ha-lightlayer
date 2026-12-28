@@ -6,7 +6,7 @@ from uuid import uuid4
 from .const import DEFAULTS
 from .shared_model import PROFILE_FIELDS, assign_shared_profile
 
-FIELDS = (*PROFILE_FIELDS, 'schedule_periods', 'schedule_colors', 'schedule_interpolation', 'set_color_temperature',
+FIELDS = (*PROFILE_FIELDS, 'schedule_periods', 'schedule_season', 'schedule_colors', 'schedule_interpolation', 'set_color_temperature',
           'lighting_type', 'entity_behavior', 'default_when_enabled', 'debounce_ms',
           'double_press_window_ms', 'double_press_debounce_ms', 'startup_ignore_seconds',
           'min_brightness', 'fade_start_delay_ms', 'startup_policy', 'external_policy',

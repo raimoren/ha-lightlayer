@@ -2,6 +2,7 @@
 
 ## 1.1.1 (unreleased)
 
+- Place points by daylight percentage and preview overlaps on a chosen date. Blend optional winter and summer brightness and white temperature by day length.
 - Show the same light fill under fade-in and fade-out curves as under the brightness curve.
 - Activate, stop or toggle individual LightLayer scenes in Home Assistant. Persistent scenes can expose a switch with active, waiting and idle status.
 - Map missing rooms referenced only by scene scopes or favorites during a full restore. Conflicting scene room mappings are rejected.

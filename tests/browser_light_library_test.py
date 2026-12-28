@@ -41,7 +41,10 @@ def exercise(browser, lang, width):
       panel.hass={user:{is_admin:true},config:{time_zone:'UTC'},locale:{language:lang},
         states:{'light.bulb':{state:'on',attributes:{supported_color_modes:['onoff']}}},
         callService:async()=>writes.push('service'),callWS:async m=>{
-          if(m.type==='lightlayer/light_library')return lib;
+          if(m.type==='lightlayer/light_library')return m.catalog_only?{...lib,observed_models:[
+            {vendor:'IKEA',model:'LED1836G9',firmware:'3.4',platform:'mqtt',observations:{fade:'yes'}},
+            {vendor:'User',model:'Custom',firmware:'2.0',platform:'zha',observations:{min_3:'no'}}
+          ]}:lib;
           if(m.type.includes('save'))writes.push(m.type);return data;
         }};
     }""", [data,library,lang])
@@ -51,15 +54,17 @@ def exercise(browser, lang, width):
     page.locator('[data-global=device-library]').click()
     assert not page.locator('dialog').count()
     page.locator('[data-device-search]').wait_for()
-    assert 'light.bulb' in page.locator('[data-device-list]').inner_text()
-    page.locator('[data-details]').first.click()
-    assert 'Room' in page.locator('dialog').inner_text()
-    page.keyboard.press('Escape')
+    assert 'light.bulb' not in page.locator('[data-device-list]').inner_text()
+    page.locator('[data-scope]').select_option('local')
+    assert page.locator('[data-details]').count()==2
+    assert 'Custom' in page.locator('[data-device-list]').inner_text()
     page.locator('[data-scope]').select_option('all')
     page.locator('[data-device-search]').fill('LED1836G9')
     assert 'LED1836G9' in page.locator('[data-device-list]').inner_text()
+    assert page.locator('[data-details]').count()==1
     page.locator('[data-details]').first.click()
     assert not page.locator('dialog [data-injected]').count()
+    assert '3.4' in page.locator('dialog').inner_text()
     page.keyboard.press('Escape')
     page.locator('[data-action=devices-tab][data-kind=relay]').click()
     page.locator('[data-device-search]').wait_for()
@@ -74,17 +79,27 @@ def exercise(browser, lang, width):
     }""")
     page.locator('[data-action=devices-tab][data-kind=light]').click()
     page.locator('[data-device-browser] summary').click()
-    page.locator('[data-filter=vendor]').select_option('Example')
-    page.locator('[data-filter=providers]').select_option('mqtt')
+    assert 'Example' not in page.locator('[data-filter=vendor]').inner_text()
+    page.locator('[data-filter=vendor]').select_option('IKEA')
+    page.locator('[data-filter=providers]').select_option('Zigbee2MQTT')
     page.locator('[data-filter=features]').select_option(page.evaluate("panel._t('Dimming')"))
-    assert page.locator('[data-details]').count()==1
+    assert page.locator('[data-details]').count()>0
     assert not page.locator('[data-injected]').count()
     assert page.locator('.editor').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
     page.locator('[data-action=devices-tab][data-kind=relay]').click()
-    page.locator('[data-details]').click()
-    assert 'switch.relay' in page.locator('dialog').inner_text()
-    assert page.locator('[data-filter=features] option').count()==3
-    page.keyboard.press('Escape')
+    page.locator('[data-scope]').wait_for()
+    assert not page.locator('[data-details]').count()
+    page.evaluate('''()=>{
+      const ws=panel._hass.callWS;
+      panel._hass.callWS=async m=>{
+        if(m.type.endsWith('/switch_presets')&&m.catalog_only)throw Error('offline');
+        return ws(m);
+      };
+      panel._catalogRequests.clear();
+    }''')
+    page.locator('[data-action=devices-tab][data-kind=switch]').click()
+    page.locator('[data-device-browser] p[role=status]').wait_for()
+    assert not page.locator('[data-device-list]').count()
     open_light(page, 'room')
     button = page.locator('[data-action=light-library]')
     def show():

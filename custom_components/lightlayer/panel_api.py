@@ -873,15 +873,22 @@ async def _installed_switch_inventory(hass, devices, metadata, presets):
     return {'devices':rows,'truncated':len(candidates)>250,'scope':'lightlayer'}
 
 
-@websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/switch_presets'})
+@websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/switch_presets',
+                                  vol.Optional('catalog_only'): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_switch_presets(hass, connection, msg):
     catalog = await community_catalog(hass)
     local_presets=await preset_library(hass).snapshot()
     presets = [*local_presets, *(p['recipe'] for p in catalog.get('presets',[]))]
-    duplicates=await _duplicate_reviews(hass,catalog,local_presets)
     definitions = await converter_catalog(hass)
+    mappings = {'matter_catalog': MATTER_MODELS, 'converter_catalog': definitions,
+                'presets': [{'id': preset_key(p), **p} for p in presets],
+                'converter_reviews': await preset_library(hass).converter_reviews(definitions)}
+    if msg.get('catalog_only'):
+        connection.send_result(msg['id'], mappings)
+        return
+    duplicates=await _duplicate_reviews(hass,catalog,local_presets)
     bridge = await read_bridge_devices(hass)
     installed = []
     metadata_by_id = {}
@@ -909,10 +916,9 @@ async def ws_switch_presets(hass, connection, msg):
         if info:
             matter_devices.append(info)
     inventory=await _installed_switch_inventory(hass,matter_registry_devices,metadata_by_id,presets)
-    connection.send_result(msg['id'], {'inventory_declined':await inventory_review_decisions(hass).snapshot(),'installed_switches':inventory,'matter_catalog':MATTER_MODELS, 'matter_devices':matter_devices, 'converter_catalog':definitions,'converter_devices':installed,
+    connection.send_result(msg['id'], {'inventory_declined':await inventory_review_decisions(hass).snapshot(),'installed_switches':inventory, **mappings, 'matter_devices':matter_devices, 'converter_devices':installed,
         'converter_bridge_available':bridge is not None,'duplicate_matches':duplicates,
-        'converter_reviews':await preset_library(hass).converter_reviews(definitions),
-        'firmware_retests':_firmware_retest_rows(hass,local_presets),'verified_firmware_versions':verified_firmware_versions(local_presets),'presets': [{'id':preset_key(p), **p} for p in presets],
+        'firmware_retests':_firmware_retest_rows(hass,local_presets),'verified_firmware_versions':verified_firmware_versions(local_presets),
         'local': await switch_library(hass).snapshot(), 'controls': await control_library(hass).snapshot(), 'community_profiles': catalog['profiles'],
         'community_available': catalog['available']})
 
@@ -3620,6 +3626,7 @@ async def ws_wake_target(hass, connection, msg):
 
 @websocket_api.websocket_command({
     vol.Required('type'): f'{DOMAIN}/light_library',
+    vol.Optional('catalog_only'): bool,
     vol.Required('entity_ids'): [str],
 })
 @websocket_api.require_admin
@@ -3632,6 +3639,11 @@ async def ws_light_library(hass, connection, msg):
                 or any(not re.fullmatch(r'light\.[a-z0-9_]+', eid) for eid in ids)):
             raise ValueError('Select up to 40 distinct physical lights')
         result = await library_snapshot(hass, ids, er.async_get(hass), dr.async_get(hass), read_bridge_devices)
+        if msg.get('catalog_only'):
+            from .probe_profiles import catalog_observations
+            outputs = (eid for entry in hass.config_entries.async_entries(DOMAIN)
+                       for zone in _channels(entry) for eid in zone.get('lights', []))
+            result['observed_models'] = await catalog_observations(hass, outputs)
         connection.send_result(msg['id'], result)
     except ValueError as exc:
         connection.send_error(msg['id'], 'invalid_targets', str(exc))

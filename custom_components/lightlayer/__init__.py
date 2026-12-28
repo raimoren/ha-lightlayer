@@ -34,6 +34,16 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     from homeassistant.helpers.service import async_register_platform_entity_service
     for name,method in (('resume_scheme','async_resume_scheme'),('cancel_timed_off','async_cancel_timed_off')):
         async_register_platform_entity_service(hass,DOMAIN,name,entity_domain='light',schema={},func=method)
+    import voluptuous as vol
+    for action in ('pause_automation', 'resume_automation'):
+        schema = {vol.Optional('scope', default='both'): vol.In(('both', 'occupancy', 'scheme'))}
+        if action == 'pause_automation':
+            schema[vol.Optional('duration', default=0)] = vol.All(
+                int, vol.Range(min=0, max=86400)
+            )
+        async_register_platform_entity_service(
+            hass, DOMAIN, action, entity_domain='light', schema=schema, func=f'async_{action}'
+        )
     for action in ('activate_scene', 'deactivate_scene', 'toggle_scene'):
         async_register_platform_entity_service(
             hass, DOMAIN, action, entity_domain='scene', schema={}, func=f'async_{action}'

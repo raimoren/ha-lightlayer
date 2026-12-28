@@ -47,6 +47,30 @@
     "toggle_scene": {
       "name": "Toggle scene",
       "description": "Start an idle scene or stop an active or waiting scene."
+    },
+    "resume_automation": {
+      "name": "Resume automatic lighting",
+      "description": "Release only the selected LightLayer automation pauses. Manual holds remain active.",
+      "fields": {
+        "scope": {
+          "name": "Scope",
+          "description": "Choose occupancy, scheme updates or both."
+        }
+      }
+    },
+    "pause_automation": {
+      "name": "Pause automatic lighting",
+      "description": "Pause occupancy or automatic scheme updates on selected LightLayer lights.",
+      "fields": {
+        "scope": {
+          "name": "Scope",
+          "description": "Choose occupancy, scheme updates or both."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds to pause. Zero means until resumed or reloaded. Longer pauses win."
+        }
+      }
     }
   }
 }

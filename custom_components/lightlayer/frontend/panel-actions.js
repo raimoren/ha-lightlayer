@@ -241,6 +241,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const countdown=(label,seconds)=>{
       if(seconds>0)row(label,esc(this._t("{0} s remaining",{0:Math.ceil(seconds)})));
     };
+    for(const [scope,seconds] of Object.entries(a.automation_pauses||{})){
+      const label=scope==='scheme'?this._t("Scheme paused by HA"):this._t("Occupancy paused by HA");
+      if(seconds===-1)row(label,this._html("Until resumed or reloaded"));
+      else countdown(label,seconds-age);
+    }
     if(a.manual_hold_seconds===-1)row(this._t("Manual override"),this._html("Until next manual action"));
     else countdown(this._t("Manual override"),a.manual_hold_seconds-age);
     if(motion&&a.occupancy_suspended_seconds!==a.manual_hold_seconds)countdown(this._t("Occupancy paused"),a.occupancy_suspended_seconds-age);

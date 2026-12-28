@@ -211,6 +211,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._resume_cancel = self._recovery_cancel = None
         self._occupancy_epoch = 0
         self._last_lux = None
+        self._automation_pauses = {}
         self._occupancy_suspended_until = 0.0
         self._motion_vacant_since = None
         self._motion_current_timeout = float(self._settings.get('motion_timeout',120))
@@ -399,6 +400,10 @@ class SmartZone(LightEntity, RestoreEntity):
             'pending_press_count': len(self._pending_presses),
             'output_sequence_running': bool(self._active_task and not self._active_task.done()),
             'manual_override_active': time.monotonic() < self._manual_until or bool(self._held_scheme_attributes()),
+            'automation_pauses': {
+                key: -1 if cancel is None else max(1, round(end - time.monotonic()))
+                for key, (end, cancel) in self._automation_pauses.items()
+            },
             **self._scheme_status(), 'output_verification': public_verification(self._verification),
             'external_warning': self._external.warning(),
             'channel': self._settings.get('key', 'l1'),
@@ -798,6 +803,10 @@ class SmartZone(LightEntity, RestoreEntity):
     def _stop_runtime(self) -> None:
         self._cancel_occupancy_limit()
         self._cancel_presence_checks()
+        for _, cancel in self._automation_pauses.values():
+            if cancel:
+                cancel()
+        self._automation_pauses.clear()
         self._wake_test.interrupt()
         self._color_effect.stop('unload')
         self._stop_hold_dim('unload', clear=True)
@@ -886,7 +895,7 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('scheme_override_resumed', reason=reason)
 
     def _refresh_scheme(self, *, force=False):
-        if self._scene_owner:
+        if 'scheme' in self._automation_pauses or self._scene_owner:
             return False
         if self._color_effect.task:
             return False
@@ -972,6 +981,57 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._report_failure(eid,str(exc))
         if generation == self._generation:
             self._record('scheme_refresh_finished', brightness=values[0], kelvin=values[1])
+
+    async def async_pause_automation(self, scope='both', duration=0):
+        end = time.monotonic() + duration if duration else float('inf')
+        for key in ('occupancy', 'scheme') if scope == 'both' else (scope,):
+            self._pause_scope(key, end)
+        self._publish_runtime_status()
+
+    def _pause_scope(self, key, end):
+        previous, cancel = self._automation_pauses.get(key, (0, None))
+        if previous >= end:
+            return
+        if cancel:
+            cancel()
+        if key == 'occupancy':
+            self._cancel_presence_checks()
+            self._cancel_occupancy_limit()
+            self._motion_vacant_since = self._motion_recent_off = None
+            if self._motion_task and not self._motion_task.done():
+                self._motion_task.cancel()
+
+        @callback
+        def expire(_):
+            if self._automation_pauses.get(key) is pause:
+                self._resume_scope(key)
+                self._publish_runtime_status()
+
+        timer = None if end == float('inf') else async_call_later(
+            self.hass, max(0, end - time.monotonic()), expire
+        )
+        pause = (end, timer)
+        self._automation_pauses[key] = pause
+        self._record('automation_paused', scope=key)
+
+    async def async_resume_automation(self, scope='both'):
+        for key in ('occupancy', 'scheme') if scope == 'both' else (scope,):
+            self._resume_scope(key)
+        self._publish_runtime_status()
+
+    def _resume_scope(self, key):
+        pause = self._automation_pauses.pop(key, None)
+        if pause is None:
+            return
+        if pause[1]:
+            pause[1]()
+        if key == 'occupancy':
+            self._cancel_presence_checks()
+            self._arm_presence_resume()
+        elif self._scheme_resume_pending or self._settings.get('profile_apply_mode') == 'continuous':
+            if self._refresh_scheme(force=True):
+                self._scheme_resume_pending = False
+        self._record('automation_resumed', scope=key)
 
     async def async_resume_scheme(self):
         self.resume_scheme()
@@ -1910,6 +1970,8 @@ class SmartZone(LightEntity, RestoreEntity):
                 and not input_test_active(self.hass, {'kind':'entity','entity_id':self._settings['motion_entity']}))
 
     def _arm_presence_resume(self):
+        if 'occupancy' in self._automation_pauses:
+            return
         mode = self._settings.get('motion_resume', 'recheck')
         until = max(self._manual_until, self._occupancy_suspended_until)
         if not self._settings.get('motion_entity') or mode == 'next' or until == float('inf'):
@@ -1997,6 +2059,9 @@ class SmartZone(LightEntity, RestoreEntity):
             if self._motion_task and not self._motion_task.done():
                 self._motion_task.cancel()
             return
+        if 'occupancy' in self._automation_pauses:
+            self._record('motion_ignored_suspended')
+            return
         if before not in (STATE_ON, STATE_OFF):
             # A reading received during a hold must not become a delayed ON.
             if time.monotonic() < max(self._manual_until,self._occupancy_suspended_until):
@@ -2031,6 +2096,8 @@ class SmartZone(LightEntity, RestoreEntity):
         return reading
 
     def _apply_presence(self, value, *, immediate=False):
+        if 'occupancy' in self._automation_pauses:
+            return
         if self._motion_task and not self._motion_task.done():
             self._motion_task.cancel()
         if value == STATE_ON:

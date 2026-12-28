@@ -261,3 +261,9 @@ Zapněte **Porovnat rozvrhy**. Legenda ukazuje den náhledu každého rozvrhu. P
 ## Přítomnost ve vývoji 1.2.0
 
 Po uplynutí pauzy se nově ověří nepřítomnost a začne běžné odpočítávání do zhasnutí. Dřívější chování vrátíte volbou **Počkat na další změnu čidla**. Neznámý stav neznamená nepřítomnost. Po výpadku čidla se čeká dvě sekundy na stabilní údaj. Při chybějícím měření osvětlení lze měření ignorovat, nerozsvěcet, použít poslední platnou hodnotu s omezením stáří nebo povolit rozsvícení jen večer a v noci.
+
+## Pozastavení automatického osvětlení z Home Assistantu
+
+V akci `lightlayer.pause_automation` vyberte jedno nebo více spravovaných světel LightLayeru. Například `scope: occupancy` a `duration: 900` pozastaví reakce na přítomnost na 15 minut. Volba `scheme` pozastaví průběžné úpravy rozsvícených žárovek. Výchozí `both` pozastaví obojí. Dobu zadejte v celých sekundách (0–86400). Nula nebo vynechaná hodnota znamená do obnovení. Restart nebo opětovné načtení integrace pauzy zruší. Pro každý rozsah platí nejdelší zbývající pauza.
+
+Akce `lightlayer.resume_automation` se stejným cílem a rozsahem danou pauzu ukončí. Opakování nic nezmění. Ruční nastavení zůstane v platnosti. Přítomnost se řídí nastavenou kontrolou prázdné místnosti. Dřívější příchod se nepřehraje. Průběžné schéma upraví jen rozsvícené žárovky. Akce `lightlayer.resume_scheme` zruší ruční výjimky schématu, ale s úpravou počká na konec pauzy. Přímé zapnutí dál použije aktuální profil. Scény, pravidla, buzení a časované vypnutí běží dál. Zbývající čas uvidíte ve vysvětlení světla v přehledu nebo v atributu `automation_pauses` v sekundách (−1 znamená bez časového omezení).

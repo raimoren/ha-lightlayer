@@ -329,3 +329,9 @@ Use **⋯** to rename, duplicate or reassign days. Choose a destination for days
 Choose **Step** above the chart to hold each value until the next point. **Smooth** gradually blends brightness, white temperature and compatible colors, even with the three basic periods. The choice applies to all days. Enable **Update while ON** to keep adjusting lights that are already on. Lux thresholds are sensor-driven and do not use time interpolation.
 
 Turn on **Compare schedules**. The legend identifies the preview day for each schedule. Only the solid line has draggable points. Hover for values at a common time. Interpolation, season mode, color control and transitions are shared across the week. Sensor thresholds remain common until you switch to named periods.
+
+## Pause automatic lighting from Home Assistant
+
+Target one or more managed LightLayer light entities with `lightlayer.pause_automation`. For example, use `scope: occupancy` and `duration: 900` to ignore presence for 15 minutes. Use `scheme` to pause automatic adjustments on already-lit bulbs or `both` (default) for both. Duration is in whole seconds (0–86400). Zero or omitted means until resumed. Reloading the integration or restarting clears all pauses. Each scope keeps its longest remaining pause.
+
+Call `lightlayer.resume_automation` with the same target and scope to release that pause. Repeating it is harmless. Manual holds remain in effect. Occupancy uses the configured vacancy check and never replays an earlier arrival. Continuous schemes refresh eligible lit bulbs. `lightlayer.resume_scheme` clears manual scheme overrides but waits for a scheme pause to end. Explicit power commands still use the current profile. Scenes, rules, wake-ups and timed switch-offs keep running. Check Overview's light explanation or the entity's `automation_pauses` attribute for remaining seconds (−1 means indefinite).

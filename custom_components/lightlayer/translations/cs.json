@@ -47,6 +47,30 @@
     "toggle_scene": {
       "name": "Přepnout scénu",
       "description": "Spustí neaktivní scénu nebo ukončí aktivní či čekající scénu."
+    },
+    "resume_automation": {
+      "name": "Obnovit automatické osvětlení",
+      "description": "Zruší vybraná pozastavení. Ruční nastavení zůstane v platnosti.",
+      "fields": {
+        "scope": {
+          "name": "Rozsah",
+          "description": "Vyberte přítomnost, úpravy podle schématu nebo obojí."
+        }
+      }
+    },
+    "pause_automation": {
+      "name": "Pozastavit automatické osvětlení",
+      "description": "Pozastaví reakce na přítomnost nebo úpravy podle schématu u vybraných světel LightLayeru.",
+      "fields": {
+        "scope": {
+          "name": "Rozsah",
+          "description": "Vyberte přítomnost, úpravy podle schématu nebo obojí."
+        },
+        "duration": {
+          "name": "Doba",
+          "description": "Doba v sekundách. Nula znamená do obnovení nebo opětovného načtení. Platí delší pauza."
+        }
+      }
     }
   }
 }

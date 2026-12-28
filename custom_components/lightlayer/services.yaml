@@ -1,3 +1,43 @@
+pause_automation:
+  name: Pause automatic lighting
+  description: Pause occupancy or automatic scheme updates on selected LightLayer lights.
+  target:
+    entity:
+      integration: lightlayer
+      domain: light
+  fields:
+    scope:
+      name: Scope
+      description: Choose occupancy, scheme updates or both.
+      default: both
+      selector:
+        select:
+          options: [both, occupancy, scheme]
+    duration:
+      name: Duration
+      description: Seconds to pause. Zero means until resumed or reloaded. Longer pauses win.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 86400
+          mode: box
+          unit_of_measurement: s
+resume_automation:
+  name: Resume automatic lighting
+  description: Release only the selected LightLayer automation pauses. Manual holds remain active.
+  target:
+    entity:
+      integration: lightlayer
+      domain: light
+  fields:
+    scope:
+      name: Scope
+      description: Choose occupancy, scheme updates or both.
+      default: both
+      selector:
+        select:
+          options: [both, occupancy, scheme]
 resume_scheme:
   name: Resume lighting scheme
   description: Clear manual scheme overrides and adjust already-on bulbs. Does not switch on an off bulb.

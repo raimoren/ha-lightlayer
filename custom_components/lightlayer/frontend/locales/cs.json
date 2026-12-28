@@ -1,4 +1,7 @@
 {
+  "Scheme paused by HA": "Schéma pozastaveno přes HA",
+  "Occupancy paused by HA": "Přítomnost pozastavena přes HA",
+  "Until resumed or reloaded": "Do obnovení nebo opětovného načtení",
   "Inspect a light or run tests": "Kontrola světla a testy",
   "Diagnose this light": "Diagnostika světla",
   "Read-only checks": "Kontroly bez ovládání zařízení",

@@ -345,6 +345,7 @@ class SceneRuntime:
                 z._scene_owner = self
             elif gen==z._generation:
                 self.finish(z,previous[before],saved)
+            z._publish_runtime_status()
         for sid in prior-active:
             self.publish(previous[sid].scene,'ended','overridden' if sid in self.runs else reason)
         for sid in active:

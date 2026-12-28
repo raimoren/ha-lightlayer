@@ -327,6 +327,10 @@ class TestSceneAutomation(IsolatedAsyncioTestCase):
         await self.settle()
         a,b = self.zones
         self.assertEqual(self.m.winners,{a:self.sid,b:self.quiet})
+        self.assertEqual(a.extra_state_attributes['winning_scene'],self.sid)
+        self.assertEqual(b.extra_state_attributes['winning_scene'],self.quiet)
+        a._set_desired(False,reason='motion')
+        self.assertEqual(a.extra_state_attributes['last_blocked_request']['event'],'scene_request_blocked')
         self.assertEqual(len(self.calls('light')),3)
         self.m.start(self.reading,'panel')
         await self.settle()

@@ -274,6 +274,10 @@ Choose a controller backup in Configuration backups or Setup. **Import selected*
 
 Full backups include saved setup defaults, switch recipes, ignored duplicate matches and converter choices. The library is shared. Conflicts block full restore but still allow selective import. Older backups leave missing preferences unchanged. Overview layout is restored for the current browser and user. This does not recreate HA devices, external automations, test history, timers or active scenes. Keep a Home Assistant backup for installation-wide data.
 
+### Why this state?
+
+Expand **Why this state? · Connections** on an Overview card. Compare the requested state with what the outputs report. The last request and the last blocked attempt are separate records from this session. A past rejection may no longer apply. Select a linked rule, controlling scene or sensor to inspect it. Countdown values are estimates. Resume a paused scheme or occupancy from the card.
+
 ### Light diagnostics
 
 In a saved light, open **Diagnostics → Light diagnostics**. Switch on with the physical button, switch off again and let the bulb settle. Select a powered, dimmable bulb and optionally a nearby illuminance sensor. Check the preview and confirm only when repeated switching is safe. HA automations may respond.

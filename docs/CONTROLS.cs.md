@@ -194,10 +194,10 @@ Pro společné úpravy otevřete uložené světlo a vyberte **Entita → Předv
 
 Při automatickém výběru zapojení nebo kombinaci chytrého relé a chytrých žárovek vyberte žárovky a připojte vypínač. Do té doby můžete v průvodci nechat relé prázdné. Pokud LightLayer najde odpovídající výstup na stejném zařízení a kanálu, ověřte, že napájí **všechny vybrané žárovky**. V režimu detached doporučujeme ponechat napájení zapnuté, aby byly žárovky stále dostupné. Tlačítkem **Použít toto relé** upravíte návrh. Nabídku můžete také odmítnout. Před uložením lze relé změnit nebo odebrat ve výstupech. Při nejasné shodě vyberte relé ručně.
 
-## Úpravy v grafu (RC12)
+## Úpravy v grafu
 
 Ve vlastním nastavení světla, v průvodci i ve sdíleném schématu mají jas a teplota bílého světla společné časy. Posun bodu do strany změní čas v obou grafech. Posun nahoru nebo dolů upraví jen vybranou hodnotu. Jas má rozsah 1–100 %. Vypnutí zůstává samostatnou akcí.
 
-Klepnutím na bod otevřete přesné hodnoty. Klepněte na volné místo nebo na **+ Přidat bod**, zadejte čas a potvrďte. Přidání prvního bodu k pevnému plánu převede tři období na pojmenovaná období. Nový bod platí každý den. Dny můžete omezit v návrháři plánu. RC12 dovoluje až 1 440 období na schéma.
+Klepnutím na bod otevřete přesné hodnoty. Klepněte na volné místo nebo na **+ Přidat bod**, zadejte čas a potvrďte. Přidání prvního bodu k pevnému plánu převede tři období na pojmenovaná období. Nový bod platí každý den. Dny můžete omezit v návrháři plánu. Seznam pod grafem se řadí podle času. Po přesunu bodu na jinou stránku se otevře jeho nová stránka. LightLayer dovoluje až 1 440 období na schéma.
 
 U pravidel podle slunce nebo osvětlení graf ukazuje záložní časy. Pojmenovaná období mají přednost před snímačem. Přechody mají vlastní společnou stupnici v sekundách. Přetažením upravíte délku rozsvícení a zhasnutí. Změny se projeví až po uložení schématu nebo světla.

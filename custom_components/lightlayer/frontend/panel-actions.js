@@ -513,7 +513,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${d.duration_mode!=='once'?field('finish',this._t("When the scene ends"),[['restore',this._t("Restore previous state")],['profile',this._t("Current lighting profile")],['off',this._t("Turn off")],['release',this._t("Leave unchanged")]]):''}</div>
       <details id="scene-automation" ${d.source||d.on_start||d.on_end?'open':''}><summary>${this._html("Scene automation")}</summary>
       <p class="hint">${this._html("Start when the entity enters this state. Stop when it leaves. Unknown and unavailable states are ignored.")}</p>
-      <div class="grid">${entity('source',this._t("Follow entity"))}<label class="field">${this._html("Active state")}<input data-plan-field="match" value="${esc(d.match)}"></label>
+      <div class="grid">${entity('source',this._t("Follow entity"))}
+      ${field('source_mode',this._t("Activation"),[['edge',this._t("On entering the state")],['follow',this._t("Also match when linked")],['restore',this._t("Also restore active held scenes after restart")]])}<label class="field">${this._html("Active state")}<input data-plan-field="match" value="${esc(d.match)}"></label>
       ${entity('on_start',this._t("Automation on start"),'automation')}${entity('on_end',this._t("Automation on end"),'automation')}</div>
       <p class="hint">lightlayer_scene_changed · started / ended</p></details>`;
   },

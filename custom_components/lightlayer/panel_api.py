@@ -226,6 +226,7 @@ def ws_area_assignments(hass,connection,msg):
 @websocket_api.async_response
 async def ws_panel_data(hass, connection, msg):
     """List config entries and HA devices; no credentials or private config."""
+    from .schedule import solar_calendar
     entries = [e for e in hass.config_entries.async_entries(DOMAIN)]
     entities = er.async_get(hass)
     available_areas = sorted(ar.async_get(hass).areas.values(), key=lambda area: area.name.casefold())
@@ -309,6 +310,7 @@ async def ws_panel_data(hass, connection, msg):
         },
         'areas': [{'id': area.id, 'name': area.name} for area in available_areas],
         'defaults': PUBLIC_DEFAULTS, 'schema_version': SCHEMA_VERSION,
+        'solar_calendar': solar_calendar(hass),
         'version': VERSION, 'home_modes': list(HOME_MODES),
     })
 

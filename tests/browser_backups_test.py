@@ -16,7 +16,15 @@ with sync_playwright() as pw:
     def setup(entries):
         page.set_content('<lightlayer-panel style="height:100vh"></lightlayer-panel>')
         page.add_script_tag(content=js)
-        page.evaluate('''data=>{window.calls=[];window.confirm=()=>true;document.querySelector('lightlayer-panel').hass={user:{is_admin:true},states:{},callWS:async msg=>{window.calls.push(structuredClone(msg));return structuredClone(data);}}}''', {'entries':entries, 'entity_meta':{}, 'areas':[], 'devices':[], 'defaults':{}, 'version':'1.0.0b53'})
+        page.evaluate('''data=>{const store={};
+        Object.defineProperty(window,'localStorage',{configurable:true,value:new Proxy(store,{get:(o,k)=>{
+          if(k==='getItem')return key=>o[key]??null;
+          if(k==='setItem')return (key,v)=>{if(v==='type')throw Error('quota');o[key]=v;};
+          if(k==='removeItem')return key=>delete o[key];
+          return o[k];
+        }})});
+        window.calls=[];window.confirm=()=>true;document.querySelector('lightlayer-panel').hass={user:{is_admin:true},states:{},callWS:async msg=>{window.calls.push(structuredClone(msg));if(msg.backup_only)return {switch_presets:[],ignored_matches:['a'.repeat(64)],converter_choices:{}};
+        return structuredClone(data);}}}''', {'entries':entries, 'entity_meta':{}, 'areas':[], 'devices':[], 'defaults':{}, 'version':'1.0.0b53'})
         settings = page.locator('#settings-nav')
         assert settings.count() == 1
         assert settings.locator('summary').inner_text() == 'Settings'
@@ -38,6 +46,19 @@ with sync_playwright() as pw:
     payload = json.loads(download.path().read_text())
     assert download.suggested_filename == 'lightlayer-backup-demo1234.json'
     assert payload['controller_backup']==1 and payload['room_scenes']==[]
+    assert payload['ignored_matches']==['a'*64] and payload['converter_choices']=={}
+    assert page.evaluate('''()=>{
+      const p=document.querySelector('lightlayer-panel'),id=p._entryId;
+      const base=p._overviewPreference(),other='lightlayer.overview.'+JSON.stringify(['someone',id]);
+      localStorage.setItem(other,'none');
+      const view={'':'room','.collapsed.room':'["old"]','.order.room':'["old"]','.lights.["room","old"]':'["office"]'};
+      const mapped=p._mappedOverview(view,new Map([['old','desk']]));
+      p._backupView(id,mapped);
+      const failed=p._backupView(id,{'':'type'});
+      const data=p._backupView(id);
+      return failed===false&&data['']==='room'&&data['.lights.["room","desk"]']==='["office"]'
+        &&p._collapsedGroups('room').ids.has('desk')&&localStorage.getItem(other)==='none';
+    }''')
     mapped=page.evaluate('''backup=>{
       const panel=document.querySelector('lightlayer-panel');
       panel._areas=[{id:'desk',name:'Desk'},{id:'living',name:'Living'}];
@@ -46,6 +67,8 @@ with sync_playwright() as pw:
       const preview={full_revision:'1',existing_keys:[],lights:[]};
       const root=document.createElement('div');
       root.innerHTML=panel._restoreOptions({backup,preview});
+      root.innerHTML=panel._restoreOptions({backup,preview:{...preview,library_error:'Conflicting choices'}});
+      if(!root.querySelector('[data-full-restore]').disabled)throw Error('Unblocked conflict');
       const ids=[...root.querySelectorAll('[data-restore-area]')].map(e=>e.dataset.restoreArea);
       const failures=[];
       for(const to of ['','desk']){

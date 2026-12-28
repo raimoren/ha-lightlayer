@@ -901,10 +901,18 @@ async def _installed_switch_inventory(hass, devices, metadata, presets):
 
 
 @websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/switch_presets',
-                                  vol.Optional('catalog_only'): bool})
+                                  vol.Optional('catalog_only'): bool, vol.Optional('backup_only'): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_switch_presets(hass, connection, msg):
+    if msg.get('backup_only'):
+        library = preset_library(hass)
+        async with library.lock:
+            recipes, ignored, choices = await library._load_state()
+        keys = {preset_key(p) for p in recipes}
+        connection.send_result(msg['id'], dict(switch_presets=recipes, ignored_matches=ignored,
+            converter_choices={k: v for k, v in choices.items() if k in keys}))
+        return
     catalog = await community_catalog(hass)
     local_presets=await preset_library(hass).snapshot()
     presets = [*local_presets, *(p['recipe'] for p in catalog.get('presets',[]))]
@@ -2588,23 +2596,20 @@ async def _restore_controller(hass, entry, msg, channels, profiles, updates):
             raise ValueError('Controller changed during restore')
         await _write_channels(hass, entry, channels, profiles, **updates)
 
-    incoming = msg['backup']['switch_presets']
-    if incoming == []:
-        await commit()
-        return
     library = preset_library(hass)
     async with library.lock:
-        current, ignored, choices = await library._load_state()
-        recipes = controller_backup.merge_recipes(current, incoming)
-        if recipes == current:
+        current = await library._load_state()
+        merged = controller_backup.merge_library(current, msg['backup'])
+        if merged == current:
             await commit()
             return
-        await library._save_state(recipes, ignored, choices)
+        await library._save_state(*merged)
         try:
             await commit()
         except BaseException:
-            await library._save_state(current, ignored, choices)
+            await library._save_state(*current)
             raise
+
 
 
 @websocket_api.websocket_command({
@@ -2753,12 +2758,20 @@ async def ws_import_preview(hass, connection, msg):
                     shared_warnings.append(_import_reference_warnings(hass, registry, devices, rules=[rule]))
                 else:
                     shared_warnings.append([])
+        library_error = ''
         if backup.get('controller_backup') == 1:
+            library = preset_library(hass)
+            async with library.lock:
+                state = await library._load_state()
+            try:
+                controller_backup.merge_library(state, backup)
+            except (ValueError, KeyError, TypeError) as exc:
+                library_error = str(exc)
             additional = controller_backup.references(backup)
             shared_warnings.append([{'kind': 'missing_entity', 'id': eid} for eid in sorted(additional)
                                     if hass.states.get(eid) is None and registry.async_get(eid) is None])
         connection.send_result(msg['id'], {'lights': lights, 'existing_keys': list(existing),
-            'full_revision': controller_backup.revision(data),
+            'full_revision': controller_backup.revision(data), 'library_error': library_error,
             'shared_warnings': shared_warnings, 'revision': _revision(current, data.get('shared_behaviors', []), data.get('lighting_schemes', []), data.get('standalone_controls', []))})
     except (ValueError, KeyError, TypeError) as exc:
         connection.send_error(msg['id'], 'invalid_backup', str(exc))

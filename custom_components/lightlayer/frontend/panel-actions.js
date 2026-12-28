@@ -1432,6 +1432,29 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       show();
     }catch{body.textContent=this._t("Could not load the saved light. Check that it is enabled.");}
   },
+  _mappedOverview(view,rooms){
+    const result={},modes=['room','none','scheme','type'];
+    if(!view||typeof view!=='object'||Array.isArray(view))throw Error(this._t("Invalid Overview layout"));
+    for(let [key,value] of Object.entries(view)){
+      if(typeof value!=='string'||value.length>65536)throw Error(this._t("Invalid Overview layout"));
+      if(key===''){
+        if(!modes.includes(value))throw Error(this._t("Invalid Overview layout"));
+      }else{
+        const ids=JSON.parse(value);
+        if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'))throw Error(this._t("Invalid Overview layout"));
+        if(key.startsWith('.lights.')){
+          const pair=JSON.parse(key.slice(8));
+          if(!Array.isArray(pair)||pair.length!==2||!modes.includes(pair[0])||typeof pair[1]!=='string')throw Error(this._t("Invalid Overview layout"));
+          if(pair[0]==='room')pair[1]=rooms.get(pair[1])??pair[1];
+          key='.lights.'+JSON.stringify(pair);
+        }else if(!/^\.(order|collapsed)\.(room|none|scheme|type)$/.test(key))throw Error(this._t("Invalid Overview layout"));
+        else if(key.endsWith('.room'))value=JSON.stringify([...new Set(ids.map(id=>rooms.get(id)??id))]);
+      }
+      if(Object.hasOwn(result,key))throw Error(this._t("Duplicate room layout mapping"));
+      result[key]=value;
+    }
+    return result;
+  },
   _backupView(entryId,restore){
     const base='lightlayer.overview.'+JSON.stringify([this._hass?.user?.id||'',entryId]);
     const allowed=s=>s===''||/^\.(order|collapsed)\.(room|none|scheme|type)$/.test(s)||s.startsWith('.lights.[');
@@ -1440,14 +1463,20 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       for(const key of Object.keys(localStorage)){
         if(key.startsWith(base)&&allowed(key.slice(base.length)))saved[key.slice(base.length)]=localStorage.getItem(key);
       }
-      if(restore){
-        for(const suffix of Object.keys(saved))localStorage.removeItem(base+suffix);
-        for(const [suffix,v] of Object.entries(restore)){
-          if(allowed(suffix)&&typeof v==='string'&&v.length<=65536)localStorage.setItem(base+suffix,v);
+      if(restore!==undefined){
+        const next=this._mappedOverview(restore,new Map());
+        try{
+          for(const suffix of Object.keys(saved))localStorage.removeItem(base+suffix);
+          for(const [suffix,v] of Object.entries(next))localStorage.setItem(base+suffix,v);
+          for(const [suffix,v] of Object.entries(next))if(localStorage.getItem(base+suffix)!==v)throw Error();
+        }catch{
+          for(const suffix of Object.keys(next))localStorage.removeItem(base+suffix);
+          for(const [suffix,v] of Object.entries(saved))localStorage.setItem(base+suffix,v);
+          return false;
         }
         this._groupPreferences?.clear();this._collapsedByView?.clear();this._sectionOrders?.clear();
       }
-    }catch{if(restore)return false;}
+    }catch{return restore===undefined?undefined:false;}
     return saved;
   },
   _backupRooms(backup){
@@ -1476,7 +1505,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       <p>${this._html("Lights removed")}: ${esc(removed.join(', ')||'—')}</p>
       ${roomIds.map(id=>`<label class="field">${this._html("Missing room")} · ${esc(id)}${scenes.has(id)?' · '+esc([...scenes.get(id)].join(', ')):''}<select data-restore-area="${esc(id)}"><option value="">${scenes.has(id)?this._html("Select a replacement room"):'—'}</option>${this._areas.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`).join('')}
       ${missing.map(id=>`<label class="field">${esc(id)}<select data-restore-entity="${esc(id)}"><option value="">${this._html("Keep existing ID")}</option>${entities.filter(e=>e.split('.')[0]===id.split('.')[0]).map(e=>`<option>${esc(e)}</option>`).join('')}</select></label>`).join('')}
-      <button type="button" class="btn danger" data-full-restore>${this._html("Restore entire controller")}</button></details>`;
+      <p class="hint">${this._html("Library decisions are shared across controllers. Overview layout applies only to your account in this browser. Live timers and Home Assistant devices are not restored.")}</p>
+      ${p.preview.library_error?`<p role="alert">${this._html("Full restore blocked. You can still import selected lights.")} ${esc(p.preview.library_error)}</p>`:''}
+      <button type="button" class="btn danger" data-full-restore ${p.preview.library_error?'disabled':''}>${this._html("Restore entire controller")}</button></details>`;
   },
   _remapBackup(backup){
     const ids=new Map([...this.shadowRoot.querySelectorAll('[data-restore-entity]')].filter(x=>x.value).map(x=>[x.dataset.restoreEntity,x.value]));
@@ -1513,6 +1544,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     const remap=v=>this._mappedSettings(v,ids,rooms);
     const result={...backup};
+    if(backup.overview!==undefined)result.overview=this._mappedOverview(backup.overview,rooms);
     for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets','initial_setup'])if(Object.hasOwn(backup,k))result[k]=remap(backup[k]);
     if(backup.visibility_entities&&backup.visibility_policy){
       const overrides={};
@@ -1623,7 +1655,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const payload=full?{full_revision:p.preview.full_revision,backup:this._remapBackup(p.backup)}:{backup,import_profiles,import_rules,import_visibility,restore_standalone};
       const result=await this._ws('import_backup',{entry_id:p.entryId,...payload,revision:p.preview.revision});
       if(full){
-        if(!this._backupView(p.entryId,p.backup.overview||{}))result.visibility_warnings=[...(result.visibility_warnings||[]),this._t("Overview preferences could not be restored")];
+        if(payload.backup.overview!==undefined&&!this._backupView(p.entryId,payload.backup.overview))result.visibility_warnings=[...(result.visibility_warnings||[]),this._t("Overview preferences could not be restored")];
         this._entryId=p.entryId;this._mode='dashboard';
       }
       this.shadowRoot.getElementById('import-dialog')?.close();this._importPreview=null;this._busy=false;
@@ -2432,10 +2464,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='export-controller'){
       const entry=this._entries.find(e=>e.id===button.dataset.entryId);
       if(!entry)return;
+      let library;
+      try{library=await this._ws('switch_presets',{backup_only:true});}
+      catch(e){this._error=String(e.message||e);this._render();return;}
       const blob=new Blob([JSON.stringify({schema_version:4,controller_backup:1,name:entry.title,
         room_scenes:entry.room_scenes||[],light_presets:entry.light_presets||[],initial_setup:entry.initial_setup??null,home_mode:entry.home_mode||'home',
         visibility_entities:Object.fromEntries((entry.visibility_entities||[]).filter(x=>x.registry_id&&Object.hasOwn(entry.visibility_policy?.overrides||{},x.registry_id)).map(x=>[x.registry_id,x.entity_id])),
-        switch_presets:this._switchPresets||[],overview:this._backupView(entry.id),managed_lights:entry.managed_lights.map(z=>({...z,area_id:Object.hasOwn(entry.entity_areas||{},z.key)?entry.entity_areas[z.key]||'':z.area_id})),
+        switch_presets:library.switch_presets,ignored_matches:library.ignored_matches,converter_choices:library.converter_choices,overview:this._backupView(entry.id),managed_lights:entry.managed_lights.map(z=>({...z,area_id:Object.hasOwn(entry.entity_areas||{},z.key)?entry.entity_areas[z.key]||'':z.area_id})),
         standalone_controls:entry.standalone_controls||[],shared_behaviors:entry.shared_behaviors,lighting_schemes:entry.lighting_schemes,visibility_policy:entry.visibility_policy})],{type:'application/json'});
       if(blob.size>4000000){this._error=this._t("Controller backup exceeds 4 MB");this._render();return;}
       const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;

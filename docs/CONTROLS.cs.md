@@ -170,7 +170,7 @@ Pokud práh chybí nebo není číselný, spouštěč ani podmínka se nesplní 
 
 Soubor vyberte v zálohách konfigurace nebo v průvodci. Výběrový import zachová ostatní světla a podporuje starší soubory v4. **Úplná obnova** použije celý obsah nové zálohy včetně scén, stavu průvodce, režimu domácnosti a viditelnosti. Nejprve zálohujte současné nastavení. Před potvrzením zkontrolujte odebíraná světla a přiřaďte chybějící entity a místnosti.
 
-Chybějící předvolby vypínačů se doplní do společné knihovny. Při konfliktu se obnova zastaví. Rozložení přehledu se obnoví pro aktuálního uživatele a prohlížeč. Zařízení HA, externí automatizace, historie testů, časovače ani běžící scény se neobnovují. Pro data celé instalace si ponechte zálohu Home Assistantu.
+Úplná záloha obsahuje předvolby průvodce a vypínačů, ignorované duplicity a volby převodníků. Knihovna je společná pro všechny kontroléry. Konflikt zablokuje úplnou obnovu, výběrový import zůstane dostupný. Starší zálohy zachovají chybějící volby beze změny. Rozložení přehledu se obnoví pro aktuálního uživatele a prohlížeč. Zařízení HA, externí automatizace, historie testů, časovače ani běžící scény se neobnovují. Pro data celé instalace si ponechte zálohu Home Assistantu.
 
 ### Diagnostika světla
 

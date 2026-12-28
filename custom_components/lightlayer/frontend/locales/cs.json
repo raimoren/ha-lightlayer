@@ -1,4 +1,8 @@
 {
+  "Invalid Overview layout": "Neplatné rozložení přehledu",
+  "Duplicate room layout mapping": "Více rozložení míří do stejné místnosti",
+  "Library decisions are shared across controllers. Overview layout applies only to your account in this browser. Live timers and Home Assistant devices are not restored.": "Volby v knihovně sdílejí všechny kontroléry. Rozložení přehledu platí jen pro váš účet v tomto prohlížeči. Běžící časovače a zařízení Home Assistantu se neobnovují.",
+  "Full restore blocked. You can still import selected lights.": "Úplnou obnovu nelze provést. Vybraná světla můžete přesto importovat.",
   "\n\nExisting lights are not modified. No light commands are sent.": "\n\nStávající světla se nezmění. Neodesílají se žádné příkazy.",
   " (+1 day)": " (+1 den)",
   " (capabilities unknown)": " (schopnosti neznámé)",

@@ -114,3 +114,41 @@ class FullRestore(unittest.IsolatedAsyncioTestCase):
     def test_bad_library(self):
         with self.assertRaises(ValueError):
             backup.merge_recipes([], [None])
+
+    async def test_library_restore_conflict_and_rollback(self):
+        from test_switch_presets import device_info, row, mqtt, guided_preset
+        from lightlayer_runtime_test.switch_presets import preset_library, preset_key
+        from lightlayer_runtime_test.panel_api import ws_switch_presets, ws_import_preview
+        preset, _, _ = guided_preset(device_info(), [row(mqtt('single_l1'), t) for t in (0,2,4)],
+                                     [row(mqtt('double_l1'), t) for t in (7,10)])
+        key = preset_key(preset)
+        choice = {key: dict(id='a'*64, decision='kept')}
+        library = preset_library(self.h)
+        with patch.dict(library.store.data, {}, clear=True), patch(
+                'lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
+            await library._save_state([preset], ['b'*64], choice)
+            await ws_switch_presets(self.h,self.c,dict(id=1, backup_only=True))
+            self.payload.update(self.c.send_result.call_args.args[1])
+            await library._save_state([], ['c'*64], {})
+            self.h.config_entries.async_reload.side_effect = [False, True, True]
+            await ws_import_backup(self.h,self.c,self.msg)
+            self.c.send_error.assert_called_once()
+            self.assertEqual(await library._load_state(), ([], ['c'*64], {}))
+            self.c.reset_mock()
+            await ws_import_backup(self.h,self.c,self.msg)
+            self.c.send_error.assert_not_called()
+            state = await library._load_state()
+            self.assertEqual(state, ([preset], ['c'*64,'b'*64], choice))
+            self.assertEqual(backup.merge_library(state, {'switch_presets':[]}), state)
+            self.payload['converter_choices']={key:dict(id='a'*64, decision='adopted')}
+            with patch('homeassistant.helpers.entity_registry.async_get'), patch(
+                    'homeassistant.helpers.device_registry.async_get'):
+                await ws_import_preview(self.h,self.c,self.msg)
+            self.assertIn('Conflicting', self.c.send_result.call_args.args[1]['library_error'])
+            with self.assertRaises(ValueError):
+                backup.merge_library(state, self.payload)
+            self.assertEqual(await library._load_state(), state)
+            for bad in [dict(ignored_matches=['bad']), dict(ignored_matches=['d'*64]*(backup.MAX_PRESETS+1)),
+                        dict(converter_choices=choice)]:
+                with self.assertRaises(ValueError):
+                    backup.merge_library(state,dict(switch_presets=[],**bad))

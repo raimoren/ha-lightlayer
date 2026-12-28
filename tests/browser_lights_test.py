@@ -272,4 +272,50 @@ with sync_playwright() as pw:
     page.evaluate("()=>el._presetAction('unlink')")
     assert page.evaluate("el._draft.fade_in===1&&!el._draft.light_preset_id")
     assert not errors,errors
+    page.set_viewport_size({'width':350,'height':800})
+    page.evaluate('''()=>{
+      el._dirty=false;
+      el._entry.lighting_schemes=[{id:'p1',name:'Evening',targets:['a'],settings:{}}];
+      for(const [id,device_class] of Object.entries({'light.spare':'light','light.sibling':'light',
+        'binary_sensor.motion':'motion','binary_sensor.occupied':'occupancy','binary_sensor.door':'door',
+        'event.key':'button','event.bound':'button','switch.relay':'switch'})){
+        el._entityMeta[id]={area_id:'k',platform:'mqtt'};
+        el._hass.states[id]={state:'off',attributes:{device_class,friendly_name:id}};
+      }
+      el._zones[0].sources=[{kind:'event',entity_id:'event.bound'}];
+      const old=el._hass.callWS;
+      el._hass.callWS=async m=>m.type.endsWith('/light_capabilities')?
+        {lights:{[m.entity_ids[0]]:{available:true,brightness:true,color_temperature:false}}}:old(m);
+      el._newZone();
+      window.serviceCount=services.length;
+    }''')
+    discover=page.locator('[data-action=discover-lights]')
+    dialog=page.locator('[data-discover]')
+    discover.click()
+    assert not dialog.locator('[data-output] option[value="light.a"],[data-output] option[value="light.virtual_b"]').count()
+    dialog.locator('[data-output]').select_option('light.spare')
+    assert dialog.locator('[data-room]').input_value()=='k'
+    assert dialog.locator('[data-scheme]').input_value()=='p1'
+    assert 'Dimming' in dialog.locator('[data-caps]').inner_text()
+    assert dialog.locator('[value="event.bound"]').is_disabled()
+    assert not dialog.locator('[value="binary_sensor.door"]').count()
+    assert dialog.evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+    dialog.locator('[data-room]').select_option('r')
+    assert not dialog.locator('[data-pick=sensor]').count()
+    dialog.locator('[data-cancel]').click()
+    assert page.evaluate('!el._draft.lights.length&&!el._draft.name')
+    discover.click()
+    dialog.locator('[data-output]').select_option('light.spare')
+    dialog.locator('[data-name]').fill('Ceiling')
+    for eid in ['binary_sensor.motion','binary_sensor.occupied','event.key']:
+        dialog.locator(f'[data-pick][value="{eid}"]').check()
+    page.evaluate("el._hass.states['light.spare'].state='unavailable'")
+    dialog.locator('[data-accept]').click()
+    assert dialog.is_visible() and page.evaluate('!el._draft.lights.length')
+    page.evaluate("el._hass.states['light.spare'].state='off'")
+    dialog.locator('[data-accept]').click()
+    assert page.evaluate('''()=>{const d=el._draft;return d.name==='Ceiling'&&d.lights.join()==='light.spare'&&
+      d.area_id==='k'&&d.scheme_id==='p1'&&d.sources[0].entity_id==='event.key'&&!d.relay_outputs.length&&
+      d.behaviors[0].motion_additional[0]==='binary_sensor.occupied'&&services.length===serviceCount;}''')
+    assert not errors,errors
     browser.close();print('Lights: collapsed navigation, capability-based controls, selection, scoped bulk actions, confirmation, filter and mobile passed.')

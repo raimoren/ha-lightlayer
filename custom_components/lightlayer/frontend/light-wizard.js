@@ -56,7 +56,8 @@ export function wizardView(p,esc){
     return `<div class="card wizard-review">${summary(steps[0],`<strong>${esc(d.name)}</strong> · ${esc(area)}`,0)}${summary(steps[1],esc(p._typeLabel(d))+(d.lights.length?'<div><b>'+h("Smart bulbs")+'</b></div>'+nameList(d.lights):'')+ (d.relay_outputs.length?'<div><b>'+esc(p._relayRole().title)+'</b></div>'+nameList(d.relay_outputs):'')+(d.lights.length&&d.relay_outputs.length?'<div>'+h(d.keep_relay_power?"Keep bulbs powered when switching lights OFF":"Cut supply power after switching bulbs OFF")+'</div>':''),1)}${summary(steps[2],d.sources.length?p._inputGroups(d.sources).map(g=>`<div>${esc(p._inputGroupTitle(g))}</div>`).join(''):h("No physical switch linked"),2)}${summary(steps[3],esc(p._scheme(d)?.name||p._t("Custom · this light only"))+p._schedulePreview(p._effectiveFadeSettings(d).settings,!!d.lights.length),3)}${summary(steps[4],actions+(d.rules||[]).concat(d.behaviors||[]).map(r=>`<div>${esc(r.name)} · ${r.enabled===false?h("Disabled"):h("Enabled")}</div>`).join('')||h("No additional behaviors"),4)}</div>${unassigned.length?`<p class="hint">${h("Some linked gestures have no active action. This is fine; they will not run a light behavior until configured.")}</p>`:''}<div class="callout">${h("Save creates a managed Home Assistant light. It does not send relay power commands. After saving, test the virtual light and any linked physical switches.")}</div>`;
   };
   let body;
-  if(step===0)body=(p._creationChoices?.()||'')+`<div class="card"><div class="grid cols2">${p._field('name',p._t("Light name"))}${p._areaField()}</div><p class="hint">${h("For example: Kitchen ceiling, Bedroom lamps or Dining table.")}</p></div>`;
+  if(step===0)body=(!p._creation&&!d.lights.length&&!d.relay_outputs.length&&!d.sources?.length&&!d.behaviors?.length?
+    `<button type="button" class="btn" data-action="discover-lights" ${disabled}>${h("Discover lights")}</button>`:'')+(p._creationChoices?.()||'')+`<div class="card"><div class="grid cols2">${p._field('name',p._t("Light name"))}${p._areaField()}</div><p class="hint">${h("For example: Kitchen ceiling, Bedroom lamps or Dining table.")}</p></div>`;
   if(step===1){
     const {lights:showLights,relays:showRelays}=p._wiringVisibility(),role=p._relayRole();
     body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}${p._wiringPreview()}</div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}${d.lights.length||d.relay_outputs.length?`<div class="card">${p._outputVisibility()}</div>`:''}<div class="card">${p._areaField()}</div>`;
@@ -81,6 +82,122 @@ function endpoint(...labels){
 }
 
 export function outputRoles(esc){return {
+  _discoveryCandidates(){
+    const meta=this._entityMeta,states=this._hass.states,owned=this._ownedOutputs();
+    const used=new Set();
+    for(const entry of this._entries){
+      for(const id of Object.values(entry.light_entity_ids||{}))owned.add(id);
+      for(const z of entry.managed_lights||[]){
+        for(const id of z.lights||[]){
+          const members=states[id]?.attributes?.entity_id;
+          if(Array.isArray(members))for(const member of members)owned.add(member);
+        }
+      }
+      for(const z of [...(entry.managed_lights||[]),...(entry.standalone_controls||[])]){
+        for(const s of z.sources||[])if(s.entity_id)used.add(s.entity_id);
+      }
+    }
+    const ids=Object.keys(states).filter(id=>!meta[id]?.disabled_by&&!meta[id]?.category&&
+      meta[id]?.platform!=='lightlayer'&&states[id].state!=='unavailable'&&!owned.has(id));
+    const bulbs=ids.filter(id=>id.startsWith('light.')&&!used.has(id)&&meta[id]?.platform!=='group'&&
+      ['on','off'].includes(states[id].state)&&!Array.isArray(states[id].attributes?.entity_id))
+      .sort((a,b)=>this._entityName(a).localeCompare(this._entityName(b)));
+    return {bulbs,ids,used};
+  },
+  _discoveryMatches(id,room){
+    const {bulbs,ids,used}=this._discoveryCandidates();
+    const sameRoom=x=>room&&this._entityArea(x)===room;
+    const inputs=[],sensors=[];
+    for(const x of ids.filter(sameRoom)){
+      const attrs=this._hass.states[x].attributes||{};
+      if(x.startsWith('binary_sensor.')&&['occupancy','motion','presence'].includes(attrs.device_class))sensors.push(x);
+      if(x.startsWith('event.')&&(attrs.device_class==='button'||attrs.event_types?.some?.(t=>/press|click/i.test(t))))inputs.push(x);
+    }
+    const local=new Set(this._zones.filter(z=>room&&this._entry.entity_areas?.[z.key]===room)
+      .map(z=>this._scheme(z)?.id).filter(Boolean));
+    return {bulbs,used,inputs,sensors,others:bulbs.filter(x=>x!==id&&sameRoom(x)),local};
+  },
+  _discoverLights(){
+    const draft=this._draft,controller=this._entryId;
+    if(this._zoneKey||!draft||this._creation||draft.lights.length||draft.relay_outputs.length||this._busy)return;
+    const dialog=document.createElement('dialog');
+    dialog.className='import-dialog';
+    dialog.dataset.discover='';
+    dialog.setAttribute('aria-label',this._t("Discover lights"));
+    const {bulbs}=this._discoveryCandidates();
+    const option=(v,label)=>`<option value="${esc(v)}">${esc(label)}</option>`;
+    dialog.innerHTML=`<header class="import-header"><h2>${this._html("Discover lights")}</h2></header>
+      <div class="import-body" style="overflow-wrap:anywhere">
+      <p class="hint">${this._html("Only available, unassigned bulbs are listed. Suggestions change the draft only. Confirm any power relay separately in the wiring step.")}</p>
+      ${bulbs.length?`<label class="field">${this._html("Light output")}<select class="input" data-output>${bulbs.map(id=>option(id,this._entityName(id)+' · '+id)).join('')}</select></label>
+      <p class="hint" data-caps></p>
+      <div class="grid cols2"><label class="field">${this._html("Light name")}<input class="input" data-name maxlength="100"></label>
+      <label class="field">${this._html("Room")}<select class="input" data-room>${option('',this._t("Not assigned"))}${this._areas.map(a=>option(a.id,a.name)).join('')}</select></label></div>
+      <p class="hint">${this._html("High confidence · Name and room come from HA. Change either here. Changing the room resets room suggestions.")}</p>
+      <div data-matches></div>`:this._html("No available unassigned bulbs found.")}</div>
+      <footer class="import-footer"><button class="btn" data-cancel>${this._html("Cancel")}</button>
+      ${bulbs.length?`<button class="btn primary" data-accept>${this._html("Use selected suggestions")}</button>`:''}</footer>`;
+    this.shadowRoot.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    const find=key=>dialog.querySelector('[data-'+key+']');
+    find('cancel').onclick=()=>dialog.close();
+    dialog.showModal();
+    if(!bulbs.length)return;
+    const output=find('output'),room=find('room'),name=find('name'),matches=find('matches');
+    const review=()=>{
+      const {others,inputs,sensors,local,used}=this._discoveryMatches(output.value,room.value);
+      const group=(title,kind,items)=>items.length?`<fieldset class="card" style="min-width:0"><legend>${esc(title)}</legend>
+        <p class="hint">${items.length>1?this._html("Multiple matches · choose each intended device."):this._html("Possible match · same HA room. Check before linking.")}</p>
+        ${items.map(id=>`<label class="check" style="display:block"><input type="checkbox" data-pick="${kind}" value="${esc(id)}" ${used.has(id)?'disabled':''}>
+          ${esc(this._entityName(id))} · ${esc(id)} ${used.has(id)?this._html("Already linked to another control"):''}</label>`).join('')}</fieldset>`:'';
+      matches.innerHTML=group(this._t("Additional bulbs"),'bulb',others)+group(this._t("Physical switch"),'input',inputs)+
+        group(this._t("Presence sensors"),'sensor',sensors)+
+        `<label class="field">${this._html("Lighting scheme")}<select class="input" data-scheme>
+          ${option('',this._t("Custom · this light only"))}${this._sharedProfiles.map(p=>option(p.id,p.name+(local.has(p.id)?' · '+this._t("Used in this room"):''))).join('')}</select></label>
+          <p class="hint">${local.size>1?this._html("Several schemes are used here. Choose one or keep custom settings."):local.size?this._html("Suggested because other lights in this room use this scheme."):this._html("No room match. Keep custom settings or choose a scheme.")}</p>`;
+      find('scheme').value=draft.scheme_id||(local.size===1?[...local][0]:'');
+    };
+    room.onchange=review;
+    output.onchange=async()=>{
+      const id=output.value;
+      name.value=(draft.name||this._entityName(id)).slice(0,100);
+      room.value=this._areaEdited?draft.area_id:this._entityArea(id);
+      review();
+      const caps=find('caps');
+      caps.textContent=this._t("Reading light capabilities…");
+      try{
+        const data=await this._ws('light_capabilities',{entity_ids:[id]});
+        if(output.value===id)caps.textContent=this._t("Capabilities reported by Home Assistant")+' · '+this._capabilityLine(data.lights[id]);
+      }catch{if(output.value===id)caps.textContent=this._t("Some capabilities are unknown");}
+    };
+    find('accept').onclick=()=>{
+      if(draft.sources.length||draft.behaviors.length||controller!==this._entryId||this._draft!==draft||this._busy||this._creation)return dialog.close();
+      const selected=kind=>[...matches.querySelectorAll('[data-pick="'+kind+'"]:checked')].map(x=>x.value);
+      const lights=[output.value,...selected('bulb')],inputs=selected('input'),sensors=selected('sensor');
+      const current=this._discoveryMatches(output.value,room.value);
+      if(!name.value.trim()){name.focus();return;}
+      if((room.value&&!this._areaName(room.value))||!current.bulbs.includes(output.value)||lights.slice(1).some(x=>!current.others.includes(x))||
+         inputs.some(x=>current.used.has(x)||!current.inputs.includes(x))||sensors.length>32||
+         sensors.some(x=>!current.sensors.includes(x))||draft.lights.length||draft.relay_outputs.length){
+        find('caps').textContent=this._t("Review device availability and select up to 32 presence sensors.");
+        return;
+      }
+      draft.name=name.value.trim();
+      draft.lights=lights;
+      draft.scheme_id=find('scheme').value;
+      this._setAreaSelection(room.value||'__unassigned__');
+      for(const entity_id of inputs)draft.sources.push({kind:'event',entity_id});
+      if(sensors.length){
+        this._newBehavior('motion');
+        Object.assign(draft.behaviors.find(b=>b.type==='motion'),{enabled:true,motion_entity:sensors[0],
+          motion_additional:sensors.slice(1),motion_match:'any'});
+      }
+      this._dirty=true;
+      dialog.close();
+      this._render();
+    };
+    output.onchange();
+  },
   _supplyCandidate(){
     const d=this._draft;
     if(!d?.lights?.length||!d.sources?.length||d.standalone||d.relay_outputs?.length||

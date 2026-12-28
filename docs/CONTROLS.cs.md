@@ -275,3 +275,7 @@ V diagnostice otevřete **Porovnání odezvy světel**. Přehled nic neovládá.
 ### Kombinace senzorů přítomnosti
 
 V části **Pohyb a přítomnost** vyberte až 32 binárních senzorů. U více senzorů vyberte libovolný, všechny nebo minimální počet. Pokud vyžadujete dva ze tří, dva aktivní senzory stačí i při výpadku třetího. Při jednom aktivním, jednom neaktivním a jednom chybějícím nelze rozhodnout. LightLayer v takovém případě zruší odpočet a počká na stabilní údaj. Po potvrzení prázdné místnosti začne celá prodleva znovu. Návrat ji zruší. Ruční zásahy, pauzy a limit nepřetržité přítomnosti platí dál. Ve vysvětlení světla v přehledu najdete aktivní senzory, požadovaný počet a chybějící údaje.
+
+### Vyhledání světel
+
+V novém konceptu zvolte **Přidat světlo → Vyhledat světla**. Vyberte volné světlo z HA a zkontrolujte hlášené schopnosti. Název a místnost můžete opravit. Další žárovky, události tlačítek a senzory přítomnosti ve stejné místnosti zaškrtněte jednotlivě. Pokud se v místnosti používá jediné sdílené schéma, průvodce ho nabídne. Návrhy se přenesou do konceptu. V dalších krocích můžete upravit i počet požadovaných senzorů. Vypínače bez entit událostí přidejte z knihovny nebo pomocí učení. Vyhledání nemění nastavení zařízení. Napájecí relé vyžaduje samostatné potvrzení zapojení. Nakonec světlo uložte.

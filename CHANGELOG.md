@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1rc2 (unreleased)
+
+- Choose the days to edit above the schedule chart. Change one day without rewriting the rest of the week or copy a day to selected destinations.
+
 ## 1.1.1rc1
 
 - Regulate brightness toward a lux target while lights are on, with configurable limits and sensor freshness checks.

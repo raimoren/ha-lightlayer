@@ -44,6 +44,46 @@ with sync_playwright() as pw:
     preset.select_option('1')
     assert '65%' in page.locator('#setup-guide').inner_text()
     preset.select_option('custom')
+    def chart(key):
+        return page.locator(f'[data-chart=starter] [data-track={key}]')
+    point=page.locator('.ll-point-editor')
+    page.locator('[data-point-add]').click()
+    point.locator('[name=time]').fill('07:00')
+    point.locator('button[type=submit]').click()
+    assert point.locator('[role=alert]').inner_text()
+    page.keyboard.press('Escape')
+    assert page.evaluate('panel._starter().schedule_periods.length')==0
+    chart('brightness').click(position={'x':90,'y':55})
+    point.locator('[name=time]').fill('11:45')
+    point.locator('[name=brightness]').fill('0')
+    point.locator('button[type=submit]').click()
+    assert point.is_visible()
+    point.locator('[name=brightness]').fill('45')
+    point.locator('[name=kelvin]').fill('3500')
+    point.locator('button[type=submit]').click()
+    assert chart('kelvin').locator('[data-node]').count()==4
+    node=chart('brightness').locator('[data-node="3"]')
+    b=node.bounding_box()
+    x,y=b['x']+b['width']/2,b['y']+b['height']/2
+    page.mouse.move(x,y)
+    page.mouse.down()
+    page.mouse.move(x+18,y-25,steps=4)
+    page.mouse.up()
+    assert page.evaluate("()=>{const p=panel._starter().schedule_periods[3];return p.brightness>45&&p.time!=='11:45'&&p.kelvin===3500}")
+    assert not point.count()
+    assert node.evaluate('n=>n.style.left')==chart('kelvin').locator('[data-node="3"]').evaluate('n=>n.style.left')
+    chart('kelvin').locator('[data-node="3"]').press('Enter')
+    point.locator('[name=kelvin]').fill('3100')
+    point.locator('button[type=submit]').click()
+    assert page.evaluate('panel._starter().schedule_periods[3].kelvin')==3100
+    page.locator('[data-action=basic-schedule]').click()
+    fade=page.locator('[data-fade-key=fade_out] button')
+    fade.press('ArrowRight')
+    assert page.evaluate('panel._starter().fade_out')==0.7
+    fade_plot=page.locator('[data-fade-key=fade_out]')
+    fade_plot.click(position={'x':round(fade_plot.bounding_box()['width']/2),'y':35})
+    assert page.evaluate('panel._starter().fade_out')==2.5
+    assert page.locator('[data-start-key=fade_out]').input_value()=='2.5'
     mode=page.locator('[data-start-key=schedule_mode]')
     for m in ['sun','sun_binary','illuminance']:
         mode.select_option(m)

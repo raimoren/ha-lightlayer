@@ -29,6 +29,14 @@ class ScheduleTests(unittest.TestCase):
     def settings(self, periods, interpolation='step'):
         return {**DEFAULTS,**normalize_schedule({'schedule_periods':periods,'schedule_interpolation':interpolation})}
 
+    def test_minute_resolution(self):
+        rows = [period(str(i), f'{i//60:02}:{i%60:02}', 1+i%100) for i in range(1440)]
+        settings = self.settings(rows)
+        at = datetime(2026, 12, 14, 23, 59, tzinfo=timezone.utc)
+        self.assertEqual(resolve_schedule(settings, at).brightness, 40)
+        with self.assertRaisesRegex(ValueError, '1440'):
+            self.settings(rows + [rows[0]])
+
     def test_midnight_and_weekend(self):
         rows=[period('Workday','07:00',85,weekdays=list(range(5))),period('Weekend','09:00',65,weekdays=[5,6]),period('Night','22:00',10,'night')]
         v=self.settings(rows)

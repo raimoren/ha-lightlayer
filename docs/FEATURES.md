@@ -18,7 +18,24 @@ Advanced → Manual scheme override → Resume automatic scheme: next normal swi
 
 ## Advanced lighting schemes
 
-Open Lighting schemes (or a light's Custom scheme) → Customize periods. Up to 24 named periods, each with a clock time or sunrise/sunset offset (-180 to +180 minutes), a fallback clock time, weekday checkboxes, brightness and Kelvin. Each start lasts until the next start across midnight. At least one period must start on each weekday; names and identical starts must be distinct. Actual solar timing uses HA's location/date. If unavailable, the configured clock fallback is used. The chart previews fallback times rather than calculating astronomy in the browser. Actual effective period is shown in live status. Overlapping solar/clock starts are resolved deterministically in configured order.
+### Interactive schedule editor (develop, after RC11)
+
+Choose **Custom** in the setup guide or light editor, or edit a shared scheme under **Lighting schemes**. Editing the graph only updates the draft. Save the light or scheme when you are ready.
+
+![Brightness and white temperature with matching times](screenshots/schedule-editor.webp)
+
+- Select a point to enter precise values or drag it horizontally to move both tracks in time. Drag vertically to change just the selected value. Brightness starts at 1%. Turning off is a separate action.
+- Select an empty spot or **+ Add point** to enter a time to the minute. The first addition converts the three fixed periods into named periods. New periods apply every day. Review weekdays and categories in the schedule designer. Existing periods retain their weekdays.
+- For a three-period sensor or sun scheme the graphs show fallback times. Choose **Customize periods** for additional clock or solar points. This changes how the schedule is evaluated. Named periods take precedence over the sensor.
+- Choose fixed values or smooth interpolation. The graph shows the requested settings. Individual bulbs can have narrower limits.
+
+![Fade in and fade out on a shared scale in seconds](screenshots/fade-editor.webp)
+
+Drag a fade endpoint or change the duration below it. The two graphs share a scale that adjusts to the longer duration. Use the numeric fields or sliders to set a longer time, up to 60 seconds. Instant mode ignores saved durations.
+
+### Named periods
+
+Open Lighting schemes (or a light's Custom scheme) → Customize periods. The development version supports up to 1,440 named periods per scheme (24 in RC11), each with a clock time or sunrise/sunset offset (-180 to +180 minutes), a fallback clock time, weekday checkboxes, brightness and Kelvin. Each start lasts until the next start across midnight. At least one period must start on each weekday; names and identical starts must be distinct. Actual solar timing uses HA's location/date. If unavailable, the configured clock fallback is used. The chart previews fallback times rather than calculating astronomy in the browser. Actual effective period is shown in live status. Overlapping solar/clock starts are resolved deterministically in configured order.
 
 Choose fixed values or linear interpolation. Enable Update while ON for ongoing adjustment; otherwise the curve is sampled at switch-on. Each period retains a Day/Evening/Night category so existing conditions still work. An explicit Apply lighting period action selects the first matching named period in that category (or the basic value if no match). Special home modes can still be handled by Shared behaviors; there is no automatic mode-to-scheme assignment yet.
 

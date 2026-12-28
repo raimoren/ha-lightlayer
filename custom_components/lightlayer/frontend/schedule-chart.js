@@ -1,0 +1,321 @@
+/* The chart edits the same draft as the numeric fields. Clock coordinates are
+ * local wall time. Solar anchors retain their offset and use fallback times. */
+export function scheduleChart(esc){
+  const keys=['day','evening','night'],week=[0,1,2,3,4,5,6];
+  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
+  const clock=m=>[Math.floor(m/60),m%60].map(n=>String(n).padStart(2,'0')).join(':');
+  function series(rows,day,linear){
+    const points=[];
+    for(const delta of [-1,0,1]){
+      rows.forEach((p,index)=>{
+        if(p.time&&p.weekdays.includes((day+delta+7)%7))
+          points.push({...p,index,x:minutes(p.time)+delta*1440});
+      });
+    }
+    points.sort((a,b)=>a.x-b.x);
+    const today=points.filter(p=>p.x>=0&&p.x<1440);
+    function at(t){
+      const i=points.findLastIndex(p=>p.x<=t),a=points[i]||points[0],b=points[i+1];
+      if(!a)return {brightness:50,kelvin:3000,category:'day'};
+      if(!linear||!b||a.x===b.x)return a;
+      const ratio=(t-a.x)/(b.x-a.x);
+      return {...a,brightness:Math.round(a.brightness+(b.brightness-a.brightness)*ratio),
+        kelvin:25*Math.round((a.kelvin+(b.kelvin-a.kelvin)*ratio)/25)};
+    }
+    return {today,at};
+  }
+  return {
+  _scheduleDesigner(v,scope){const rows=v.schedule_periods||[];
+    const page=Math.min(this._chartPage||0,Math.max(0,Math.ceil(rows.length/6)-1)),first=page*6;
+    const pager=rows.length>6?`<div class="inline"><button type="button" class="btn" data-chart-page="${page-1}" ${page?'':'disabled'}>←</button>${first+1}–${Math.min(first+6,rows.length)} / ${rows.length}<button type="button" class="btn" data-chart-page="${page+1}" ${first+6>=rows.length?'disabled':''}>→</button></div>`:'';
+    const attrs=`data-schedule-scope="${scope}"`;const sel=(i,k,value,options)=>`<select ${attrs} data-period="${i}" data-period-field="${k}">${options.map(([a,b])=>`<option value="${esc(a)}" ${value===a?'selected':''}>${esc(b)}</option>`).join('')}</select>`;const field=(i,k,title,ty,val,limits='')=>`<div class="field"><label>${esc(title)}</label><input ${attrs} data-period="${i}" data-period-field="${k}" type="${ty}" ${limits} value="${esc(val)}"></div>`;return `<div class="card"><div class="inline"><h3 class="grow">${this._html("Schedule designer")}</h3>${rows.length?`<button class="btn" data-action="basic-schedule" ${attrs}>${this._html("Use three periods")}</button>`:`<button class="btn" data-action="named-schedule" ${attrs}>${this._html("Customize periods")}</button>`}</div>${rows.length?`<p class="hint">${this._html("Each start lasts until the next start. Assign a Day / Evening / Night category for existing behavior conditions. Choose at least one period for every day.")}</p><div class="field"><label>${this._html("Between periods")}</label><select data-period-interpolation ${attrs}><option value="step" ${v.schedule_interpolation!=='linear'?'selected':''}>${this._html("Fixed values")}</option><option value="linear" ${v.schedule_interpolation==='linear'?'selected':''}>${this._html("Smooth interpolation")}</option></select></div>${v.schedule_interpolation==='linear'&&v.profile_apply_mode!=='continuous'?`<p class="hint">${this._html("Smooth values are calculated at switch-on. Enable Update while ON for ongoing adjustment.")}</p>`:''}${pager}${rows.slice(first,first+6).map((p,index)=>{const i=first+index;return `<div class="card" style="margin-top:12px"><div class="inline"><b class="grow">${esc(p.name||this._t("Period ")+(i+1))}</b><button class="btn danger" data-action="remove-period" data-index="${i}" ${attrs}>${this._html("Remove")}</button></div><div class="grid">${field(i,'name',this._t("Period name"),'text',p.name,'maxlength="60"')}<div class="field"><label>${this._html("Rule category")}</label>${sel(i,'category',p.category,[['day',this._t("Day")],['evening',this._t("Evening")],['night',this._t("Night")]])}</div><div class="field"><label>${this._html("Time anchor")}</label>${sel(i,'anchor',p.anchor,[['clock',this._t("Clock time")],['sunrise',this._t("Sunrise")],['sunset',this._t("Sunset")]])}</div>${field(i,'time',p.anchor==='clock'?this._t("Starts at"):this._t("Fallback clock time"),'time',p.time)}${p.anchor!=='clock'?field(i,'offset',this._t("Solar offset (min)"),'number',p.offset,'min="-180" max="180"'):''}${field(i,'brightness',this._t("Brightness (%)"),'number',p.brightness,'min="1" max="100"')}${field(i,'kelvin',this._t("Color temperature (K)"),'number',p.kelvin,'min="1800" max="10000" step="1"')}</div>${this._multi('days-'+scope+'-'+i,this._t("Weekdays"),[this._t("Mon"),this._t("Tue"),this._t("Wed"),this._t("Thu"),this._t("Fri"),this._t("Sat"),this._t("Sun")].map((n,d)=>[d,n]),p.weekdays||[],values=>{p.weekdays=values.map(Number);this._periodChanged(scope);})}</div>`}).join('')}<button class="btn" data-action="add-period" ${attrs} ${rows.length>=1440?'disabled':''}>${this._html("+ Add period")}</button>`:`<p class="hint">${this._html("Start with the three familiar periods, or add named clock / solar periods with weekday schedules.")}</p>`}</div>`;},
+    _chartRows(v){
+      if(v.schedule_periods?.length)return v.schedule_periods;
+      const labels=[this._t("Day"),this._t("Evening"),this._t("Night")];
+      return keys.map((category,i)=>({category,name:labels[i],weekdays:[...week],anchor:'clock',offset:0,
+        time:String(v[category+'_start']||['07:00','18:00','22:00'][i]).slice(0,5),
+        brightness:v[category+'_brightness']??[85,50,10][i],kelvin:v[category+'_kelvin']??[4000,3000,2200][i]}));
+    },
+    _chartLimits(scope,v){
+      const limits={brightness:[1,100],kelvin:v.set_color_temperature===false?null:[1800,10000]};
+      if(scope!=='local')return limits;
+      const ids=v.lights||[],caps=this._outputDiscovery?.lights||{};
+      if(!ids.length)return limits;
+      const supports=(id,field,key)=>v.per_light?.[id]?.[field]??(caps[id]?.available?caps[id][key]:null);
+      if(ids.every(id=>supports(id,'cap_brightness','brightness')===false))limits.brightness=null;
+      const whites=ids.filter(id=>supports(id,'cap_temperature','color_temperature')!==false);
+      if(!whites.length)limits.kelvin=null;
+      else if(limits.kelvin&&whites.length===1){
+        const id=whites[0],cap=caps[id],t=v.per_light?.[id],offset=Number(t?.kelvin_offset??v.output_roles?.[t?.role]?.kelvin_offset??0);
+        const lo=Math.max(1800,(cap?.min_color_temp_kelvin??1800)-offset),hi=Math.min(10000,(cap?.max_color_temp_kelvin??10000)-offset);
+        if(lo<hi)limits.kelvin=[lo,hi];
+      }
+      return limits;
+    },
+    _chartModel(scope){
+      const v={...this._defaults,...this._periodSettings(scope)},named=!!v.schedule_periods?.length;
+      const rows=this._chartRows(v),linear=named&&v.schedule_interpolation==='linear';
+      const day=Number(this._scheduleDay??0),fallback=named?rows.some(p=>p.anchor!=='clock'):v.schedule_mode&&v.schedule_mode!=='fixed';
+      return {scope,v,rows,named,day,linear,fallback,canAdd:(named||!fallback)&&rows.length<1440,
+        limits:this._chartLimits(scope,v),...series(rows,day,linear)};
+    },
+    _chartPath(model,key){
+      const [lo,hi]=model.limits[key],y=n=>100-clamp((n-lo)*100/(hi-lo),0,100);
+      let d=`M0 ${y(model.at(0)[key])}`;
+      for(const p of model.today)d+=model.linear?` L${p.x} ${y(p[key])}`:` H${p.x} V${y(p[key])}`;
+      return d+(model.linear?` L1440 ${y(model.at(1440)[key])}`:' H1440');
+    },
+    _chartContent(model){
+      const {named,day,fallback,canAdd,limits,today}=model;
+      const days=[this._t("Mon"),this._t("Tue"),this._t("Wed"),this._t("Thu"),this._t("Fri"),this._t("Sat"),this._t("Sun")];
+      const track=(key,name,unit)=>{
+        if(!limits[key])return '';
+        const [lo,hi]=limits[key];
+        return `<section><div class="ll-plot-label"><b>${name}</b><span>${lo}–${hi} ${unit}</span></div>
+          <div class="ll-plot" data-track="${key}">
+          <svg viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path d="${this._chartPath(model,key)}"/></svg>
+          ${today.map(p=>{
+            const hint=`${p.name} · ${p.time} · ${p[key]} ${unit}`;
+            return `<button type="button" class="ll-node" data-node="${p.index}" aria-label="${esc(hint)}" title="${esc(hint)}" style="left:${p.x/14.4}%;bottom:${clamp((p[key]-lo)*100/(hi-lo),0,100)}%"></button>`;
+          }).join('')}</div></section>`;
+      };
+      if(!limits.brightness&&!limits.kelvin)return '';
+      return `<div class="inline"><b class="grow">${this._html("Daily schedule")}</b>
+        ${named?`<label>${this._html("Preview day")} <select data-schedule-day>${days.map((n,i)=>`<option value="${i}" ${day===i?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`:''}
+        ${canAdd?`<button type="button" class="btn" data-point-add>+ ${this._html("Add point")}</button>`:''}</div>
+        <p class="hint">${this._html("Drag a point or select it to edit exact values. Both charts share the same times.")}
+        ${canAdd?this._html("Select an empty spot to add a period.") :''}</p>
+        ${fallback?`<p class="hint">${this._html("These are fallback clock times. Solar and sensor rules still take priority.")}</p>`:''}
+        <div class="ll-tracks">
+        ${track('brightness',this._html("Brightness"),'%')}
+        ${track('kelvin',this._html("Color temperature (K)"),'K')}
+        <div class="ll-ticks">${[0,6,12,18,24].map(h=>`<span>${clock(h*60)}</span>`).join('')}</div>
+        <div class="ll-cursor" hidden><output></output></div></div>`;
+    },
+    _chart(scope){
+      return `<div class="ll-chart" data-chart="${scope}">${this._chartContent(this._chartModel(scope))}</div>`;
+    },
+    _fadeChart(scope){
+      return `<div class="ll-fades" data-fade-chart="${scope}">${['fade_in','fade_out'].map((k,i)=>`
+        <div><div class="ll-plot-label"><b>${i?this._html("Fade out"):this._html("Fade in")}</b><output></output></div>
+        <div class="ll-plot" data-fade-key="${k}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path ${scope==='starter'&&!i?'id="starter-curve"':''}/></svg>
+        <button type="button" role="slider" aria-label="${i?this._html("Fade out"):this._html("Fade in")}" aria-valuemin="0" aria-valuemax="60" class="ll-node" style="bottom:${i?0:100}%"></button></div>
+        <div class="ll-ticks"><span>0 s</span><span></span></div></div>`).join('')}</div>`;
+    },
+    _pointError(model,index,point){
+      const {named,rows}=model;
+      const duplicate=rows.some((p,i)=>i!==index&&p.anchor===point.anchor&&
+        (p.anchor==='clock'?p.time===point.time:p.offset===point.offset)&&p.weekdays.some(d=>point.weekdays.includes(d)));
+      if(duplicate)return this._t("Another period already starts at that time.");
+      if(rows.some((p,i)=>i!==index&&p.name.trim().toLowerCase()===point.name.trim().toLowerCase())||!point.name.trim())
+        return this._t("Choose a unique period name.");
+      if(!named){
+        const times=rows.map((r,i)=>i===index?point.time:r.time);
+        if(!(times[0]<times[1]&&times[1]<times[2]))return this._t("Choose distinct times in day, evening and night order.");
+      }
+      return '';
+    },
+    _commitPoint(model,index,point){
+      const {scope,named,rows}=model,v=this._periodSettings(scope);
+      if(!named&&index>=0){
+        const k=keys[index];
+        v[k+'_start']=point.time+(scope==='starter'?'':':00');
+        v[k+'_brightness']=point.brightness;v[k+'_kelvin']=point.kelvin;
+      }else{
+        const next=rows.slice();
+        if(index<0)next.push(point);else next[index]=point;
+        v.schedule_periods=next;
+        if(!named)v.schedule_interpolation='step';
+        this._chartPage=Math.floor((index<0?next.length-1:index)/6);
+      }
+      this._periodChanged(scope);
+    },
+    _editPoint(model,index,minute,attempt=null,warning=''){
+      const {rows,named,limits,canAdd}=model;
+      if(index<0&&!canAdd)return;
+      const add=index<0,initial=model.at(minute);
+      let n=rows.length+1;
+      while(rows.some(p=>p.name===this._t("Period ")+n))n++;
+      const point=attempt??(add?{name:this._t("Period ")+n,time:clock(minute),category:initial.category,anchor:'clock',
+        offset:0,weekdays:[...week],brightness:initial.brightness,kelvin:initial.kelvin}:{...rows[index]});
+      const dialog=document.createElement('dialog');
+      dialog.className='ll-point-editor';
+      const number=(key,title)=>{
+        if(!limits[key])return '';
+        const [lo,hi]=limits[key];
+        return `<label class="field">${title}<input type="number" required name="${key}" min="${lo}" max="${hi}" value="${clamp(point[key],lo,hi)}"></label>`;
+      };
+      dialog.innerHTML=`<form>
+        <h2>${add?this._html("Add point"):this._html("Edit point")}</h2>
+        <label class="field">${point.anchor==='clock'?this._html("Start time"):this._html("Fallback clock time")}<input type="time" name="time" autofocus required value="${esc(point.time)}"></label>
+        ${add||named?`<label class="field">${this._html("Period name")}<input name="name" required maxlength="60" value="${esc(point.name)}"></label>`:''}
+        <div class="grid cols2">${number('brightness',this._html("Brightness (%)"))}${number('kelvin',this._html("Color temperature (K)"))}</div>
+        ${add?`<p class="hint">${this._html("The new period applies every day. Adjust weekdays and the rule category in the schedule designer.")}</p>`:''}
+        <p role="alert"></p><div class="inline"><button class="btn" type="button">${this._html("Cancel")}</button><button type="submit" class="btn primary">${this._html("OK")}</button></div>
+      </form>`;
+      const form=dialog.querySelector('form');
+      form.querySelector('[role=alert]').textContent=warning;
+      form.querySelector('button').onclick=()=>dialog.close();
+      dialog.onclose=()=>dialog.remove();
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const fields=new FormData(form);
+        point.time=fields.get('time');
+        if(fields.has('name'))point.name=fields.get('name').trim();
+        for(const k of ['brightness','kelvin'])if(fields.has(k))point[k]=Number(fields.get(k));
+        if(add)point.category=model.at(minutes(point.time)).category;
+        const error=this._pointError(model,index,point);
+        if(error){form.querySelector('[role=alert]').textContent=error;return;}
+        dialog.close();
+        this._commitPoint(model,index,point);
+      };
+      this.shadowRoot.append(dialog);
+      dialog.showModal();
+    },
+    _bindDayChart(box){
+      const scope=box.dataset.chart;
+      const refresh=()=>{
+        box.innerHTML=this._chartContent(this._chartModel(scope));
+        this._bindDayChart(box);
+      };
+      box.refresh=refresh;
+      const model=this._chartModel(scope);
+      const add=box.querySelector('[data-point-add]');
+      if(add)add.onclick=()=>{
+        const used=new Set(model.today.map(p=>p.x));
+        let m=720;
+        while(used.has(m)&&used.size<1440)m=(m+1)%1440;
+        this._editPoint(model,-1,m);
+      };
+      const cursor=box.querySelector('.ll-cursor');
+      for(const plot of box.querySelectorAll('[data-track]')){
+        const key=plot.dataset.track,[lo,hi]=model.limits[key];
+        let drag;
+        const minute=e=>{
+          const rect=plot.getBoundingClientRect();
+          return clamp(Math.round((e.clientX-rect.left)*1440/rect.width),0,1439);
+        };
+        function show(t,text){
+          cursor.hidden=false;cursor.style.left=t/14.4+'%';
+          cursor.classList.toggle('ll-left',t>900);
+          cursor.firstElementChild.textContent=text;
+        }
+        plot.onpointerdown=e=>{
+          const node=e.target.closest('[data-node]');
+          if(!node||!e.isPrimary||e.button!==0)return;
+          const i=Number(node.dataset.node);
+          drag={i,x:e.clientX,y:e.clientY,id:e.pointerId,node,point:{...model.rows[i]}};
+          node.setPointerCapture(e.pointerId);
+        };
+        plot.onpointerleave=()=>{if(!drag)cursor.hidden=true;};
+        plot.onpointermove=e=>{
+          const t=minute(e);
+          if(!drag){
+            const p=model.at(t);
+            const label=[clock(t),model.limits.brightness&&p.brightness+'%',model.limits.kelvin&&p.kelvin+' K'].filter(Boolean).join(' · ');
+            show(t,(!e.target.closest('[data-node]')&&model.canAdd?'+ ':'')+label);
+            return;
+          }
+          if(drag.id!==e.pointerId)return;
+          const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+          if(!drag.moved&&Math.hypot(dx,dy)<4)return;
+          drag.moved=true;
+          const {i,point}=drag,original=model.rows[i],rect=plot.getBoundingClientRect();
+          // Ignore small sideways jitter when adjusting a value on touch screens.
+          const x=clamp(minutes(original.time)+(Math.abs(dx)<4?0:Math.round(dx*1440/rect.width)),0,1439);
+          point.time=clock(x);
+          const step=key==='kelvin'?25:1;
+          if(Math.abs(dy)>=4)point[key]=clamp(original[key]-step*Math.round(dy*(hi-lo)/rect.height/step),lo,hi);
+          else point[key]=original[key];
+          const rows=model.rows.slice();rows[i]=point;
+          const updated={...model,...series(rows,model.day,model.linear)};
+          for(const row of box.querySelectorAll('[data-track]')){
+            const k=row.dataset.track,[min,max]=model.limits[k];
+            const node=row.querySelector(`[data-node="${i}"]`);
+            node.style.left=x/14.4+'%';node.style.bottom=clamp((point[k]-min)*100/(max-min),0,100)+'%';
+            row.querySelector('path').setAttribute('d',this._chartPath(updated,k));
+          }
+          show(x,this._pointError(model,i,point)||`${point.time} · ${point[key]}${key==='kelvin'?' K':'%'}`);
+        };
+        plot.onpointercancel=()=>{drag=null;refresh();};
+        plot.onpointerup=e=>{
+          if(!drag||drag.id!==e.pointerId)return;
+          const {i,point,moved}=drag;drag=null;
+          if(!moved)return;
+          const error=this._pointError(model,i,point);
+          if(error){refresh();this._editPoint(model,i,minutes(point.time),point,error);return;}
+          this._commitPoint(model,i,point);
+        };
+        plot.onclick=e=>{
+          const node=e.target.closest('[data-node]');
+          if(node||model.canAdd)this._editPoint(model,node?Number(node.dataset.node):-1,minute(e));
+        };
+      }
+    },
+    _bindFadeChart(box){
+      const scope=box.dataset.fadeChart,v=this._periodSettings(scope);
+      for(const plot of box.querySelectorAll('[data-fade-key]')){
+        const key=plot.dataset.fadeKey,off=key==='fade_out';
+        const field=this.shadowRoot.querySelector(`[${scope==='starter'?'data-start-key':scope==='shared'?'data-preset-field':'data-field'}="${key}"]`);
+        if(!field)continue;
+        const handle=plot.querySelector('button'),unit=plot.parentElement.querySelector('.ll-ticks span:last-child');
+        let span=60;
+        const draw=(value,resize=false)=>{
+          if(resize){
+            const max=Math.max(...['fade_in','fade_out'].map(k=>Number(this._periodSettings(scope)?.[k]??this._defaults[k])||0));
+            span=[5,10,20,30,60].find(x=>x>=max)||60;
+          }
+          const instant=v.fade_strategy==='instant';
+          handle.disabled=instant||field.disabled;
+          const seconds=instant?0:clamp(Number(value)||0,0,60);
+          const x=clamp(seconds*100/span,0,100);
+          handle.style.left=x+'%';
+          handle.setAttribute('aria-valuenow',seconds);
+          handle.setAttribute('aria-valuetext',seconds+' s');
+          plot.parentElement.querySelector('output').textContent=seconds+' s';
+          unit.textContent=span+' s';
+          plot.querySelector('path').setAttribute('d',`M0 ${off?0:100} L${x} ${off?100:0} H100`);
+        };
+        const commit=value=>{
+          field.value=String(clamp(value,0,60));
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+          field.dispatchEvent(new Event('change',{bubbles:true}));
+          box.querySelectorAll('[data-fade-key]').forEach(p=>p.refresh?.());
+        };
+        plot.refresh=()=>draw(field.value,true);
+        field.addEventListener('input',()=>box.querySelectorAll('[data-fade-key]').forEach(p=>p.refresh?.()));
+        handle.onkeydown=e=>{
+          const change={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];
+          if(change){e.preventDefault();commit(Math.round(Number(field.value)*10+change)/10);}
+        };
+        const time=e=>{const r=plot.getBoundingClientRect();return clamp(Math.round(span*10*(e.clientX-r.left)/r.width)/10,0,60);};
+        plot.onpointerdown=e=>{
+          if(handle.disabled||field.disabled||e.button!==0||!e.isPrimary)return;
+          plot.setPointerCapture(e.pointerId);draw(time(e));
+        };
+        plot.onpointermove=e=>{if(plot.hasPointerCapture(e.pointerId))draw(time(e));};
+        plot.onpointerup=e=>{if(plot.hasPointerCapture(e.pointerId))commit(time(e));};
+        plot.onpointercancel=plot.refresh;
+        plot.refresh();
+      }
+    },
+    _bindCharts(){
+      const root=this.shadowRoot;
+      for(const box of root.querySelectorAll('[data-chart]'))this._bindDayChart(box);
+      for(const box of root.querySelectorAll('[data-fade-chart]'))this._bindFadeChart(box);
+      root.querySelectorAll('[data-chart-page]').forEach(button=>button.onclick=()=>{
+        this._chartPage=Number(button.dataset.chartPage);this._render();
+      });
+      if(this._chartSync)return;
+      this._chartSync=e=>{
+        const key=e.target.dataset?.startKey||e.target.dataset?.presetField||e.target.dataset?.field;
+        if(!key)return;
+        if(/^(day|evening|night)_(start|brightness|kelvin)$|^set_color_temperature$/.test(key))
+          root.querySelectorAll('[data-chart]').forEach(box=>box.refresh?.());
+        if(['fade_strategy','fade_in','fade_out'].includes(key))root.querySelectorAll('[data-fade-key]').forEach(plot=>plot.refresh?.());
+      };
+      root.addEventListener('change',this._chartSync);
+    }
+  };
+}

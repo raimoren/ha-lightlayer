@@ -21,7 +21,7 @@ def normalize_schedule(settings):
     periods=settings.get('schedule_periods',[])
     interpolation=settings.get('schedule_interpolation','step')
     if interpolation not in ('step','linear'): raise ValueError('Invalid schedule interpolation')
-    if not isinstance(periods,list) or len(periods)>24: raise ValueError('Use at most 24 lighting periods')
+    if not isinstance(periods,list) or len(periods)>1440: raise ValueError('Use at most 1440 lighting periods')
     result=[]; names=set(); slots=set(); days=set()
     for p in periods:
         if not isinstance(p,dict): raise ValueError('Invalid lighting period')

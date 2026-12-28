@@ -178,6 +178,8 @@ Na kartě světla v přehledu otevřete **Proč tento stav? · Propojení**. Por
 
 ### Diagnostika světla
 
+Správce může na kartě v přehledu otevřít **Diagnostiku světla** nebo v **Nastavení → Diagnostika** vybrat uložené světlo. Časování stisku, odezva výstupů, poslední události a kontrola konfigurace jsou pouze pro čtení. Nové události načtete obnovením. Testy jsou v samostatné části. Pro učení vstupu otevřete nastavení vypínače a vyberte zařízení. Před testem uložte rozpracované změny.
+
 V uloženém světle otevřete **Diagnostika → Diagnostika světla**. Rozsviťte vypínačem, zhasněte a počkejte na ustálení. Vyberte napájenou stmívatelnou žárovku a případně čidlo osvětlenosti poblíž. Zkontrolujte náhled. Opakované rozsvícení může spustit automatizace HA.
 
 Čas posledního stisku běží od přijetí vstupu. Každý samostatný test začíná zhasnutý a měří čas od povelu. Porovnejte přímý povel HA, jas 25 %, podporovanou teplotu bílé, okamžité schéma a případný nativní přechod do deseti sekund. Softwarový nebo vícekrokový přechod posuzujte podle skutečného stisku. HA ON udává horní mez po dokončení služby a ohlášení zapnutí. Lux označuje první pozorovaný nárůst alespoň o 1 lx a 5 % po potvrzení. Výsledek ovlivní pomalé čidlo i další zdroje světla. Pokud zasáhne jiný povel, průvodce ho při obnově nepřepíše.

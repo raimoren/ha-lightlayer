@@ -229,6 +229,26 @@ with sync_playwright() as pw:
     start.click()
     suite.get_by_text('HA ON ≤ 150 ms',exact=False).wait_for()
     suite.locator('#suite-close').click()
+    page.evaluate('''()=>{
+      window.editorBefore=panel._draft;window.previousStep=panel._wizardStep;
+      panel._wizardStep=null;
+      panel._entry.managed_lights=[{key:'office',name:'Office',lights:['light.white'],relay_outputs:[],behaviors:[],rules:[]}];
+      panel._render();
+    }''')
+    page.locator('#settings-nav').evaluate('e=>e.open=true')
+    page.locator('.sidebar [data-action=diagnose]').click()
+    hub=page.locator('[data-diagnostics]')
+    assert 'Read-only checks' in hub.inner_text()
+    starts=page.evaluate("calls.filter(c=>c.action==='start').length")
+    hub.locator('[data-tool=timing]').click()
+    assert suite.locator('#suite-case').input_value()=='timing'
+    assert page.evaluate("calls.filter(c=>c.action==='suite').at(-1).light_key")== "office"
+    suite.locator('#suite-close').click()
+    assert hub.locator('select').input_value()=='office'
+    hub.locator('[data-close]').click()
+    assert page.evaluate("panel._draft===editorBefore&&panel._zoneKey==='room'")
+    assert page.evaluate("calls.filter(c=>c.action==='start').length")==starts
+    page.evaluate("()=>{panel._entry.managed_lights=[];panel._wizardStep=previousStep;panel._render()}")
     # Editor feedback. Preview the policy separately from current registry state.
     page.evaluate("""()=>{
       panel._entry.light_entity_ids={room:'light.virtual'};

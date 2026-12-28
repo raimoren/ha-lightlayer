@@ -263,6 +263,47 @@ with sync_playwright() as pw:
     page.mouse.up()
     assert headings.first.inner_text()!='zone0'
 
+    page.evaluate('localStorage.clear()')
+    page.reload()
+    load_panel()
+    assert not page.locator('[data-action=diagnose]').count()
+    page.evaluate('''()=>{
+      window.oldHass=el._hass;
+      el._hass={...oldHass,user:{is_admin:true},callWS:async m=>{
+        if(m.type==='lightlayer/conflicts')return {status:'available',automations:[
+          {automation:'automation.desk',targets:[{entity:'light.bulb'}]},
+          {automation:'automation.other',targets:[{entity:'switch.relay'}]}]};
+        if(m.type==='lightlayer/activity')return {events:[{zone:'bed',rule:'Desk',event:'rule_triggered'},
+          {zone:'relay',rule:'OtherZone',event:'rule_triggered'}],zones:[]};
+        return oldHass.callWS(m);
+      }};
+      el._render();
+    }''')
+    page.set_viewport_size({'width':320,'height':800})
+    page.locator('[data-action=diagnose][data-key=bed]').first.click()
+    diagnostic=page.locator('[data-diagnostics]')
+    assert diagnostic.locator('select').input_value()=='bed'
+    assert diagnostic.evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+    assert 'Desk' in diagnostic.text_content() and 'OtherZone' not in diagnostic.text_content()
+    diagnostic.locator('[data-scan]').click()
+    assert 'automation.desk' in diagnostic.inner_text() and 'automation.other' not in diagnostic.inner_text()
+    diagnostic.locator('select').select_option('relay')
+    assert 'OtherZone' in diagnostic.text_content()
+    assert not diagnostic.locator('[data-tool=suite]').count()
+    diagnostic.locator('[data-close]').click()
+    page.evaluate("()=>{el._dirty=true;window.lastDraft=el._draft;el._diagnose()}")
+    assert diagnostic.locator('select').input_value()=='relay'
+    assert diagnostic.locator('[data-tool=inputs]').is_disabled()
+    diagnostic.locator('[data-close]').click()
+    assert page.evaluate('el._draft===lastDraft&&el._dirty&&!services.length')
+    page.evaluate("()=>{el._dirty=false;el._diagnose('bed')}")
+    diagnostic.locator('[data-tool=inputs]').click()
+    assert page.evaluate("el._zoneKey==='bed'&&el._mode==='zone'&&!el._learning&&!services.length")
+    page.locator('#lightlayer-inputs').wait_for()
+    page.evaluate('()=>{el._hass=oldHass;el._render()}')
+    page.set_viewport_size({'width':1400,'height':1000})
+    page.set_viewport_size({'width':1400,'height':1000})
+    page.locator('.editor').evaluate('e=>e.scrollTop=0')
     # Household slider survives a fresh HA state while being adjusted, and a
     # deferred commit is rejected if the entity becomes unavailable.
     page.close();page=browser.new_page(viewport={'width':700,'height':650});page.set_default_timeout(10000);page.on('pageerror',lambda e: errors.append(str(e)))

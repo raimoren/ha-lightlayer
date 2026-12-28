@@ -1,5 +1,98 @@
 /* A path is a display projection. Never expand one rule into an execution per action. */
 export function connectionsView(esc,fold){return {
+  _diagnose(key){
+    if(!this._hass?.user?.is_admin||this._busy||this._learning||!this._zones.length||this.shadowRoot.querySelector('[data-diagnostics][open]'))return;
+    const entry_id=this._entryId,dialog=document.createElement('dialog');
+    this._diagnosticSelection??=new Map();
+    const preferred=key||(this._mode==='zone'?this._zoneKey:'')||this._diagnosticSelection.get(entry_id);
+    dialog.className='import-dialog';dialog.dataset.diagnostics='';
+    dialog.setAttribute('aria-labelledby','diagnostic-title');
+    dialog.innerHTML=`<header class="import-header"><h2 id="diagnostic-title">${this._html("Diagnostics")}</h2>
+      <label class="field">${this._html("Light")}<select style="max-width:100%">${this._zones.map(z=>`<option value="${esc(z.key)}" ${preferred===z.key?'selected':''}>${esc(z.name)}</option>`).join('')}</select></label></header>
+      <div class="import-body" style="overflow-wrap:anywhere"></div>
+      <footer class="import-footer"><button class="btn" data-refresh>${this._html("Refresh")}</button><button class="btn" data-close>${this._html("Close")}</button></footer>`;
+    this.shadowRoot.append(dialog);
+    const select=dialog.querySelector('select'),body=dialog.querySelector('.import-body');
+    let revision=0;
+    const current=()=>this._entryId===entry_id&&this._hass?.user?.is_admin&&this._zones.find(z=>z.key===select.value);
+    const blocked=()=>this._dirty||this._sharedDirty||this._visibilityDirty||this._learning||this._busy||this._sceneEdit||this._wizardStep!=null;
+    const refresh=async()=>{
+      const zone=current(),seq=++revision;
+      if(!zone)return dialog.close();
+      this._diagnosticSelection.set(entry_id,zone.key);
+      const live=this._liveData(zone);
+      const tool=(id,title)=>`<button type="button" class="btn" data-tool="${id}" ${blocked()?'disabled':''}>${esc(title)}</button>`;
+      body.innerHTML=`<h3>${this._html("Read-only checks")}</h3>
+        ${this._explainLight(zone,live)}
+        ${live.outputs.map(o=>`<div class="live-detail">${this._haLink(o.id)} · ${esc(this._t(o.state))}</div>`).join('')}
+        <div data-results aria-live="polite">${this._html("Loading…")}</div>
+        <button type="button" class="btn" data-scan>${this._html("Configuration validation")}</button><div data-findings aria-live="polite"></div>
+        <h3>${this._html("Tests and input learning")}</h3>
+        <p class="hint">${this._html("Live tests can change physical lights. Review the plan before starting.")}</p>
+        ${blocked()?`<p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p>`:''}
+        <div class="inline" style="flex-wrap:wrap">${zone.lights?.length?tool('timing',this._t("Light diagnostics"))+tool('suite',this._t("Test scenarios"))+tool('probe',this._t("Test one bulb")):''}
+        ${tool('inputs',this._t("Open switch setup"))}</div>`;
+      body.querySelectorAll('[data-live-action]').forEach(b=>b.replaceWith(b.textContent));
+      const scan=body.querySelector('[data-scan]'),findings=body.querySelector('[data-findings]');
+      scan.onclick=async()=>{
+        scan.disabled=true;
+        try{
+          const data=await this._ws('conflicts',{entry_id});
+          if(seq!==revision||!dialog.open||!current())return;
+          findings.innerHTML=this._diagnosticFindings(data,new Set(live.outputs.map(o=>o.id)));
+        }catch{findings.textContent=this._t("Configuration scan failed");}
+        finally{scan.disabled=false;}
+      };
+      const results=body.querySelector('[data-results]');
+      try{
+        const data=await this._ws('activity',{entry_id});
+        if(seq!==revision||!dialog.open||!current())return;
+        const events=(data.events||[]).filter(e=>e.zone===zone.key).reverse();
+        const zones=(data.zones||[]).filter(z=>z.key===zone.key);
+        results.innerHTML=this._pressTiming(events)+this._outputFeedback(zones,true)+
+          `<details class="card"><summary>${this._html("Activity history")} (${events.length})</summary>
+          ${events.slice(0,30).map(e=>`<div class="live-detail">${esc(new Date(e.at).toLocaleTimeString(this._locale.language))} · ${esc(this._eventTitle(e))} ${esc(e.rule||'')}</div>`).join('')}</details>`;
+      }catch{results.textContent=this._t("Could not load activity.");}
+    };
+    body.onclick=event=>{
+      const button=event.target.closest('button'),zone=current();
+      if(!zone||!button)return;
+      if(button.dataset.moreInfo){
+        const id=button.dataset.moreInfo;
+        dialog.close();
+        this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:id},bubbles:true,composed:true}));
+        return;
+      }
+      const tool=button.dataset.tool;
+      if(!tool||blocked())return;
+      if(tool==='inputs'){
+        dialog.close();
+        this._chooseZone(zone.key);
+        const inputs=this.shadowRoot.getElementById('lightlayer-inputs');
+        if(inputs){inputs.open=true;inputs.scrollIntoView({block:'start'});}
+      }else if(zone.lights?.length){
+        if(tool==='probe')this._probeDialog(zone);
+        else this._suiteDialog(tool==='timing'?'timing':'',zone);
+      }
+    };
+    select.onchange=refresh;
+    dialog.querySelector('[data-refresh]').onclick=refresh;
+    dialog.querySelector('[data-close]').onclick=()=>{dialog.close();dialog.remove();};
+    dialog.onclose=()=>dialog.remove();
+    dialog.showModal();
+    return refresh();
+  },
+  _diagnosticFindings(data,outputs){
+    const paths=(data.paths||[]).filter(p=>outputs.has(p.target));
+    const links=(data.automations||[]).filter(a=>a.targets.some(t=>outputs.has(t.entity))).map(a=>this._haLink(a.automation));
+    const count=(label,n)=>`<div class="live-detail">${esc(label)} · ${n}</div>`;
+    return (data.status==='available'?'':`<p>${this._html("HA automation inspection was incomplete. Other checks remain available.")}</p>`)+
+      count(this._t("Automation candidates"),links.length)+links.join(' ')+
+      count(this._t("Overlapping outputs"),(data.collisions||[]).filter(row=>outputs.has(row.entity)).length)+
+      count(this._t("Unavailable"),(data.unavailable||[]).filter(id=>outputs.has(id)).length)+
+      this._conflictPaths({paths,truncated:data.truncated})+
+      `<p class="hint">${this._html("References can be triggers or conditions. Script and scene paths show possible actions. Dynamic targets and groups may be incomplete.")}</p>`;
+  },
   _conflictPaths(data){
     const paths=(data.paths||[]).filter(p=>p.reason!=='action'||p.path.length>1||!p.path[0].startsWith('automation.'));
     const trace=data.trace_entities||[];

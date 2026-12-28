@@ -1,4 +1,12 @@
 {
+  "Inspect a light or run tests": "Kontrola světla a testy",
+  "Diagnose this light": "Diagnostika světla",
+  "Read-only checks": "Kontroly bez ovládání zařízení",
+  "Tests and input learning": "Testy a učení vstupů",
+  "Live tests can change physical lights. Review the plan before starting.": "Živé testy mohou změnit stav světel. Před spuštěním zkontrolujte plán.",
+  "Open switch setup": "Otevřít nastavení vypínače",
+  "Configuration scan failed": "Kontrola konfigurace se nezdařila",
+  "Loading\u2026": "Načítání…",
   "Why this state? \u00b7 Connections": "Proč tento stav? · Propojení",
   "Requested": "Požadovaný stav",
   "Reported by outputs": "Stav hlášený výstupy",

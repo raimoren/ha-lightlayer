@@ -2,6 +2,7 @@
 
 ## 1.1.1 (unreleased)
 
+- Edit individual sunrise and sunset offsets on the schedule chart and change the time basis of an existing scheme. Solar previews use the Home Assistant location and time zone.
 - Preserve manual scene cancellation across outages. Allow optional restoration of active automatic held scenes without replaying start actions.
 
 ## 1.1.0

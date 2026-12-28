@@ -124,7 +124,7 @@ export function guidedView(esc){return {
     if(a.preset!=='custom')return start+`<p>${this._html("Use this preset as shown or choose Custom to adjust it.")}</p>`+this._schedulePreview(a)+hint;
     return `${start}
       <h3>1 · ${this._html("Schedule settings")}</h3>
-      <div class="grid">${named?'':field('schedule_mode')}${field('profile_apply_mode')}${field('set_color_temperature')}</div>
+      <div class="grid">${named?this._timeBasis(a,'starter'):field('schedule_mode')}${field('profile_apply_mode')}${field('set_color_temperature')}</div>
       ${this._luxFields(a,'starter')}
       ${!named&&a.schedule_mode.startsWith('sun')?`<p class="hint">${this._html("Clock times are also used as fallback when the sun entity is unavailable.")}</p>`:''}
       <h3>2 · ${this._html("Brightness and temperature")}</h3>

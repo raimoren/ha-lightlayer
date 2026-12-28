@@ -97,14 +97,42 @@ def ha_solar(hass, anchor, date):
     try:
         from homeassistant.helpers.sun import get_astral_event_date
         return get_astral_event_date(hass,anchor,date)
-    except (ImportError, ValueError, AttributeError):
+    except (ImportError, ValueError, AttributeError, KeyError):
         return None
+
+
+def solar_calendar(hass):
+    """Provide the next week plus adjacent dates for offset and midnight previews."""
+    from homeassistant.util import dt as dt_util
+    now = dt_util.now()
+    days = []
+    for delta in range(-2, 9):
+        date = now.date() + timedelta(days=delta)
+        day = {'date': date.isoformat()}
+        for anchor in ('sunrise', 'sunset'):
+            at = ha_solar(hass, anchor, date)
+            if at is not None and at.tzinfo is not None:
+                day[anchor] = int(at.timestamp() * 1000)
+        days.append(day)
+    return {'weekday': now.weekday(), 'zone': str(now.tzinfo), 'days': days}
 
 
 def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=None, hass=None, lux_period=None):
     from .logic import get_profile_name
     periods=settings.get('schedule_periods') or []
     if not periods:
+        if sun_above is None and settings.get('schedule_mode') in ('sun','sun_binary') and solar:
+            dawn = solar('sunrise', now.date())
+            dusk = solar('sunset', now.date())
+            if dawn and dusk and dawn.tzinfo and dusk.tzinfo and now.tzinfo:
+                sun_above = dawn.timestamp() <= now.timestamp() < dusk.timestamp()
+        # Use the same sunset boundary as the editor, including winter sunsets
+        # before the fallback evening time. A live above-horizon signal wins.
+        if settings.get('schedule_mode') == 'sun' and sun_above is False and solar:
+            sunset = solar('sunset', now.date())
+            if sunset and sunset.tzinfo and now.tzinfo:
+                evening = sunset.astimezone(now.tzinfo).strftime('%H:%M')
+                settings = dict(settings, evening_start=evening)
         name = lux_period or illuminance_period(settings, hass) or get_profile_name(settings,now,sun_above=sun_above)
         return Resolved(name.title(),name,int(settings[f'{name}_brightness']),int(settings[f'{name}_kelvin']))
     events = _schedule_events(periods, now, solar)

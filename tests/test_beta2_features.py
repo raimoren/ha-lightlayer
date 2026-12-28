@@ -49,6 +49,13 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual((result.category,result.brightness),('night',50))
         self.assertEqual(category_values(v,'night'),(10,3000))
 
+    def test_missing_sun_entity_uses_controller_astronomy(self):
+        now=datetime(2026,12,14,8,tzinfo=timezone.utc)
+        solar=lambda anchor,day: datetime.combine(day,datetime.min.time(),timezone.utc)+timedelta(hours=9 if anchor=='sunrise' else 17)
+        settings=dict(DEFAULTS,schedule_mode='sun_binary')
+        self.assertEqual(resolve_schedule(settings,now,solar=solar).category,'night')
+        self.assertEqual(resolve_schedule(settings,now,solar=lambda *_:None).category,'day')
+
     def test_solar_offset_and_fallback(self):
         v=self.settings([period('Sunset','18:00',35,'evening',anchor='sunset',offset=-30),period('Morning','07:00',80)])
         now=datetime(2026,12,14,16,30,tzinfo=timezone.utc)

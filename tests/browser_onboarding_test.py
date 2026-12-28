@@ -129,6 +129,18 @@ with sync_playwright() as pw:
         assert not point.count()
         assert chart('brightness').locator(f'[data-node][title*="{expected}"]').count()==1
     assert page.evaluate('panel._starter().schedule_periods.map(p=>p.offset)')==[0,0,0,70,-30]
+    page.locator('[data-season]').select_option('auto')
+    node=chart('brightness').locator('[data-node="3"]')
+    node.press('Enter')
+    point.locator('[name=anchor]').select_option('daylight')
+    point.locator('[name=percent]').fill('50')
+    point.locator('[name=winter-brightness]').fill('100')
+    point.locator('[name=summer-brightness]').fill('40')
+    point.locator('button[type=submit]').click()
+    assert '12:00' in node.get_attribute('title') and '85 %' in node.get_attribute('title')
+    page.locator('[data-season]').select_option('summer')
+    assert '40 %' in node.get_attribute('title')
+    page.locator('[data-season]').select_option('off')
     basis=page.locator('[data-basis=starter]')
     basis.select_option('fixed')
     assert page.evaluate("panel._starter().schedule_periods.every(p=>p.anchor==='clock')")

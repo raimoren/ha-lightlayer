@@ -1706,7 +1706,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       v[x.dataset.luxField]=x.type==='number'&&x.value!==''?Number(x.value):x.value;
       this._periodChanged(scope);
     }));
-    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;
+    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];if(x.dataset.periodField==='anchor'&&p.anchor!==x.value){
+        if(x.value==='daylight'){
+          const [h,m]=this._resolvedClock(p).split(':').map(Number);
+          p.offset=this._dayPercent(h*60+m);
+        }else if(p.anchor==='daylight')p.offset=0;
+      }
+      p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;
       if(x.dataset.periodField==='time')this._showPeriod(v.schedule_periods,Number(x.dataset.period));
     }this._periodChanged(scope);}));
     if(!this._scheduleDayListener){this._scheduleDayListener=e=>{const x=e.target;if(x.matches('[data-schedule-day]')){this._scheduleDay=Number(x.value);this._render();}};this.shadowRoot.addEventListener('change',this._scheduleDayListener);}
@@ -2269,7 +2275,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='new-preset'){
       const sourceZone=this._zones.find(z=>z.key===this._zoneKey);
       const settings={};for(const k of ['schedule_sensor','schedule_low','schedule_high','schedule_margin','schedule_mode','profile_apply_mode','day_start','day_brightness','day_kelvin','evening_start','evening_brightness','evening_kelvin','night_start','night_brightness','night_kelvin','fade_in','fade_out','delay_ms','fade_strategy','reverse_off'])settings[k]=sourceZone?.[k]??this._defaults[k];
-      const initialZone=[];settings.schedule_colors=this._clone(sourceZone?.schedule_colors||{});settings.schedule_periods=this._clone(sourceZone?.schedule_periods||[]);settings.schedule_interpolation=sourceZone?.schedule_interpolation||'step';settings.set_color_temperature=sourceZone?.set_color_temperature??true;
+      const initialZone=[];settings.schedule_season=sourceZone?.schedule_season||"off";settings.schedule_colors=this._clone(sourceZone?.schedule_colors||{});settings.schedule_periods=this._clone(sourceZone?.schedule_periods||[]);settings.schedule_interpolation=sourceZone?.schedule_interpolation||'step';settings.set_color_temperature=sourceZone?.set_color_temperature??true;
       this._sharedProfiles.push({id:'',name:this._t("New lighting scheme"),targets:initialZone,settings});
       this._editPreset=this._sharedProfiles.length-1;this._markSharedDirty();this._render();return;}
     if(action==='edit-preset'){this._editPreset=Number(button.dataset.index);this._render();return;}

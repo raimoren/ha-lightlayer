@@ -333,7 +333,7 @@ export function guidedView(esc){return {
     const target=button.closest('.named-schedule').querySelector('[data-effective-preview]');
     button.disabled=true;
     try{
-      const data=await this._ws('effective_day',{entry_id:this._entryId,weekday:Number(button.dataset.day),schedule:JSON.parse(button.dataset.plan)});
+      const data=await this._ws('effective_day',{...(this._previewCalendar?{date:this._previewCalendar.days[2].date}:{}),entry_id:this._entryId,weekday:Number(button.dataset.day),schedule:JSON.parse(button.dataset.plan)});
       if(!target.isConnected)return;
       const bulbs=button.dataset.bulbs==='1',x=t=>30+t/data.seconds*600;
       const label=r=>[r.name,bulbs?r.brightness+'%':'',bulbs?r.kelvin+' K':'',r.fallback?this._t("Fallback time"):''].filter(Boolean).join(' · ');

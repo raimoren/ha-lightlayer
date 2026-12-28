@@ -41,9 +41,11 @@ def normalize_schedule(settings):
         name=p.get('name',''); category=p.get('category','day'); anchor=p.get('anchor','clock'); clock=p.get('time',''); offset=p.get('offset',0); weekdays=p.get('weekdays',list(range(7)))
         if not isinstance(name,str) or not name.strip() or len(name)>60 or name.strip().casefold() in names: raise ValueError('Lighting period names must be distinct and nonempty')
         names.add(name.strip().casefold())
-        if category not in ('day','evening','night') or anchor not in ('clock','sunrise','sunset'): raise ValueError('Invalid period category or time anchor')
+        if category not in ('day','evening','night') or anchor not in ('clock','sunrise','sunset','daylight'): raise ValueError('Invalid period category or time anchor')
         if not isinstance(clock,str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',clock): raise ValueError('A valid fallback HH:MM is required for every period')
         if type(offset) is not int or not -180<=offset<=180: raise ValueError('Solar offset must be -180 to 180 minutes')
+        if anchor == 'daylight' and not 0 <= offset <= 100:
+            raise ValueError('Daylight percentage must be between 0 and 100')
         if not isinstance(weekdays,list) or not weekdays or any(type(d) is not int or d not in range(7) for d in weekdays) or len(set(weekdays))!=len(weekdays): raise ValueError('Select valid weekdays')
         b,k=p.get('brightness'),p.get('kelvin')
         if type(b) is not int or not 1<=b<=100 or type(k) is not int or not 1800<=k<=10000: raise ValueError('Invalid period brightness or temperature')
@@ -52,11 +54,27 @@ def normalize_schedule(settings):
             if slot in slots: raise ValueError('Duplicate period start on the same weekday')
             slots.add(slot); days.add(d)
         result.append(dict(name=name.strip(),category=category,anchor=anchor,time=clock,offset=offset,weekdays=sorted(weekdays),brightness=b,kelvin=k))
+        for season in ('winter', 'summer'):
+            if season not in p:
+                continue
+            values = p[season]
+            if not isinstance(values, dict) or set(values) - {'brightness', 'kelvin'}:
+                raise ValueError('Invalid seasonal overrides')
+            for field, value in values.items():
+                low, high = (1, 100) if field == 'brightness' else (1800, 10000)
+                if type(value) is not int or not low <= value <= high:
+                    raise ValueError('Invalid seasonal value')
+            result[-1][season] = dict(values)
         if 'rgb' in p:
             _color(p['rgb'])
             result[-1]['rgb'] = p['rgb']
     if periods and days!=set(range(7)): raise ValueError('Include at least one period for every weekday')
     normalized = {'schedule_periods':result,'schedule_interpolation':interpolation}
+    mode = settings.get('schedule_season', 'off')
+    if mode not in ('off', 'winter', 'summer', 'auto'):
+        raise ValueError('Invalid seasonal mode')
+    if 'schedule_season' in settings:
+        normalized['schedule_season'] = mode
     colors = settings.get('schedule_colors', {})
     if not isinstance(colors, dict) or type(colors.get('enabled', False)) is not bool:
         raise ValueError('Invalid schedule colors')
@@ -126,10 +144,10 @@ def ha_solar(hass, anchor, date):
         return None
 
 
-def solar_calendar(hass):
+def solar_calendar(hass, reference=None):
     """Provide the next week plus adjacent dates for offset and midnight previews."""
     from homeassistant.util import dt as dt_util
-    now = dt_util.now()
+    now = reference or dt_util.now()
     days = []
     for delta in range(-2, 9):
         date = now.date() + timedelta(days=delta)
@@ -161,7 +179,7 @@ def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=Non
         name = lux_period or illuminance_period(settings, hass) or get_profile_name(settings,now,sun_above=sun_above)
         return Resolved(name.title(),name,int(settings[f'{name}_brightness']),int(settings[f'{name}_kelvin']),
                         rgb=_scheduled_rgb(settings, settings.get('schedule_colors', {}), name))
-    events = _schedule_events(periods, now, solar)
+    events = _schedule_events(periods, now, solar, settings.get('schedule_season'))
     t=now.timestamp(); past=[e for e in events if e[0]<=t]; future=[e for e in events if e[0]>t]
     if not past or not future:
         # Valid schedules cover every weekday; defensive fallback.
@@ -187,28 +205,60 @@ def category_values(settings, category):
     return int(settings[f'{category}_brightness']),int(settings[f'{category}_kelvin'])
 
 
-def _schedule_events(periods, now, solar):
+def _seasonal(point, weight):
+    if weight is None or not ('winter' in point or 'summer' in point):
+        return point
+    result = dict(point)
+    for field in ('brightness', 'kelvin'):
+        low = point.get('winter', {}).get(field, point[field])
+        high = point.get('summer', {}).get(field, point[field])
+        result[field] = math.floor(low + (high - low) * weight + .5)
+    return result
+
+
+def _schedule_events(periods, now, solar, mode=None):
     """Use exactly the same instants and ordering in the editor and runtime."""
     events=[]
     # Offset +/-3h can cross midnight; cover days on both sides.
-    solar_cache={}
+    proportional = any(p['anchor'] == 'daylight' for p in periods)
     for delta in range(-2,3):
         date=now.date()+timedelta(days=delta)
+        cache = {}
+        def epoch(anchor):
+            if anchor not in cache:
+                event = solar(anchor, date) if solar else None
+                cache[anchor] = int(event.timestamp()*1000) if event and event.tzinfo else None
+            return cache[anchor]
+
+        duration = None
+        weight = {'winter': 0, 'summer': 1}.get(mode)
+        if proportional or mode == 'auto':
+            rise, setting = epoch('sunrise'), epoch('sunset')
+            if rise is not None and setting is not None and setting > rise:
+                duration = setting - rise
+                if mode == 'auto':
+                    weight = max(0, min(1, (duration / 3600000 - 8) / 8))
         for i,p in enumerate(periods):
             if date.weekday() not in p['weekdays']: continue
             h,m=map(int,p['time'].split(':'))
             stamp=datetime.combine(date,datetime.min.time(),tzinfo=now.tzinfo).replace(hour=h,minute=m)
             note=''
             if p['anchor']!='clock':
-                key=(p['anchor'],date)
-                if key not in solar_cache: solar_cache[key]=solar(*key) if solar else None
-                found=solar_cache[key]
-                if found is not None and found.tzinfo is not None:
-                    stamp=(found+timedelta(minutes=p['offset'])).astimezone(now.tzinfo)
+                if p['anchor'] == 'daylight' and duration and p['offset'] in (0, 100):
+                    at = rise if p['offset'] == 0 else setting
+                elif p['anchor'] == 'daylight':
+                    # Use elapsed time, round once to the editor's minute grid.
+                    at = ((rise * 100 + duration * p['offset'] + 3000000) // 6000000
+                          * 60000) if duration else None
+                else:
+                    found = epoch(p['anchor'])
+                    at = found + p['offset'] * 60000 if found is not None else None
+                if at is not None:
+                    stamp = datetime.fromtimestamp(at / 1000, now.tzinfo)
                 else:
                     note='Solar time unavailable; using configured fallback clock time'
             # Timestamp comparison across DST folds, deterministic ties by list order.
-            events.append((stamp.timestamp(),i,p,note))
+            events.append((stamp.timestamp(),i,_seasonal(p, weight),note))
     events.sort(key=lambda e:(e[0],e[1]))
     return events
 
@@ -231,7 +281,7 @@ def effective_day(raw, now, weekday, solar):
         if key not in cache:
             cache[key] = solar(anchor,date)
         return cache[key]
-    events = _schedule_events(periods, start, lookup)
+    events = _schedule_events(periods, start, lookup, settings.get('schedule_season'))
     first, last = start.timestamp(), end.timestamp()
     rows = []
     upcoming = None

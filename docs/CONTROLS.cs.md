@@ -223,3 +223,9 @@ Při úplné obnově zálohy vyberte náhradní místnosti i pro scény a oblíb
 ## Obnova scén
 
 Ručně ukončená scéna se při výpadku projektoru znovu nespustí, dokud projektor neoznámí jiný stav a potom znovu aktivní stav. Obnovení dříve aktivní automatické scény po restartu je volitelné pro trvale držené scény. Při obnovení se neopakuje spouštěcí automatizace.
+
+### Délka dne a roční období
+
+V návrháři období můžete pro každý bod vybrat **Délka dne (%)**. Východ odpovídá 0 %, polovina dne 50 % a západ 100 %. Vodorovným přetažením měníte procento. Vnitřní body se zaokrouhlují na minutu. Zvolte datum náhledu a zkontrolujte krátký den. Upozornění porovnává pořadí se dnem od 04:00 do 20:00. Při shodném okamžiku rozhoduje poslední zadaný bod. Původní časy a posuny zůstanou zachované.
+
+**Sezónní hodnoty** sdílejí jednu osu. Zvolte ručně zimu nebo léto, případně plynulý přechod podle délky dne (do 8 hodin zima, od 16 hodin léto). V dialogu bodu upravíte obě sezóny. Prázdná pole přebírají základní hodnotu. Pokud chybí údaje o slunci, platí záložní čas a automatický režim použije základní hodnoty. Tato volba neměří osvětlenost v luxech.

@@ -73,7 +73,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_panel_data, ws_light_preset, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_preview_sun, ws_panel_data, ws_light_preset, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -219,6 +219,31 @@ def ws_area_assignments(hass,connection,msg):
     connection.send_result(msg['id'],{'areas':[{'id':a.id,'name':a.name} for a in areas],
           'entries':[{'id':e.entry_id,'entity_areas':{z['key']:_zone_entity_area(hass,e.entry_id,z['key'])
                      for z in _channels(e)}} for e in entries]})
+
+
+def _preview_date(value):
+    from datetime import date
+    from homeassistant.util import dt as dt_util
+    now = dt_util.now()
+    if not value:
+        return now
+    day = date.fromisoformat(value)
+    if not 1971 <= day.year <= 2099:
+        raise ValueError('Choose a date between 1971 and 2099')
+    return now.replace(year=day.year, month=day.month, day=day.day, hour=0,
+                       minute=0, second=0, microsecond=0, fold=0)
+
+
+@websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/preview_sun',
+                                  vol.Required('date'): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_preview_sun(hass, connection, msg):
+    from .schedule import solar_calendar
+    try:
+        connection.send_result(msg['id'], solar_calendar(hass, _preview_date(msg['date'])))
+    except ValueError as exc:
+        connection.send_error(msg['id'], 'invalid_date', str(exc))
 
 
 @websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/panel_data'})
@@ -2501,7 +2526,7 @@ async def ws_save_zone(hass, connection, msg):
         if 'create_scheme' in msg:
             if msg.get('light_key') or msg.get('profile_id') != '':
                 raise ValueError('Create a scheme only for a new light with custom settings')
-            fields = (*PROFILE_FIELDS, 'schedule_periods', 'schedule_colors', 'schedule_interpolation', 'set_color_temperature')
+            fields = (*PROFILE_FIELDS, 'schedule_periods', 'schedule_season', 'schedule_colors', 'schedule_interpolation', 'set_color_temperature')
             profiles = normalize_shared_profiles([*profiles, {
                 'name': msg['create_scheme'], 'targets': [values['key']],
                 'settings': {k: values[k] for k in fields if k in values},
@@ -3587,18 +3612,17 @@ async def ws_probe(hass, connection, msg):
 
 
 @websocket_api.websocket_command({
-    vol.Required('type'): f'{DOMAIN}/effective_day',
+    vol.Required('type'): f'{DOMAIN}/effective_day', vol.Optional('date'): str,
     vol.Required('entry_id'): str, vol.Required('weekday'): int,
     vol.Required('schedule'): dict,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_effective_day(hass, connection, msg):
-    from homeassistant.util import dt as dt_util
     from .schedule import effective_day, ha_solar
     try:
         _get_entry(hass, msg['entry_id'])
-        result = effective_day(msg['schedule'], dt_util.now(), msg['weekday'],
+        result = effective_day(msg['schedule'], _preview_date(msg.get('date')), msg['weekday'],
                                lambda anchor, date: ha_solar(hass, anchor, date))
         connection.send_result(msg['id'], result)
     except (ValueError, TypeError) as exc:

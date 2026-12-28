@@ -2,9 +2,17 @@
 export const STYLES = `
 .ll-week{display:grid;gap:8px;margin:0 0 16px;min-width:0}
 .ll-week .inline{flex-wrap:wrap;gap:6px}
-.ll-week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;max-width:500px}
+.ll-week .ll-schedule{display:grid;gap:3px;text-align:left;border-left:4px solid var(--tab-color);overflow-wrap:anywhere;white-space:normal;max-width:100%}
+.ll-schedule small{font-size:12px;color:var(--secondary-text-color);font-weight:400}
+.ll-legend span:before{content:"";display:inline-block;width:25px;border-top:2px dashed var(--tab-color);margin-right:5px;vertical-align:middle}
+.ll-legend span.current:before{border-top-style:solid}
+.ll-plot .ll-overlay{stroke-width:2;stroke-dasharray:6 4;opacity:.85}
+.ll-color-row{position:absolute;height:7px;left:0;right:0;border-left:6px solid;pointer-events:none}
+.ll-week [data-comparison],.ll-legend span{overflow-wrap:anywhere;min-width:0;font-variant-numeric:tabular-nums}
+.ll-point-editor [data-transfer][hidden]{display:none}
+.ll-copy-days .btn{font-size:13px;padding:5px 3px;white-space:normal}
 .ll-week .btn{min-height:36px;font-size:13px;padding:5px 9px}
-.ll-week-days .btn{min-width:0;padding:5px 0}
+
 .ll-week .btn[aria-pressed=true]{border-color:var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 18%,transparent);font-weight:700;box-shadow:inset 0 -2px var(--primary-color,#03a9f4)}
 .ll-week .hint{margin:0}
 .ll-copy-days{border:1px solid var(--lightlayer-line);border-radius:10px;margin:12px 0;padding:8px;min-width:0}

@@ -316,8 +316,8 @@ In **New scene**, select the scope and a starting preset. Check the per-output s
 
 ### Editing weekdays
 
-Select **Every day**, **Workdays** (Monday to Friday) or **Weekend** above the chart. Choose one day to edit it separately. To edit Tuesday and Thursday together, choose Tuesday, select **Custom**, then add Thursday. Selecting days alone does not change the schedule.
+Each weekday belongs to exactly one tab. Choose **Add schedule**, select a source and pick the weekend, workdays or individual days. A copy keeps solar rules, colors and seasonal values. Edit points on the active tab by dragging or expand **Schedule points** for exact values.
 
-A shared point splits when you change it for a subset of its days. Other days retain the old point. When schedules differ, the chart shows the indicated day. New points apply to the selection. Existing points affect only selected days that use them. Expand **Advanced** under a point to change its weekday assignment directly. Each day needs at least one point.
+Use **⋯** to rename, duplicate or reassign days. Choose a destination for days you remove. **Merge and remove** replaces the active schedule with the destination schedule. Save the scheme or light to keep your changes.
 
-Use **Copy day…** to replace the checked days with the source schedule. The copy keeps solar rules, colors and seasonal values. Save the scheme or light to keep your changes. The solar preview date never changes the editing selection. Interpolation, season mode, color control and transitions are shared across the week. Sensor-driven periods use one set of thresholds until you switch to named periods.
+Turn on **Compare schedules**. The legend identifies the preview day for each schedule. Only the solid line has draggable points. Hover for values at a common time. Interpolation, season mode, color control and transitions are shared across the week. Sensor thresholds remain common until you switch to named periods.

@@ -70,6 +70,37 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await module.async_migrate_entry(h,h.entry))
         h.config_entries.async_update_entry.assert_not_called();self.assertEqual(h.entry.data,previous())
 
+    async def test_pause_actions_use_core_validation_and_light_targets(self):
+        import importlib.util
+        import sys
+        from test_runtime import ROOT
+
+        with patch.dict(sys.modules, {'voluptuous': None}):
+            register = Mock()
+            mod('homeassistant.helpers.service', async_register_platform_entity_service=register)
+            mod('homeassistant.components.panel_custom', async_register_panel=AsyncMock())
+            mod('homeassistant.components.http', StaticPathConfig=Mock())
+            validators = mod('probatio', Optional=lambda key, **kw: key, In=tuple,
+                             All=lambda *args: args, Range=lambda **kw: kw)
+            spec = importlib.util.spec_from_file_location('lightlayer_runtime_test.integration_entry', ROOT/'__init__.py', submodule_search_locations=None)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            h = FakeHA()
+            h.http = SimpleNamespace(async_register_static_paths=AsyncMock())
+            with patch.object(module, 'register_ws'), patch.object(module, 'register_registry_sync'):
+                self.assertTrue(await module.async_setup(h, {}))
+            self.assertIs(module.vol, validators)
+            actions = {call.args[2]: call.kwargs for call in register.call_args_list}
+            for name in ('pause_automation', 'resume_automation'):
+                action = actions[name]
+                self.assertEqual(action['entity_domain'], 'light')
+                self.assertEqual(action['func'], 'async_' + name)
+                self.assertTrue(callable(getattr(SmartZone, action['func'])))
+                self.assertEqual(action['schema']['scope'], ('both', 'occupancy', 'scheme'))
+            self.assertEqual(actions['pause_automation']['schema']['duration'], (int, {'min':0, 'max':86400}))
+            self.assertNotIn('duration', actions['resume_automation']['schema'])
+            h.services.async_call.assert_not_called()
+
     async def test_preview_domain_guard_blocks_setup_before_forwarding(self):
         from lightlayer_runtime_test.migration import PREVIEW_DOMAIN, preview_entry_exists
         from lightlayer_runtime_test.logic import managed_output_conflicts

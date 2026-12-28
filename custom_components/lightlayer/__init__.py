@@ -9,6 +9,11 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+try:
+    import probatio as vol
+except ImportError:
+    import voluptuous as vol
+
 from homeassistant.components import panel_custom
 from homeassistant.components.http import StaticPathConfig
 
@@ -34,7 +39,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     from homeassistant.helpers.service import async_register_platform_entity_service
     for name,method in (('resume_scheme','async_resume_scheme'),('cancel_timed_off','async_cancel_timed_off')):
         async_register_platform_entity_service(hass,DOMAIN,name,entity_domain='light',schema={},func=method)
-    import voluptuous as vol
     for action in ('pause_automation', 'resume_automation'):
         schema = {vol.Optional('scope', default='both'): vol.In(('both', 'occupancy', 'scheme'))}
         if action == 'pause_automation':

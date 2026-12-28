@@ -14,10 +14,7 @@ Máte na stropě tři chytré žárovky a ve zdi vypínač s relé? V LightLayer
 
 **Home Assistant 2026.12.0 nebo novější** · čeština a angličtina · [Apache 2.0](../LICENSE) · [Licence a závislosti](LICENSING.md)
 
-| Verze | Kdy ji zvolit |
-| --- | --- |
-| [Stabilní 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) | Pro běžný provoz ponechte v Marketplace vypnuté **Pre-release**. [Návod pro 1.0.1](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1/docs/README.cs.md) |
-| [1.1.0 RC12](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc12) | K vyzkoušení novinek zapněte **Pre-release** a vyberte `v1.1.0rc12`. Předem si přečtěte [známé chyby](RELEASE_NOTES.md#known-issues). |
+**[Stabilní verze 1.1.0](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0)** · [Úpravy v grafu](CONTROLS.cs.md#úpravy-v-grafu) · [Známé chyby](RELEASE_NOTES.md#known-issues)
 
 ## Co najdete ve verzi 1.1.0
 
@@ -32,9 +29,9 @@ Snímky obrazovky ukazují RC11 s ukázkovými zařízeními.
 - **Scény** mohou platit pro celý byt, místnosti i vybraná světla. Přetažením určíte, která scéna má při překryvu přednost. [Příklad s projektorem](CONTROLS.cs.md)
 - **Nastavení → Entity LightLayeru** spravuje entity vytvořené integrací. Viditelnost původních fyzických zařízení se nastavuje zvlášť.
 
-## První spuštění v RC12
+## První spuštění v 1.1.0
 
-1. V průvodci vyberte zálohu JSON nebo začněte s novým nastavením. Průvodce lze znovu otevřít přes **Nastavení → Průvodce nastavením**.
+1. V průvodci vyberte zálohu JSON nebo začněte s novým nastavením. Na prázdném přehledu otevřete průvodce vedle záloh nebo přes **Nastavení → Průvodce nastavením**.
 2. Vyberte viditelnost fyzických entit a způsob aktualizace předvoleb vypínačů. Než vše vyzkoušíte, ponechte původní entity viditelné.
 3. Na stránce **První světelný profil** vyberte předvolbu místnosti. Pro úpravy zvolte **Vlastní**. Hodnoty z předvolby vám zůstanou jako výchozí. Můžete také vybrat existující sdílené schéma.
 4. Vyberte časový základ, nastavte jas a teplotu světla a vyzkoušejte náhled přechodů. Pro opakované použití vyplňte jméno nového sdíleného schématu. Dokončete přidání světla a uložte ho.
@@ -67,11 +64,9 @@ Pouze při první instalaci otevřete **Nastavení → Zařízení a služby →
 
 Pokud se u nejnovější verze stále zobrazuje krátký identifikátor commitu nebo narazíte na chybu 404, v nabídce repozitáře v Marketplace zvolte **Refresh information**. Podrobnosti najdete v [návodu k aktualizaci](UPGRADE.md).
 
-**Novinky v 1.0.1.** Vyzkoušejte probouzení přímo na světle, [zhasnutí po akci HA](CONTROLS.cs.md#zhasnutí-po-akci-ha), lepší kontrolu stavu žárovek a nastavení profilu hned při rozsvícení. Před návratem na 1.0.0 postupujte podle [návodu k aktualizaci](UPGRADE.md).
-
 ### Ruční instalace
 
-Stáhněte [lightlayer_v1.0.1_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.1/lightlayer_v1.0.1_install.zip) a ověřte [kontrolní součet SHA-256](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.1/lightlayer_v1.0.1_install.zip.sha256). Archiv rozbalte a zkopírujte pouze složku `custom_components/lightlayer/` do složky `custom_components/` v konfiguraci HA. Po restartu pokračujte konfigurací podle kroku 2 výše. Pokud ještě používáte původní integraci `smart_light_controller`, řiďte se [návodem k migraci](UPGRADE.md).
+Stáhněte [lightlayer_v1.1.0_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.0/lightlayer_v1.1.0_install.zip) a ověřte [kontrolní součet SHA-256](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.0/lightlayer_v1.1.0_install.zip.sha256). Archiv rozbalte a zkopírujte pouze složku `custom_components/lightlayer/` do složky `custom_components/` v konfiguraci HA. Po restartu pokračujte konfigurací podle kroku 2 výše. Pokud ještě používáte původní integraci `smart_light_controller`, řiďte se [návodem k migraci](UPGRADE.md).
 
 Marketplace automaticky stahuje samostatný balíček `lightlayer.zip`. GitHub počítá stažení každého souboru včetně aktualizací a opakovaných pokusů. LightLayer žádné údaje o instalaci neodesílá.
 

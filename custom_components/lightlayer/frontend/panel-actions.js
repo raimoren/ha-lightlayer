@@ -512,6 +512,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${d.duration_mode==='timer'?`<label class="field">${this._html("Duration (s)")}<input type="number" min="1" max="86400" data-plan-field="seconds" value="${esc(d.seconds)}"></label>`:''}
       ${d.duration_mode!=='once'?field('finish',this._t("When the scene ends"),[['restore',this._t("Restore previous state")],['profile',this._t("Current lighting profile")],['off',this._t("Turn off")],['release',this._t("Leave unchanged")]]):''}</div>
       <details id="scene-automation" ${d.source||d.on_start||d.on_end?'open':''}><summary>${this._html("Scene automation")}</summary>
+      ${d.duration_mode!=='once'?`<label class="inline"><input type="checkbox" data-plan-field="expose_switch" ${d.expose_switch?'checked':''}>${this._html("Expose a scene switch in Home Assistant")}</label>`:''}
       <p class="hint">${this._html("Start when the entity enters this state. Stop when it leaves. Unknown and unavailable states are ignored.")}</p>
       <div class="grid">${entity('source',this._t("Follow entity"))}
       ${field('source_mode',this._t("Activation"),[['edge',this._t("On entering the state")],['follow',this._t("Also match when linked")],['restore',this._t("Also restore active held scenes after restart")]])}<label class="field">${this._html("Active state")}<input data-plan-field="match" value="${esc(d.match)}"></label>
@@ -584,14 +585,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }else if(key){
       const row=x.closest('[data-plan-default]')?d.default:id?v.outputs[id]:v||d;
       if(row!==d)delete row.captured;
-      row[key]=x.type==='number'?x.valueAsNumber:x.value.trim();
+      row[key]=x.type==='checkbox'?x.checked:x.type==='number'?x.valueAsNumber:x.value.trim();
       if(key==='mode'&&row.mode==='rgb')row.rgb??='#7852cc';
       if(key==='preset'){
         if(d.scope!=='custom')d.default=this._sceneDefaults({lights:this._zones.filter(a=>this._inSceneScope(a,d.scope)).flatMap(a=>a.lights||[])});
         for(const a of this._zones)if(d.targets[a.key]&&this._inSceneScope(a,d.scope))d.targets[a.key]=this._sceneDefaults(a);
       }
       if(key==='source'&&d.source&&d.duration_mode==='once')d.duration_mode='hold';
-      if(key==='duration_mode'&&d.duration_mode==='once')d.source='';
+      if(key==='duration_mode'&&d.duration_mode==='once'){d.source='';d.expose_switch=false;}
     }else return;
     this._sceneResult=null;
     this.shadowRoot.querySelector('[data-scene-result]')?.remove();
@@ -1283,17 +1284,31 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }catch{if(restore)return false;}
     return saved;
   },
+  _backupRooms(backup){
+    const scenes=new Map();
+    for(const scene of backup.room_scenes||[]){
+      const scope=Array.isArray(scene.scope)?scene.scope:[scene.scope];
+      const ids=scope.filter(s=>typeof s==='string'&&s.startsWith('area:')).map(s=>s.slice(5));
+      for(const id of [...ids,...(scene.favorites||[])]){
+        if(!scenes.has(id))scenes.set(id,new Set());
+        scenes.get(id).add(scene.name);
+      }
+    }
+    const ids=new Set([...backup.managed_lights.map(z=>z.area_id).filter(Boolean),...scenes.keys()]);
+    return {ids,scenes};
+  },
   _restoreOptions(p){
     if(p.backup.controller_backup!==1||!p.preview.full_revision)return '';
     const removed=p.preview.existing_keys.filter(k=>!p.backup.managed_lights.some(z=>z.key===k));
     const warnings=[...p.preview.lights.flatMap(z=>z.warnings||[]),...(p.preview.shared_warnings||[]).flat()];
     const missing=[...new Set(warnings.filter(w=>w.kind==='missing_entity').map(w=>w.id))];
-    const roomIds=[...new Set(p.backup.managed_lights.map(z=>z.area_id).filter(id=>id&&!this._areas.some(a=>a.id===id)))];
+    const {ids,scenes}=this._backupRooms(p.backup);
+    const roomIds=[...ids].filter(id=>!this._areas.some(a=>a.id===id));
     const entities=Object.keys(this._hass?.states||{}).sort();
     return `<details class="import-options"><summary>${this._html("Full restore")}</summary>
       <p>${this._html("Replace the entire controller regardless of the selection below. Restore scenes, setup progress, home mode and this browser’s Overview. Add missing switch presets.")}</p>
       <p>${this._html("Lights removed")}: ${esc(removed.join(', ')||'—')}</p>
-      ${roomIds.map(id=>`<label class="field">${this._html("Missing room")} · ${esc(id)}<select data-restore-area="${esc(id)}"><option value="">—</option>${this._areas.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`).join('')}
+      ${roomIds.map(id=>`<label class="field">${this._html("Missing room")} · ${esc(id)}${scenes.has(id)?' · '+esc([...scenes.get(id)].join(', ')):''}<select data-restore-area="${esc(id)}"><option value="">${scenes.has(id)?this._html("Select a replacement room"):'—'}</option>${this._areas.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`).join('')}
       ${missing.map(id=>`<label class="field">${esc(id)}<select data-restore-entity="${esc(id)}"><option value="">${this._html("Keep existing ID")}</option>${entities.filter(e=>e.split('.')[0]===id.split('.')[0]).map(e=>`<option>${esc(e)}</option>`).join('')}</select></label>`).join('')}
       <button type="button" class="btn danger" data-full-restore>${this._html("Restore entire controller")}</button></details>`;
   },
@@ -1319,6 +1334,17 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     return remap(value);
   },
   _restoreMapped(backup,ids,rooms){
+    const {ids:original,scenes}=this._backupRooms(backup);
+    const mapped=new Map();
+    for(const old of original){
+      const target=rooms.get(old)??old;
+      if(scenes.has(old)&&(!target||!this._areas.some(a=>a.id===target)))
+        throw Error(this._t("Choose a room for scene references to {0}.",{0:old}));
+      if(!target)continue;
+      if(mapped.has(target)&&(scenes.has(old)||scenes.has(mapped.get(target))))
+        throw Error(this._t("Choose distinct rooms to preserve scene scope."));
+      mapped.set(target,old);
+    }
     const remap=v=>this._mappedSettings(v,ids,rooms);
     const result={...backup};
     for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets'])if(Object.hasOwn(backup,k))result[k]=remap(backup[k]);

@@ -35,6 +35,18 @@
     "cancel_timed_off": {
       "name": "Zrušit časované vypnutí",
       "description": "Zruší probíhající časované vypnutí bez odeslání nového příkazu světlu."
+    },
+    "activate_scene": {
+      "name": "Aktivovat scénu",
+      "description": "Spustí scénu LightLayer podle její priority."
+    },
+    "deactivate_scene": {
+      "name": "Ukončit scénu",
+      "description": "Ukončí vybranou scénu nebo zruší její čekající požadavek."
+    },
+    "toggle_scene": {
+      "name": "Přepnout scénu",
+      "description": "Spustí neaktivní scénu nebo ukončí aktivní či čekající scénu."
     }
   }
 }

@@ -59,6 +59,8 @@ def normalize(raw, zones):
         result[key] = dict(setting(row), outputs={eid: setting(v) for eid, v in bulbs.items()})
     mode, end = raw.get('duration_mode','once'), raw.get('finish','restore')
     check(mode in ('once','next','timer','hold') and end in ('restore','profile','off','release'))
+    expose = raw.get('expose_switch', False)
+    check(isinstance(expose, bool) and (not expose or mode != 'once'))
     seconds = raw.get('seconds', 900)
     check(type(seconds) is int and 1 <= seconds <= 86400)
     source_mode = raw.get('source_mode','edge')
@@ -76,7 +78,7 @@ def normalize(raw, zones):
         hooks[field] = value
     check(raw.get('name','').strip() not in (IDLE,'unknown','unavailable'))
     return dict(targets=result, scope=scope, priority=priority, default=default, duration_mode=mode, finish=end, seconds=seconds,
-                source=source, match=match.strip(), source_mode=source_mode, **hooks)
+                source=source, match=match.strip(), source_mode=source_mode, expose_switch=expose, **hooks)
 
 
 def snapshot(zone, eid):

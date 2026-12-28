@@ -34,6 +34,7 @@ export function scheduleChart(esc){
     const [lo,a]=whites[i-1],[hi,b]=whites[i];
     return mix(a,b,(k-lo)/(hi-lo));
   }
+  const lightFill='linear-gradient(#fff4bd,#eba43a)';
   function paint(model,key){
     const color=p=>key==='rgb'?(valid(p.rgb)?p.rgb:model.limits.kelvin?white(p.kelvin):'#555964'):white(p.kelvin);
     const points=[{...model.at(0),x:0},...model.today,{...model.at(1440),x:1440}];
@@ -52,7 +53,7 @@ export function scheduleChart(esc){
       }
       last=p;
     }
-    const fill=key==='brightness'?'linear-gradient(#fff4bd,#eba43a)':('linear-gradient(to right,'+stops.join(',')+')');
+    const fill=key==='brightness'?lightFill:('linear-gradient(to right,'+stops.join(',')+')');
     return 'background:'+fill+(key==='rgb'?'':';clip-path:polygon('+clip.join(',')+',100% 100%)');
   }
   function series(rows,day,linear,calendar){
@@ -220,7 +221,7 @@ export function scheduleChart(esc){
     _fadeChart(scope){
       return `<div class="ll-fades" data-fade-chart="${scope}">${['fade_in','fade_out'].map((k,i)=>`
         <div><div class="ll-plot-label"><b>${i?this._html("Fade out"):this._html("Fade in")}</b><output></output></div>
-        <div class="ll-plot" data-fade-key="${k}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path ${scope==='starter'&&!i?'id="starter-curve"':''}/></svg>
+        <div class="ll-plot" data-fade-key="${k}"><div class="ll-fill" aria-hidden="true"></div><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path ${scope==='starter'&&!i?'id="starter-curve"':''}/></svg>
         <button type="button" role="slider" aria-label="${i?this._html("Fade out"):this._html("Fade in")}" aria-valuemin="0" aria-valuemax="60" class="ll-node" style="bottom:${i?0:100}%"></button></div>
         <div class="ll-ticks"><span>0 s</span><span></span></div></div>`).join('')}</div>`;
     },
@@ -438,6 +439,9 @@ export function scheduleChart(esc){
           handle.disabled=instant||field.disabled;
           const seconds=instant?0:clamp(Number(value)||0,0,60);
           const x=clamp(seconds*100/span,0,100);
+          const fill=plot.querySelector('.ll-fill');
+          fill.style.background=lightFill;
+          fill.style.clipPath=off?`polygon(0 0,${x}% 100%,0 100%)`:`polygon(0 100%,${x}% 0,100% 0,100% 100%)`;
           handle.style.left=x+'%';
           handle.setAttribute('aria-valuenow',seconds);
           handle.setAttribute('aria-valuetext',seconds+' s');

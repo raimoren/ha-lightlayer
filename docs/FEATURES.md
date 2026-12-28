@@ -155,6 +155,20 @@ When Home Assistant reports a known device with an untested firmware for a learn
 
 Applying a verified learned or bundled recipe records its identity and revision for that physical input group. Existing lights keep their working mappings until a recipe is explicitly linked or a reviewed change is applied. Ask before updating is the default; Custom keeps the adopted mapping independent of the library. Automatic checks run when the admin overview or library is opened and only adopt an exact device/firmware, unchanged, non-destructive mapping with no explicit rule conversion. A successful update reloads the controller. Missing library entries leave the current mapping intact and can be re-linked by applying another preset. Timing and existing rule actions remain local to each light. IKEA BILRESA E2489 and E2490 are also searchable in the Zigbee2MQTT capability tab; Matter controls require native event learning.
 
+## Control one scene from Home Assistant
+
+Choose a LightLayer scene entity as the target of **lightlayer.activate_scene**, **lightlayer.deactivate_scene** or **lightlayer.toggle_scene**. The entity identifies the controller and scene. For example, to end Cinema without stopping Reading, use the actual entity ID from Home Assistant.
+
+```yaml
+action: lightlayer.deactivate_scene
+target:
+  entity_id: scene.lightlayer_cinema
+```
+
+In **Scenes → Scene automation**, enable **Expose a scene switch in Home Assistant** for any duration except Apply once. The switch is on only while the scene controls at least one light. Check the **scene_status** attribute for **active**, **waiting** or **idle**. Turning off or toggling a waiting scene cancels its request. Repeated activation preserves the current timer. A higher-priority scene can block a new request. Ending a scene respects its finish setting and other active scenes. Native scene activation and the selector remain available.
+
+During a full backup restore, map missing rooms listed with scene names, including favorite rooms. Keep mapped rooms distinct if a scene relies on them. If a replacement room is missing, create it in Home Assistant and reopen the preview.
+
 ## Scene recovery
 
 Scene sources normally require a confirmed change into the selected state. An outage alone does not reset manual cancellation. A scene can also match when linked. Opt-in restoration resumes a previously active automatic **Keep active** scene after restart if its source still matches. It does not replay start automations. Timed scenes are not restored.

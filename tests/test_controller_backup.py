@@ -59,6 +59,25 @@ class FullRestore(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.c.send_error.call_count,5)
         self.h.config_entries.async_reload.assert_not_called()
 
+    async def test_scene_only_rooms_and_rollback(self):
+        self.payload['room_scenes'][0].update(scope=['area:office','light:room'],favorites=['hall'])
+        self.payload['room_scenes'].append(dict(id='old',name='Old',favorites=['hall'],brightness=60,kelvin=3100))
+        registry = Mock()
+        registry.async_get_area.side_effect = lambda room: None if room == 'hall' else room
+        with patch('lightlayer_runtime_test.panel_api.ar.async_get',return_value=registry), patch(
+                'lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
+            await ws_import_backup(self.h,self.c,self.msg)
+            self.c.send_error.assert_called_once()
+            self.h.config_entries.async_reload.assert_not_called()
+            registry.async_get_area.side_effect = lambda room: room
+            self.h.config_entries.async_reload.side_effect = [False,True,True]
+            await ws_import_backup(self.h,self.c,self.msg)
+            self.assertEqual(self.h.entry.options,{})
+            await ws_import_backup(self.h,self.c,self.msg)
+        scenes = self.h.entry.options['room_scenes']
+        self.assertEqual(scenes[0]['scope'],['area:office','light:room'])
+        self.assertEqual([s['favorites'] for s in scenes],[['hall'],['hall']])
+
     def test_bad_library(self):
         with self.assertRaises(ValueError):
             backup.merge_recipes([], [None])

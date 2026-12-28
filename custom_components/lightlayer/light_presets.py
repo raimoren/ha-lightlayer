@@ -80,28 +80,10 @@ def propose(data, source_key, name, preset_id, normalize):
         changes.append(dict(name=source['name'], fields=['light_preset_id']))
     else:
         rows[rows.index(previous)] = row
-        for i, zone in enumerate(zones):
-            if zone.get('light_preset_id') != preset_id or zone['key']==source_key:
-                continue
-            changed = []
-            for group, target in [('settings',zone), ('motion',movement(zone))]:
-                if not target:
-                    continue
-                for field, new in row[group].items():
-                    # Never move an entity binding to another room during propagation.
-                    old = previous[group].get(field)
-                    if field == 'schedule_sensor' or (field in ('schedule_low', 'schedule_high')
-                            and (isinstance(old, str) or isinstance(new, str))):
-                        continue
-                    if old != new and target.get(field, DEFAULTS[field]) == old:
-                        target[field] = deepcopy(new)
-                        changed.append(field)
-            if scheme(zone, profiles)==previous['scheme_id'] and previous['scheme_id']!=row['scheme_id']:
-                profiles = assign_shared_profile(profiles,zone['key'],row['scheme_id'])
-                changed.append('scheme_id')
-            if changed:
-                zones[i] = normalize(zone,zone['key'])
-                changes.append(dict(name=zone['name'],fields=changed))
+        for change in _propagate(zones, profiles, previous, row, normalize, source_key):
+            fields = [item['field'] for item in change['details'] if not item['override']]
+            if fields:
+                changes.append(dict(name=change['name'], fields=fields))
     validate_library(rows,profiles,normalize)
     return dict(managed_lights=zones, lighting_schemes=profiles, light_presets=rows), changes
 
@@ -129,3 +111,84 @@ def validate_rooms(rows, profiles, presets):
                 for k, v in motion.items()):
             raise ValueError('Invalid room motion settings')
     return rooms
+
+
+# Direct changes use an allowlist. Device identifiers, wiring and custom schedules
+# remain in the full editor and cannot be introduced through this endpoint.
+EDITABLE = frozenset({
+    'day_brightness', 'evening_brightness', 'night_brightness',
+    'day_kelvin', 'evening_kelvin', 'night_kelvin',
+    'day_start', 'evening_start', 'night_start', 'fade_in', 'fade_out',
+    'fade_strategy', 'delay_ms', 'profile_apply_mode', 'reverse_off',
+    'min_brightness', 'set_color_temperature', 'scheme_resume', 'scheme_hold_minutes',
+    'debounce_ms', 'double_press_window_ms', 'double_press_debounce_ms',
+    'startup_ignore_seconds', 'startup_policy', 'fade_start_delay_ms',
+    'external_policy', 'external_notify', 'external_limit', 'external_window',
+    'verify_outputs', 'verify_attempts', 'verify_timeout',
+    'verify_brightness_tolerance', 'verify_kelvin_tolerance',
+})
+
+
+def edit_preset(data, preset_id, patch, normalize):
+    """Build a review from a fresh controller snapshot without a sample light."""
+    rows = deepcopy(data.get('light_presets', []))
+    zones = deepcopy(data.get('managed_lights', []))
+    profiles = deepcopy(data.get('lighting_schemes', []))
+    previous = next((p for p in rows if p['id'] == preset_id), None)
+    if preset_id and not previous:
+        raise ValueError('Light preset changed')
+    if set(patch) != {'name','settings','scheme_id','motion'} or not isinstance(patch['name'], str):
+        raise ValueError('Invalid light preset')
+    settings, motion = patch['settings'], patch['motion']
+    if (not isinstance(settings, dict) or set(settings) - EDITABLE
+            or not isinstance(motion, dict) or set(motion) - set(MOTION)):
+        raise ValueError('Only portable settings can be edited')
+    row = deepcopy(previous) if previous else dict(id=uuid4().hex, **capture({}, []))
+    row.update(name=patch['name'].strip(), scheme_id=patch['scheme_id'])
+    row['settings'].update(settings)
+    if motion:
+        row['motion'] = {**{k:DEFAULTS[k] for k in MOTION}, **row['motion'], **motion}
+    if previous:
+        rows[rows.index(previous)] = row
+    else:
+        rows.append(row)
+    validate_library(rows, profiles, normalize)
+    changes = _propagate(zones, profiles, previous, row, normalize) if previous else []
+    return dict(managed_lights=zones, lighting_schemes=profiles, light_presets=rows), changes
+
+
+def _propagate(zones, profiles, previous, row, normalize, source_key=None):
+    """Update only inherited values. Return field-level decisions for review."""
+    changes = []
+    for index, zone in enumerate(zones):
+        if zone.get('light_preset_id') != row['id'] or zone['key'] == source_key:
+            continue
+        details = []
+        for group, target in [('settings',zone), ('motion',movement(zone))]:
+            if not target:
+                continue
+            for key, new in row[group].items():
+                if key in ('schedule_sensor', 'lux_control') or (
+                        key in ('schedule_low', 'schedule_high') and
+                        any(isinstance(v, str) for v in (previous[group].get(key), new, target.get(key)))):
+                    continue
+                old = previous[group].get(key, DEFAULTS[key])
+                if old == new:
+                    continue
+                actual = target.get(key, DEFAULTS[key])
+                inherit = actual == old
+                details.append(dict(field=key, before=actual, after=new if inherit else actual,
+                                    override=not inherit))
+                if inherit:
+                    target[key] = deepcopy(new)
+        if row['scheme_id'] != previous['scheme_id']:
+            actual = scheme(zone,profiles)
+            inherit = actual == previous['scheme_id']
+            details.append(dict(field='scheme_id', before=actual,
+                                after=row['scheme_id'] if inherit else actual, override=not inherit))
+            if inherit:
+                profiles[:] = assign_shared_profile(profiles,zone['key'],row['scheme_id'])
+        if any(not item['override'] for item in details):
+            zones[index] = normalize(zone,zone['key'])
+        changes.append(dict(name=zone['name'],key=zone['key'],details=details))
+    return changes

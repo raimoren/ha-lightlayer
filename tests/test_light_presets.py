@@ -90,3 +90,40 @@ class Presets(unittest.IsolatedAsyncioTestCase):
                      [dict(row,motion={'motion_timeout':False})]):
             with self.assertRaises(ValueError):
                 validate_rooms(rows,self.options['lighting_schemes'],[self.row])
+
+    def test_direct_creation_does_not_require_a_light(self):
+        from lightlayer_runtime_test.light_presets import edit_preset
+        patch = dict(name='Quiet',scheme_id='',motion={},settings={'fade_in':4})
+        result, changes = edit_preset({},'',patch,_normalized_zone)
+        self.assertEqual(changes,[])
+        self.assertEqual(result['managed_lights'],[])
+        self.assertEqual(result['light_presets'][0]['settings']['fade_in'],4)
+        for settings in ({'lights':['light.other']},{'schedule_sensor':'sensor.new'},
+                         {'lux_control':{'sensor':'sensor.new'}},{'fade_in':-1}):
+            with self.assertRaises(ValueError):
+                edit_preset({},'',dict(patch,settings=settings),_normalized_zone)
+
+    async def test_direct_preview_and_confirmation(self):
+        from lightlayer_runtime_test.controller_backup import revision
+        hass, connection = FakeHA(), Mock()
+        self.options['managed_lights'][2]['fade_in']=7
+        hass.entry.data=self.options
+        hass.config_entries.async_reload=AsyncMock(return_value=True)
+        edit=dict(name='Soft',scheme_id='home',motion={},settings={'fade_in':4})
+        msg=dict(id=1,entry_id='demo',name='Soft',light_key='',preset_id=self.row['id'],edit=edit,
+                 preset_revision=revision(self.options['light_presets']),
+                 revision=_revision(self.options['managed_lights'],[],self.options['lighting_schemes']))
+        await ws_light_preset(hass,connection,msg)
+        connection.send_error.assert_not_called()
+        result=connection.send_result.call_args.args[1]
+        self.assertEqual([x['details'][0]['after'] for x in result['changes']],[4,4,7])
+        self.assertTrue(result['changes'][2]['details'][0]['override'])
+        self.assertFalse(hass.entry.options)
+        for stale in (dict(msg,review=result['review'],edit=dict(edit,name='Other')),
+                      dict(msg,preset_revision='outdated')):
+            await ws_light_preset(hass,connection,stale)
+        self.assertEqual(connection.send_error.call_count,2)
+        hass.config_entries.async_reload.assert_not_called()
+        await ws_light_preset(hass,connection,dict(msg,review=result['review']))
+        self.assertEqual([z['fade_in'] for z in hass.entry.options['managed_lights']],[4,4,7])
+        self.assertEqual(hass.entry.options['light_presets'][0]['name'],'Soft')

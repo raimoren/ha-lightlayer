@@ -255,8 +255,148 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     };
     dialog.showModal();
   },
+  _presetFields(){
+    return [
+      [this._t("Brightness and temperature"),[
+        ['day_brightness',this._t("Day brightness (%)")],['day_kelvin',this._t("Day temperature (K)")],
+        ['evening_brightness',this._t("Evening brightness (%)")],['evening_kelvin',this._t("Evening temperature (K)")],
+        ['night_brightness',this._t("Night brightness (%)")],['night_kelvin',this._t("Night temperature (K)")],
+        ['day_start',this._t("Day starts")],['evening_start',this._t("Evening starts")],['night_start',this._t("Night starts")],
+        ['set_color_temperature',this._t("Set color temperature")],['min_brightness',this._t("Minimum brightness (%)")]]],
+      [this._t("Transitions"),[['fade_in',this._t("Fade in (s)")],['fade_out',this._t("Fade out (s)")],
+        ['fade_strategy',this._t("Default fade method")],['profile_apply_mode',this._t("Apply profile")],
+        ['delay_ms',this._t("Between lights (ms)")],['reverse_off',this._t("Reverse OFF order")],
+        ['fade_start_delay_ms',this._t("Fade start delay (ms)")],['scheme_resume',this._t("Resume scheme")],
+        ['scheme_hold_minutes',this._t("Manual hold (min)")]]],
+      [this._t("Motion & Presence"),[['motion_timeout',this._t("Off delay (s)")],
+        ['motion_on_brightness',this._t("Brightness (%)")],['motion_on_transition',this._t("Fade in (s)")],
+        ['manual_hold_minutes',this._t("Manual hold (min)")],['motion_mode',this._t("Sensor behavior")],
+        ['motion_adaptive',this._t("Adaptive timeout")],['motion_max_timeout',this._t("Maximum timeout (s)")],
+        ['motion_on_limit',this._t("Maximum occupancy (min)")]]],
+      [this._t("Switch timing"),[['debounce_ms',this._t("Debounce (ms)")],
+        ['double_press_window_ms',this._t("Double press window (ms)")],['double_press_debounce_ms',this._t("Double press debounce (ms)")],
+        ['startup_ignore_seconds',this._t("Startup delay (s)")],['startup_policy',this._t("Startup behavior")]]],
+      [this._t("Output verification"),[['verify_outputs',this._t("Verify outputs")],
+        ['verify_attempts',this._t("Retries")],['verify_timeout',this._t("Timeout (s)")],
+        ['verify_brightness_tolerance',this._t("Brightness tolerance (%)")],['verify_kelvin_tolerance',this._t("Temperature tolerance (K)")],
+        ['external_policy',this._t("External changes")],['external_notify',this._t("Notify about external changes")],
+        ['external_limit',this._t("Change limit")],['external_window',this._t("Time window (min)")]]]
+    ];
+  },
+  _presetValue(k,v){
+    if(k==='scheme_id')return this._sharedProfiles.find(p=>p.id===v)?.name||this._t("Custom · this light only");
+    if(typeof v==='boolean')return v?this._t("Enabled"):this._t("Disabled");
+    const option=SELECTS[k]?.find(([id])=>id===v);
+    return option?this._t(option[1]):String(v??'—');
+  },
+  _presetSources(p){
+    const d=this._draft,scheme=this._scheme(d),motion=d.behaviors.find(b=>b.type==='motion');
+    const fields=this._presetFields().flatMap(([,items])=>items);
+    const rows=[['scheme_id',this._t("Lighting scheme")],...fields].map(([key,title])=>{
+      const isMotion=key.startsWith('motion_')||key==='manual_hold_minutes';
+      const target=isMotion?motion:d,base=key==='scheme_id'?p:p?.[isMotion?'motion':'settings'];
+      if(!target||target[key]===undefined)return '';
+      const inherited=base&&Object.hasOwn(base,key),custom=inherited&&target[key]!==base[key];
+      const byScheme=Object.hasOwn(scheme?.settings||{},key);
+      const source=byScheme?this._t("Lighting scheme")+' · '+scheme.name:
+        inherited&&!custom?this._t("Light Presets")+' · '+p.name:this._t("Individual setting");
+      const value=byScheme?scheme.settings[key]:target[key];
+      return `<div class="row"><div class="grow">${esc(title)} · ${esc(this._presetValue(key,value))}
+        <div class="meta">${esc(source)}</div></div>
+        ${custom?`<button class="btn" data-action="reset-one" data-reset-field="${key}">${this._html("Restore preset value")} · ${esc(this._presetValue(key,base[key]))}</button>`:''}</div>`;
+    });
+    return `<details class="minor-details"><summary>${this._html("Where values come from")}</summary>${rows.join('')}</details>`;
+  },
+  _resetPresetField(key){
+    const d=this._draft,p=this._entry.light_presets.find(x=>x.id===d.light_preset_id);
+    if(!p||!(key==='scheme_id'||this._presetFields().some(([,items])=>items.some(([k])=>k===key))))return;
+    const motion=key.startsWith('motion_')||key==='manual_hold_minutes';
+    const target=motion?d.behaviors.find(b=>b.type==='motion'):d;
+    const base=key==='scheme_id'?p:motion?p.motion:p.settings;
+    if(!target||!Object.hasOwn(base,key))return;
+    target[key]=this._clone(base[key]);
+    this._dirty=true;this._render();
+  },
+  _presetEditor(){
+    const entry=this._entry,rows=entry.light_presets||[],fields=this._presetFields();
+    const names=new Map([['scheme_id',this._t("Lighting scheme")],...fields.flatMap(([,items])=>items)]);
+    const dialog=document.createElement('dialog');
+    dialog.className='import-dialog';dialog.dataset.presetEditor='';
+    const option=(id,title)=>`<option value="${esc(id)}">${esc(title)}</option>`;
+    dialog.innerHTML=`<header class="import-header"><h2>${this._html("Light Presets")}</h2></header>
+      <div class="import-body"><label class="field">${this._html("Light Presets")}<select class="input" data-preset-id>
+      ${option('',this._t("New preset"))}${rows.map(r=>option(r.id,r.name)).join('')}</select></label>
+      <form></form><div data-review aria-live="polite"></div><p role="alert"></p></div>
+      <footer class="import-footer"><button class="btn" data-close>${this._html("Cancel")}</button>
+      <button class="btn primary" data-next>${this._html("Review changes")}</button></footer>`;
+    const q=s=>dialog.querySelector(s),form=q('form'),choose=q('[data-preset-id]'),next=q('[data-next]'),review=q('[data-review]');
+    let pending,version=0;
+    const invalidate=()=>{
+      version++;pending=null;review.innerHTML='';q('[role=alert]').textContent='';
+      next.textContent=this._t("Review changes");
+    };
+    choose.onchange=()=>{
+      invalidate();
+      const p=rows.find(x=>x.id===choose.value);
+      const defaults={...this._defaults,motion_mode:'standard',motion_timeout:120,motion_on_brightness:0,
+        motion_on_transition:-1,manual_hold_minutes:15,motion_adaptive:false,motion_max_timeout:600,motion_on_limit:0};
+      const current={...defaults,...p?.settings,...p?.motion};
+      const field=([k,title])=>{
+        const v=current[k],opts=SELECTS[k],check=typeof v==='boolean';
+        if(opts)return `<label class="field">${esc(title)}<select class="input" data-prop="${k}">${opts.map(([id,n])=>option(id,this._t(n))).join('')}</select></label>`;
+        return `<label class="${check?'check':'field'}">${esc(title)}<input data-prop="${k}" type="${check?'checkbox':k.endsWith('_start')?'time':'number'}" step="${k.endsWith('_start')?'1':'any'}" ${check&&v?'checked':''} value="${esc(v)}"></label>`;
+      };
+      form.innerHTML=`<label class="field">${this._html("Preset name")}<input class="input" maxlength="60" required data-title value="${esc(p?.name||'')}"></label>
+        <label class="field">${this._html("Lighting scheme")}<select class="input" data-profile>
+        ${option('',this._t("Custom · this light only"))}${this._sharedProfiles.map(s=>option(s.id,s.name)).join('')}</select></label>
+        <p class="hint">${this._html("A linked scheme controls its own values. Motion settings only affect lights with a presence sensor. Hardware links stay local.")}</p>
+        ${fields.map(([title,items],i)=>`<details class="minor-details" ${i===0?'open':''}><summary>${esc(title)}</summary>
+        <div class="grid cols2">${items.map(field).join('')}</div></details>`).join('')}`;
+      q('[data-profile]').value=p?.scheme_id||'';
+      for(const x of form.querySelectorAll('[data-prop]')){
+        if(x.tagName==='SELECT')x.value=current[x.dataset.prop];
+        if((x.type==='number'||x.type==='time')&&x.value!=='')x.required=true;
+        x._initial=x.type==='checkbox'?x.checked:x.type==='number'?x.valueAsNumber:x.value;
+      }
+    };
+    form.oninput=invalidate;
+    form.onsubmit=e=>e.preventDefault();
+    choose.onchange();
+    q('[data-close]').onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    next.onclick=async()=>{
+      if(!form.reportValidity()||entry!==this._entry||this._busy)return;
+      const seq=version;
+      next.disabled=true;
+      try{
+        if(pending){
+          form.inert=true;choose.disabled=true;
+          await this._ws('light_preset',pending);
+          dialog.close();await this._load();return;
+        }
+        const edit={name:q('[data-title]').value.trim(),scheme_id:q('[data-profile]').value,settings:{},motion:{}};
+        for(const x of form.querySelectorAll('[data-prop]')){
+          const k=x.dataset.prop;
+          const v=x.type==='checkbox'?x.checked:x.type==='number'?x.valueAsNumber:x.value;
+          const group=k.startsWith('motion_')||k==='manual_hold_minutes'?'motion':'settings';
+          if(!Number.isNaN(v)&&v!==x._initial)edit[group][k]=v;
+        }
+        const payload={entry_id:entry.id,revision:entry.revision,preset_revision:entry.preset_revision,
+          preset_id:choose.value,light_key:'',name:edit.name,edit};
+        const result=await this._ws('light_preset',payload);
+        if(seq!==version||!dialog.open||entry!==this._entry)return;
+        pending={...payload,review:result.review};
+        review.innerHTML=`<h3>${this._html("Linked lights")} · ${result.changes.length}</h3>`+
+          result.changes.map(z=>`<div class="card"><b>${esc(z.name)}</b>${z.details.map(item=>`<div>${esc(names.get(item.field)||item.field)} ·
+            ${esc(this._presetValue(item.field,item.before))} ${item.override?this._html("Individual setting kept"):'→ '+esc(this._presetValue(item.field,item.after))}</div>`).join('')||this._html("No changes")}</div>`).join('');
+        next.textContent=this._t("Save");review.scrollIntoView({block:'nearest'});
+      }catch(e){q('[role=alert]').textContent=e.message;}
+      finally{next.disabled=false;form.inert=false;choose.disabled=false;}
+    };
+    this.shadowRoot.append(dialog);dialog.showModal();
+  },
   _defaultsActions(){
-    return this._entry?`<button class="btn" data-action="room-defaults">${this._html("Room defaults")}</button>`:'';
+    return this._entry?`<div class="inline"><button class="btn" data-action="room-defaults">${this._html("Room defaults")}</button><button class="btn" data-action="manage-presets">${this._html("Light Presets")}</button></div>`:'';
   },
   _creationChoices(){
     if(!this._zones.length&&!this._entry?.light_presets?.length)return '';
@@ -302,6 +442,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const changed=p?[...custom(d,p.settings),...(motion?custom(motion,p.motion):[]),...(p.scheme_id!==d.scheme_id?['scheme_id']:[])]:[];
     return `<details class="minor-details"><summary>${this._html("Light Presets")}${p?' · '+esc(p.name):''}</summary>
       <p class="hint">${this._html("Save edits first. Outputs, switches, sensor bindings and actions stay local.")}</p>
+      ${this._presetSources(p)}
       ${p?`<p>${this._html("Local overrides")} · ${esc(changed.map(k=>k.replaceAll('_',' ')).join(', ')||'—')}</p><div class="row">${button('update',this._t("Update preset from saved light"))}${button('reset',this._t("Reset to preset"))}${button('unlink',this._t("Unlink"))}</div>`:
       `<div class="row"><label>${this._html("Preset name")}<input class="input" maxlength="60" data-preset-name></label>${button('create',this._t("Save as preset"))}</div>`}</details>`;
   },
@@ -321,6 +462,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const p=this._entry.light_presets.find(x=>x.id===d.light_preset_id);
       const settings=this._clone(p.settings);
       delete settings.schedule_sensor;
+      delete settings.lux_control;
+      if(settings.schedule_mode==='illuminance')delete settings.schedule_mode;
       for(const field of ['schedule_low','schedule_high'])if(typeof settings[field]==='string'||typeof d[field]==='string')delete settings[field];
       Object.assign(d,settings,{scheme_id:p.scheme_id});
       const motion=d.behaviors.find(b=>b.type==='motion');
@@ -2513,6 +2656,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     start();
   },
   async _act(action,button){
+    if(action==='manage-presets')return this._presetEditor();
+    if(action==='reset-one')return this._resetPresetField(button.dataset.resetField);
     if(action==='room-defaults')return this._roomEditor();
     if(action==='follow-room'){
       this._setAreaSelection(button.dataset.room);this._dirty=true;this._render();return;

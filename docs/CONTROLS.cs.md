@@ -285,3 +285,11 @@ V novém konceptu zvolte **Přidat světlo → Vyhledat světla**. Vyberte voln�
 V nabídce **Světla → Výchozí nastavení místnosti** vyberte místnost z Home Assistantu. Můžete zvolit předvolbu, schéma a hodnoty pro pohyb. Prázdná pole ponechají běžné nastavení. Schéma a hodnoty pohybu zadané pro místnost mají přednost před předvolbou. Nastavení pohybu se použije při přidání chování pro přítomnost. Senzory se samy nepřipojí.
 
 Nový koncept použije zvolenou nebo společnou místnost výstupů. Kopie světla a výslovně vybraná předvolba mají přednost. Uložená světla si nastavení ponechají. Po přesunu otevřete editor světla a zkontrolujte místnosti výstupů, pravidla, scény a vazby zařízení. Případně vyberte místnost výstupu. Tlačítkem **Použít hodnoty místnosti** můžete přepsat odpovídající nastavení. Změny zkontrolujte a uložte. Fyzická zařízení zůstanou přiřazená jako dřív.
+
+### Úprava předvolby světla
+
+V nabídce **Světla → Předvolby světel** vyberte **Nová předvolba** nebo některou z uložených předvoleb. Začít můžete i bez jediného světla. Propojené schéma řídí své vlastní hodnoty. Podrobný rozvrh upravíte v editoru schématu. Nastavení pohybu se použije u světel s nastaveným chováním pro přítomnost. Každé světlo si ponechá vlastní vazby na zařízení.
+
+Před uložením zkontrolujte náhled změn. U každého propojeného světla se změní hodnoty, které stále odpovídají původní předvolbě. Odlišné hodnoty zůstanou zachované. Pokud mezitím někdo upraví konfiguraci, načtěte ji znovu a zkontrolujte nový náhled.
+
+Chcete-li obnovit jednu hodnotu, otevřete propojené světlo a rozbalte **Původ hodnot**. U daného pole vyberte **Vrátit hodnotu předvolby** a světlo uložte.

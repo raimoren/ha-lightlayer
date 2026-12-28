@@ -29,6 +29,37 @@ class ScheduleTests(unittest.TestCase):
     def settings(self, periods, interpolation='step'):
         return {**DEFAULTS,**normalize_schedule({'schedule_periods':periods,'schedule_interpolation':interpolation})}
 
+    def test_color_opt_in_and_midnight(self):
+        rows = [period('Evening','22:00',60,rgb='#ff0000'),period('Late','02:00',10,rgb='#0000ff')]
+        settings = self.settings(rows, 'linear')
+        midnight = datetime(2026,1,1,tzinfo=timezone.utc)
+        self.assertIsNone(resolve_schedule(settings, midnight).rgb)
+        settings.update(normalize_schedule(dict(settings, schedule_colors={'enabled':True})))
+        self.assertEqual(resolve_schedule(settings, midnight).rgb, (128,0,128))
+        settings['schedule_periods'][1].pop('rgb')
+        self.assertEqual(resolve_schedule(settings, midnight).rgb, (255,0,0))
+        self.assertIsNone(resolve_schedule(settings, midnight+timedelta(hours=2)).rgb)
+        for bad in ['#000000','red','#ffffff;',False]:
+            with self.assertRaises(ValueError):
+                self.settings([period('Bad','01:00',20,rgb=bad)])
+
+    def test_color_output_modes(self):
+        h = FakeHA()
+        settings = dict(DEFAULTS, key='a', name='A', lights=['light.a'],
+                        schedule_colors={'enabled':True,'day':'#0a80ff'},set_color_temperature=True)
+        zone = SmartZone(h,'demo',settings)
+        active = resolve_schedule(settings,datetime(2026,1,1,12,tzinfo=timezone.utc))
+        self.assertEqual(active.rgb,(10,128,255))
+        zone._scheme_rgb = active.rgb
+        bulb = state('on')
+        for mode in ('rgb','xy','hs','rgbww','color_temp','brightness'):
+            bulb.attributes['supported_color_modes'] = [mode]
+            h.states['light.a'] = bulb
+            for payload in (zone._on_payload(bulb,{},True,mode=='color_temp',1,'light.a')[1],
+                            zone._scheme_payload('light.a',bulb,(60,3000,active.rgb))):
+                self.assertEqual('color_temp_kelvin' in payload,mode=='color_temp')
+                self.assertEqual(payload.get('rgb_color'),[10,128,255] if mode not in ('color_temp','brightness') else None)
+
     def test_minute_resolution(self):
         rows = [period(str(i), f'{i//60:02}:{i%60:02}', 1+i%100) for i in range(1440)]
         settings = self.settings(rows)
@@ -90,6 +121,25 @@ class RuntimeBetaTests(unittest.IsolatedAsyncioTestCase):
         for task in (z._active_task,z._motion_task):
             if task and not task.done(): task.cancel(); await asyncio.gather(task,return_exceptions=True)
         if z._state_reconcile_cancel: z._state_reconcile_cancel()
+
+    async def test_lux_feedback_respects_ownership_and_off_outputs(self):
+        control = normalize_schedule({'lux_control': {'sensor':'sensor.desk'}})['lux_control']
+        h,z = self.zone(lux_control=control, profile_apply_mode='continuous',
+                        set_color_temperature=False,scheme_resume='manual')
+        h.states['sensor.desk']=SimpleNamespace(state='100',last_updated=datetime.now(timezone.utc),
+            attributes={'device_class':'illuminance'})
+        z._brightness_pct=50
+        z._scene_owner=object()
+        self.assertFalse(z._refresh_scheme())
+        z._scene_owner=None
+        z._hold_scheme({'brightness'},'test')
+        self.assertFalse(z._refresh_scheme())
+        z._clear_scheme_hold('test')
+        self.assertTrue(z._refresh_scheme())
+        await z._active_task
+        self.assertFalse(z._refresh_scheme(force=True))
+        calls=h.services.async_call.await_args_list
+        self.assertEqual([(c.args[2]['entity_id'],c.args[2]['brightness_pct']) for c in calls],[('light.a',55)])
 
     def test_matches_tolerance(self):
         self.assertTrue(matches_report(state('on',128), 'on',{'brightness_pct':50})[0])

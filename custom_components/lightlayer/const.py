@@ -38,7 +38,7 @@ DEFAULTS = {
     'verify_outputs': False, 'verify_attempts': 2, 'verify_timeout': 3,
     'verify_brightness_tolerance': 5, 'verify_kelvin_tolerance': 200,
     'scheme_resume': 'next_on', 'scheme_hold_minutes': 30,
-    'schedule_periods': [], 'schedule_interpolation': 'step',
+    'lux_control': {}, 'schedule_season': 'off', 'schedule_colors': {}, 'schedule_periods': [], 'schedule_interpolation': 'step',
     # Optional wake-up sunrise: exclusively a timestamp from a selected sensor.
     'wakeup_alarm_entity': '', 'wakeup_alarm_event': '',
     'wakeup_duration_minutes': 30, 'wakeup_step_seconds': 30,

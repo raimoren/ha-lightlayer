@@ -56,3 +56,51 @@ class EffectiveDayTests(TestCase):
                                lambda anchor, d: datetime(d.year, d.month, d.day, 1, tzinfo=timezone.utc))
         self.assertEqual(result['omitted'], [{'name': 'Weekend', 'reason': 'weekday'},
                                               {'name': 'Early', 'reason': 'offset'}])
+
+
+class DaylightTests(TestCase):
+    def test_calendar_seasons_and_round_trip(self):
+        import json
+        raw = dict(schedule_season='auto', schedule_periods=[
+            period('Midday','12:00',60,anchor='daylight',offset=50,
+                   winter={'brightness':100},summer={'brightness':40,'kelvin':4000}),
+            period('Night','21:00',5)])
+        settings = normalize_schedule(raw)
+        self.assertEqual(normalize_schedule(json.loads(json.dumps(settings))), settings)
+        for zone, month, hours, expected in [
+            ('Europe/Prague',12,8,100), ('Europe/Prague',6,16,40),
+            ('Australia/Sydney',12,16,40), ('Australia/Sydney',6,8,100),
+            ('Europe/Prague',3,12,70)]:
+            now = datetime(2026,month,21,12,tzinfo=ZoneInfo(zone))
+            def solar(anchor, day):
+                h = 12 + (-1 if anchor=='sunrise' else 1)*hours//2
+                return datetime.combine(day,now.time(),tzinfo=now.tzinfo).replace(hour=h)
+            result = resolve_schedule(settings,now,solar=solar)
+            self.assertEqual(result.brightness, expected)
+            self.assertEqual(result.kelvin, {8:3000,12:3500,16:4000}[hours])
+            self.assertEqual(effective_day(settings,now,now.weekday(),solar)['active']['brightness'],expected)
+        for mode, expected in [('auto',60),('winter',100),('summer',40),('off',60)]:
+            value = resolve_schedule(dict(settings,schedule_season=mode),now)
+            self.assertEqual(value.brightness, expected)
+            self.assertTrue(value.note)
+        for change in [dict(offset=101),dict(winter={'brightness':0}),dict(summer={'kelvin':0})]:
+            with self.assertRaises(ValueError):
+                normalize_schedule(dict(schedule_periods=[dict(raw['schedule_periods'][0],**change)]))
+
+    def test_short_day_and_dst(self):
+        for day in [(3,29),(10,25)]:
+            now = datetime(2026,*day,12,tzinfo=ZoneInfo('Europe/Prague'))
+            def solar(anchor,date):
+                return datetime.combine(date,now.time(),tzinfo=now.tzinfo).replace(hour=9 if anchor=='sunrise' else 14)
+            raw = dict(schedule_periods=[
+                period('A','10:00',10,anchor='sunrise',offset=180),
+                period('B','13:00',20,anchor='sunset',offset=-180),
+                period('C','11:30',30,anchor='daylight',offset=50),
+                period('D','11:30',40)])
+            rows = effective_day(raw,now,now.weekday(),solar)['rows']
+            self.assertEqual([p['name'] for p in rows],['B','C','D','A'])
+            self.assertTrue(rows[1]['shadowed'])
+            self.assertEqual(rows[1]['at'][11:16],'11:30')
+            raw['schedule_periods'] = [period(str(i),'12:00',i+1,anchor='daylight',offset=i*50) for i in range(3)]
+            raw['schedule_interpolation']='linear'
+            self.assertEqual(resolve_schedule(normalize_schedule(raw),now.replace(hour=11,minute=30),solar=solar).brightness,2)

@@ -299,3 +299,17 @@ To share future settings, open a saved light and choose **Entity → Light Prese
 ## Find the supply relay
 
 With automatic wiring or a smart relay and smart bulbs, choose the bulbs and link their switch. In the wizard you can leave the relay empty until this step. If LightLayer finds one matching output on the same device and channel, check that it powers **all selected bulbs**. For detached inputs, keeping power on lets the bulbs stay reachable. Choose **Use this relay** to change the draft or dismiss the suggestion. Review or remove the relay under Outputs before saving. If the match is unclear, choose the relay manually.
+
+### Daylight and seasons
+
+In **Customize periods**, choose **Daylight (%)** for a point. Sunrise is 0%, halfway through daylight is 50% and sunset is 100%. Drag horizontally to change the percentage. Interior points round to the nearest minute. Preview a date to check short days. The warning compares the order with a 04:00–20:00 reference day. At the same instant the last entry wins. Existing clock and offset points keep their rules.
+
+**Seasonal values** uses one timeline. Select Winter or Summer manually or blend by local day length (8 hours or less is winter, 16 or more is summer). Open a point to edit either season. Empty fields inherit the base value. In automatic mode edit overrides in the dialog. Missing solar events use the fallback time and leave automatic values at their base. This does not read a lux sensor.
+
+### Target illuminance
+
+Choose **Update while ON** and expand **Target illuminance**. Select a lux sensor that sees the controlled light. The schedule still sets the switch-on value. Every minute the controller can adjust brightness on lit outputs. It ignores readings older than the age limit or taken within ten seconds of the previous correction. A reversal requires confirmation. Manual holds and active scenes take precedence. Clear the sensor to disable regulation. For calibration, subtract a reading with the light off from one at full brightness under the same ambient light. Enter the difference in lux. Zero skips calibration.
+
+### Scene presets and Home Assistant scenes
+
+In **New scene**, select the scope and a starting preset. Check the per-output summary and edit substitutions under **Individual bulbs**. Capture one light to leave other draft values intact. In **Scenes in Home Assistant**, star scenes in this browser or activate a complete scene directly, including Hue scenes exposed to HA. Direct activation bypasses LightLayer priorities and can affect devices outside the controller. An editable copy is independent. It reads supported values from managed physical outputs only. If values are hidden, activate the original separately, then capture the lights you want. Copy and preview do not activate the scene.

@@ -35,6 +35,18 @@
     "cancel_timed_off": {
       "name": "Cancel timed switch-off",
       "description": "Cancel the active timed-off operation without issuing a new light command."
+    },
+    "activate_scene": {
+      "name": "Activate scene",
+      "description": "Start a LightLayer scene according to its priority."
+    },
+    "deactivate_scene": {
+      "name": "Deactivate scene",
+      "description": "Stop the selected scene or cancel its pending request."
+    },
+    "toggle_scene": {
+      "name": "Toggle scene",
+      "description": "Start an idle scene or stop an active or waiting scene."
     }
   }
 }

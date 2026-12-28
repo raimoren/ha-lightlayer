@@ -12,3 +12,24 @@ cancel_timed_off:
     entity:
       integration: lightlayer
       domain: light
+activate_scene:
+  name: Activate scene
+  description: Start a LightLayer scene according to its priority.
+  target:
+    entity:
+      integration: lightlayer
+      domain: scene
+deactivate_scene:
+  name: Deactivate scene
+  description: Stop the selected scene or cancel its pending request.
+  target:
+    entity:
+      integration: lightlayer
+      domain: scene
+toggle_scene:
+  name: Toggle scene
+  description: Start an idle scene or stop an active or waiting scene.
+  target:
+    entity:
+      integration: lightlayer
+      domain: scene

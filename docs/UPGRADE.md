@@ -1,5 +1,9 @@
 # Installation migration and upgrades
 
+## LightLayer 1.1.1 RC1
+
+Back up the controller first. In Marketplace, enable **Pre-release** for LightLayer and select `v1.1.1rc1`. Restart Home Assistant and refresh the browser. If you use the household card, change the resource to `/lightlayer_frontend/household-card.js?v=1.1.1rc1`. Keep your original backup for a return to 1.1.0 because older versions cannot interpret daylight percentage points.
+
 ## Upgrade to LightLayer 1.1.0
 
 1. Make a full Home Assistant backup and export LightLayer settings before upgrading. Keep the existing integration entry.

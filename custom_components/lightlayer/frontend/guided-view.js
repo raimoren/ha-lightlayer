@@ -445,14 +445,14 @@ export function guidedView(esc){return {
     };
     output.onchange=show;query.oninput=()=>search();select.onchange=detail;show();
   },
-  async _suiteDialog(preferred=''){
-    if(!this._hass?.user?.is_admin||this._dirty||!this._zoneKey||this.shadowRoot.querySelector('[data-suite]'))return;
-    const entry_id=this._entryId,light_key=this._zoneKey;
+  async _suiteDialog(preferred='',zone=null){
+    if(!this._hass?.user?.is_admin||this._dirty||!(zone?.key||this._zoneKey)||this.shadowRoot.querySelector('[data-suite]'))return;
+    const entry_id=this._entryId,light_key=zone?.key||this._zoneKey;
     const dialog=document.createElement('dialog');
     dialog.className='import-dialog';dialog.dataset.suite='';
     dialog.setAttribute('aria-labelledby','suite-title');
     dialog.innerHTML=`<header class="import-header"><h2 id="suite-title">${this._html("Test scenarios")} · 1.1.0</h2>
-      <label class="field">${this._html("Output")}<select id="suite-output">${this._draft.lights.map(e=>`<option value="${esc(e)}">${esc(this._entityName(e))} · ${esc(e)}</option>`).join('')}</select></label>
+      <label class="field">${this._html("Output")}<select id="suite-output">${(zone||this._draft).lights.map(e=>`<option value="${esc(e)}">${esc(this._entityName(e))} · ${esc(e)}</option>`).join('')}</select></label>
       <label class="field"><span id="suite-count"></span><select id="suite-case"></select></label></header>
       <div class="import-body" style="overflow-wrap:anywhere"></div>
       <footer class="import-footer" style="flex-wrap:wrap"><button class="btn" id="suite-export">${this._html("Export results")}</button>
@@ -625,13 +625,13 @@ export function guidedView(esc){return {
     };
     output.onchange=load;picker.onchange=show;await load();
   },
-  async _probeDialog(){
-    if(!this._hass?.user?.is_admin||this._dirty||!this._zoneKey||this.shadowRoot.querySelector('[data-probe-dialog]'))return;
-    const dialog=document.createElement('dialog'),entry_id=this._entryId,light_key=this._zoneKey;
+  async _probeDialog(zone=null){
+    if(!this._hass?.user?.is_admin||this._dirty||!(zone?.key||this._zoneKey)||this.shadowRoot.querySelector('[data-probe-dialog]'))return;
+    const dialog=document.createElement('dialog'),entry_id=this._entryId,light_key=zone?.key||this._zoneKey;
     dialog.className='import-dialog';dialog.dataset.probeDialog='';
     dialog.setAttribute('aria-labelledby','probe-title');
     dialog.innerHTML=`<header class="import-header"><h2 id="probe-title">${this._html("Test one bulb")}</h2>
-      <label class="field">${this._html("Output")}<select>${this._draft.lights.map(id=>`<option value="${esc(id)}">${esc(this._entityName(id))} · ${esc(id)}</option>`).join('')}</select></label></header>
+      <label class="field">${this._html("Output")}<select>${(zone||this._draft).lights.map(id=>`<option value="${esc(id)}">${esc(this._entityName(id))} · ${esc(id)}</option>`).join('')}</select></label></header>
       <div class="import-body" aria-live="polite"></div><footer class="import-footer"><button class="btn" autofocus>${this._html("Close")}</button></footer>`;
     this.shadowRoot.append(dialog);dialog.showModal();
     const select=dialog.querySelector('select'),body=dialog.querySelector('.import-body');

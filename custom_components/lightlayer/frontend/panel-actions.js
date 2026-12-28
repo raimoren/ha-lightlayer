@@ -1156,7 +1156,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${modes.some(m=>m!=='adopt')?this._field('external_notify',this._t("Notify in HA about persistent or repeated differences"),'check'):''}`:''}
     </details>`;
   },
-  _outputFeedback(zones){
+  _outputFeedback(zones,readOnly=false){
     const rows=(zones||[]).flatMap(zone=>Object.entries(zone.output_feedback||{}).map(([id,f])=>{
       const duration=Number.isFinite(f.median_ms)?esc(f.median_ms)+' ms':'—';
       return `<div class="live-detail"><strong>${esc(zone.name)} · ${esc(id)}</strong>
@@ -1170,7 +1170,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       rows.push(`<div class="live-detail"><strong>${esc(z.name)} · ${esc(r.output)} · ${esc(labels[r.field])}</strong>
         <div>${this._html("Requested: {0} · reported: {1}",{0:esc(r.expected)+unit,1:esc(r.observed)+unit})} · ${esc(outcomes[r.outcome])}</div>
         <div class="hint">${esc(new Date(r.at).toLocaleString())} · ${r.source==='unknown'?this._html("Unknown source"):'HA '+esc(r.source)} · ${this._html("Corrections")} ${esc(r.attempts)} · ${this._html("Conflicts")} ${esc(r.count)} / ${esc(r.window)} min · ${r.available?'':this._html('Unavailable')} ${r.repeated?this._html("Repeated output conflicts"):''}</div>
-        ${r.active&&r.available&&this._hass?.user?.is_admin?['adopt',r.paused?'resume':'pause'].map(op=>`<button class="btn" type="button" data-action="external-control" data-operation="${op}" data-generation="${esc(r.generation)}" data-key="${esc(z.key)}" data-output="${esc(r.output)}">${op==='adopt'?this._html("Accept reported state"):op==='resume'?this._html("Resume corrections"):this._html("Pause until next command")}</button>`).join(''):''}</div>`);
+        ${!readOnly&&r.active&&r.available&&this._hass?.user?.is_admin?['adopt',r.paused?'resume':'pause'].map(op=>`<button class="btn" type="button" data-action="external-control" data-operation="${op}" data-generation="${esc(r.generation)}" data-key="${esc(z.key)}" data-output="${esc(r.output)}">${op==='adopt'?this._html("Accept reported state"):op==='resume'?this._html("Resume corrections"):this._html("Pause until next command")}</button>`).join(''):''}</div>`);
     }
     return rows.length?`<details class="card" data-output-feedback><summary>${this._html("Output feedback")}</summary>
       <p class="hint">${this._html("Last 20 results per bulb since startup. Times include fades and retries. HA state reports cannot confirm physical brightness.")}</p>${rows.join('')}</details>`:'';
@@ -2747,6 +2747,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(entity&&!this._draft.sources.some(s=>s.entity_id===entity)){
         this._draft.sources.push({kind:entity.startsWith('event.')?'event':'entity',entity_id:entity});this._dirty=true;this._render();}
       return;}
+    if(action==='diagnose')return this._diagnose(button.dataset.key);
     if(action==='press-history'){
       const key=this._zoneKey;
       const dialog=document.createElement('dialog');

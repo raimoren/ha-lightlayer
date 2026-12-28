@@ -280,6 +280,8 @@ Expand **Why this state? · Connections** on an Overview card. Compare the reque
 
 ### Light diagnostics
 
+Administrators can choose **Diagnose this light** on an Overview card or **Settings → Diagnostics** and select a saved light. Press timing, output feedback, recent activity and configuration checks are read-only. Refresh to load new events. The separate tests section opens the existing tools. Open switch setup to select the device before learning. Save edits before running a test.
+
 In a saved light, open **Diagnostics → Light diagnostics**. Switch on with the physical button, switch off again and let the bulb settle. Select a powered, dimmable bulb and optionally a nearby illuminance sensor. Check the preview and confirm only when repeated switching is safe. HA automations may respond.
 
 The last recorded switch press uses input time as zero. Each isolated test starts from OFF with its own clock. Compare a bare HA call, 25% brightness, supported white temperature, the instant scheme and a native fade up to ten seconds if configured. Use the actual switch trace for software or multi-step fades. HA ON is an upper bound measured after the service returns and ON is reported. Lux marks the first observed rise by at least 1 lx and 5% after acknowledgement. A slow sensor or other light sources can skew this result. The test stops on lost ownership and never overrides a newer command to restore the bulb.

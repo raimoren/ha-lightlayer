@@ -1,4 +1,12 @@
 {
+  "Inspect a light or run tests": "Inspect a light or run tests",
+  "Diagnose this light": "Diagnose this light",
+  "Read-only checks": "Read-only checks",
+  "Tests and input learning": "Tests and input learning",
+  "Live tests can change physical lights. Review the plan before starting.": "Live tests can change physical lights. Review the plan before starting.",
+  "Open switch setup": "Open switch setup",
+  "Configuration scan failed": "Configuration scan failed",
+  "Loading\u2026": "Loading…",
   "Why this state? \u00b7 Connections": "Why this state? · Connections",
   "Requested": "Requested",
   "Reported by outputs": "Reported by outputs",

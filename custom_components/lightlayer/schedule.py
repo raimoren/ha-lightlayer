@@ -54,6 +54,11 @@ def normalize_schedule(settings):
             if slot in slots: raise ValueError('Duplicate period start on the same weekday')
             slots.add(slot); days.add(d)
         result.append(dict(name=name.strip(),category=category,anchor=anchor,time=clock,offset=offset,weekdays=sorted(weekdays),brightness=b,kelvin=k))
+        if 'schedule_group' in p:
+            label = p['schedule_group']
+            if not isinstance(label, str) or len(label) > 40:
+                raise ValueError('Invalid schedule name')
+            result[-1]['schedule_group'] = label.strip()
         for season in ('winter', 'summer'):
             if season not in p:
                 continue

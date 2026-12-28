@@ -40,16 +40,11 @@ with sync_playwright() as pw:
  page.evaluate('''([data,states])=>{let el=document.querySelector('lightlayer-panel');window.calls=[];window.confirm=()=>true;el.hass={states,callWS:async(msg)=>{window.calls.push(structuredClone(msg));const e=data.entries[0];if(msg.type.endsWith('/effective_day'))return {today:false,reference:'2026-12-26T00:00:00+01:00',seconds:86400,points:[[0,10],[86400,80]],ticks:[],active:{name:'Night',brightness:10,kelvin:2200},upcoming:{name:'Morning',at:'2026-12-26T07:21:00+01:00'},omitted:[{name:'Weekend',reason:'weekday'}],rows:[{name:'<b>Morning</b>',at:'2026-12-26T07:21:00+01:00',brightness:80,kelvin:4000,shadowed:true}]};if(msg.type.endsWith('/save_shared')){e.lighting_schemes=msg.profiles.map((p,i)=>({...p,id:p.id||'p_'+i}));return {saved:true,rules:msg.rules.length,profiles:e.lighting_schemes.length};}if(msg.type.endsWith('/resume_scheme'))return {resumed:true};if(msg.type.endsWith('/replace_output'))return {old:msg.old,new:msg.new,before:{state:'on',color_modes:['color_temp'],transition:true},after:{state:'off',color_modes:['brightness'],transition:false},changed_lights:1,changed_shared_behaviors:0,applied:!!msg.apply};return data;}};}''',[data,states]);page.wait_for_timeout(200)
  page.locator('[data-live-action="resume-scheme"][data-key="bed"]').click();assert page.evaluate("window.calls.some(x=>x.type.endsWith('/resume_scheme')&&x.light_key==='bed')")
  page.locator('[data-global="profiles"]').first.click();page.locator('[data-action="new-preset"]').click();page.locator('[data-action="named-schedule"]').click();assert page.locator('[data-period-field="name"]').count()==3
- days=page.locator('[data-multi=days-shared-0]')
- page.locator('#advanced-days-shared-0 summary').click()
- days.get_by_role('combobox').click()
- days.locator('[data-ms-clear]').click()
- assert not days.locator('[data-remove]').count()
- days.locator('[data-ms-all]').click()
- assert days.locator('[data-remove]').count()==7
- days.get_by_role('combobox').press('Escape')
+ assert not page.locator('[data-multi=days-shared-0]').count()
  page.locator('[data-period-field="name"]').first.fill('Morning');page.locator('[data-period-field="name"]').first.press('Tab');page.locator('[data-period-field="anchor"]').first.select_option('sunrise');page.locator('[data-period-field="offset"]').first.fill('-30');page.locator('[data-period-field="offset"]').first.press('Tab');page.locator('[data-period-interpolation]').select_option('linear');page.locator('[data-action="add-period"]').click();assert page.locator('[data-period-field="name"]').count()==4
- page.locator('[data-period-field="name"]').last.fill('Lunch');page.locator('[data-period-field="name"]').last.press('Tab');page.locator('[data-week-day="5"]').click();assert 'Smooth transitions' in page.locator('.named-schedule').last.inner_text();page.locator('.named-schedule').last.scroll_into_view_if_needed();page.screenshot(path=str(root/'beta2_schedule.png'))
+ page.locator('[data-period-field="name"]').last.fill('Lunch');page.locator('[data-period-field="name"]').last.press('Tab');page.locator('[data-schedule-op=new]').click()
+ page.locator('.ll-point-editor [name=dest][value="5"]').check()
+ page.locator('.ll-point-editor [type=submit]').click();assert 'Smooth transitions' in page.locator('.named-schedule').last.inner_text();page.locator('.named-schedule').last.scroll_into_view_if_needed();page.screenshot(path=str(root/'beta2_schedule.png'))
  page.locator('[data-action=effective-day]').last.click()
  preview=page.locator('[data-effective-preview]').last
  assert '07:21' in preview.inner_text() and '<b>Morning</b>' in preview.inner_text()
@@ -57,12 +52,12 @@ with sync_playwright() as pw:
  preview.locator('summary').click()
  assert 'Weekend' in preview.inner_text() and 'Not scheduled' in preview.inner_text()
  assert page.evaluate("calls.filter(c=>c.type.endsWith('/effective_day')).at(-1).weekday")==5
- page.locator('[data-chart=shared] [data-track=brightness] [data-node="0"]').click()
+ page.locator('[data-chart=shared] [data-track=brightness] [data-node="4"]').click()
  page.locator('.ll-point-editor [name=brightness]').fill('49')
  page.locator('.ll-point-editor [type=submit]').click()
- page.locator('[data-action="save-shared"]').click();page.wait_for_timeout(150);saved=page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).profiles.at(-1).settings");assert saved['schedule_interpolation']=='linear' and saved['schedule_periods'][0]['offset']==-30 and len(saved['schedule_periods'])==5,saved
+ page.locator('[data-action="save-shared"]').click();page.wait_for_timeout(150);saved=page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).profiles.at(-1).settings");assert saved['schedule_interpolation']=='linear' and saved['schedule_periods'][0]['offset']==-30 and len(saved['schedule_periods'])==8,saved
  assert saved['schedule_periods'][0]['weekdays']==[0,1,2,3,4,6]
- assert saved['schedule_periods'][1]['weekdays']==[5] and saved['schedule_periods'][1]['brightness']==49
+ assert saved['schedule_periods'][4]['weekdays']==[5] and saved['schedule_periods'][4]['brightness']==49
  page.locator('[data-global=rules]').first.click()
  page.locator('[data-action=edit-rule]').first.click()
  scope=page.locator('[data-rule-all]')

@@ -71,6 +71,8 @@ with sync_playwright() as pw:
     point.locator('[name=kelvin]').fill('3500')
     point.locator('button[type=submit]').click()
     assert chart('kelvin').locator('[data-node]').count()==4
+    if page.locator('#ll-points-starter:not([open])').count():
+        page.locator('#ll-points-starter summary').click()
     fields='[data-period-field=time]'
     assert times(fields)==sorted(times(fields)) and times(fields)[1]=='11:45'
     node=chart('brightness').locator('[data-node="3"]')
@@ -141,35 +143,57 @@ with sync_playwright() as pw:
     page.locator('[data-season]').select_option('summer')
     assert '40 %' in node.get_attribute('title')
     page.locator('[data-season]').select_option('off')
-    def group(key):
-        page.locator(f'[data-week-group="{key}"]').click()
-    def weekday(index):
-        page.locator(f'[data-week-day="{index}"]').click()
+    def create(days, label=''):
+        page.locator('[data-schedule-op=new]').click()
+        point.locator('[name=label]').fill(label)
+        if isinstance(days,str):
+            point.locator('[data-preset='+days+']').click()
+        else:
+            for d in days:
+                point.locator(f'[name=dest][value="{d}"]').check()
+        point.locator('[type=submit]').click()
+
     def periods():
         return page.evaluate('panel._starter().schedule_periods')
+
     def on_day(d):
-        return [{k:v for k,v in p.items() if k!='weekdays'} for p in periods() if d in p['weekdays']]
+        return [p for p in periods() if d in p['weekdays']]
+
     before=periods()
-    monday=on_day(0)
-    weekday(2)
+    # RC2 points with different names but identical settings are one schedule.
+    legacy=[dict(p, weekdays=[0,1,2,3,4,5]) for p in before]+[dict(p, weekdays=[6],name=p['name']+' (Sun)') for p in before]
+    for p in legacy:
+        p.pop('schedule_group', None)
+    page.evaluate('(rows)=>{panel._starter().schedule_periods=rows;panel._render()}',legacy)
+    assert page.locator('[data-schedule-tab]').count()==1 and periods()==legacy
+    page.evaluate('(rows)=>{panel._starter().schedule_periods=rows;panel._render()}',before)
+    tabs=page.locator('[data-schedule-tab]')
+    assert tabs.count()==1 and not page.locator('[data-compare]').count()
+    page.locator('[data-schedule-op=new]').click()
+    point.locator('[data-preset=end]').click()
+    page.keyboard.press('Escape')
     assert periods()==before
-    assert page.locator('[data-week-day][aria-pressed=true]').count()==1
-    node.press('Enter')
+    create([2],'Studio')
+    assert tabs.count()==2 and 'Studio' in tabs.nth(1).inner_text()
+    monday=on_day(0)
+    assert len(monday)==5 and all(on_day(i)==monday for i in [1,3,4,5,6])
+    page.evaluate('panel._starter().schedule_periods=structuredClone(panel._starter().schedule_periods);panel._render()')
+    assert tabs.count()==2
+    chart('brightness').locator('[data-node="8"]').press('Enter')
     point.locator('[name=brightness]').fill('63')
     point.locator('[type=submit]').click()
-    assert len(periods())==6 and on_day(2)[3]['brightness']==63
-    assert all(on_day(i)==monday for i in [0,1,3,4,5,6])
+    assert on_day(2)[3]['brightness']==63 and on_day(0)==monday
     assert on_day(2)[3]['winter']=={'brightness':100}
-    page.locator('[data-copy-day]').click()
-    assert point.locator('[name=dest][value="2"]').is_disabled()
+    page.locator('[data-compare]').check()
+    assert chart('brightness').locator('.ll-overlay').count()==1
+    assert chart('brightness').locator('[data-node]').count()==5
+    chart('brightness').hover(position={'x':40,'y':20})
+    assert 'Studio' in page.locator('[data-comparison]').inner_text()
+    page.locator('[data-schedule-op=manage]').click()
     point.locator('[name=dest][value="5"]').check()
-    page.keyboard.press('Escape')
-    assert on_day(5)==monday
-    page.locator('[data-copy-day]').click()
-    for dest in [5,6]:
-        point.locator(f'[name=dest][value="{dest}"]').check()
+    point.locator('[name=dest][value="6"]').check()
     point.locator('[type=submit]').click()
-    assert on_day(2)==on_day(5)==on_day(6) and on_day(0)==monday
+    assert on_day(2)==on_day(5)==on_day(6)
     assert on_day(5)[3]['anchor']=='daylight' and on_day(5)[3]['offset']==50
     # Solar date is deliberately different from the weekday being edited.
     page.evaluate('''()=>{
@@ -187,34 +211,38 @@ with sync_playwright() as pw:
       };
     }''')
     page.locator('[data-sun-date]').fill('2026-12-21')
-    assert page.locator('[data-week-day="2"]').get_attribute('aria-pressed')=='true'
-    assert '11:30' in chart('brightness').locator('[data-node="4"]').get_attribute('title')
+    assert tabs.nth(1).get_attribute('aria-pressed')=='true'
+    assert '11:30' in chart('brightness').locator('[data-node="8"]').get_attribute('title')
     page.locator('[data-sun-reset]').click()
-    assert on_day(2)==on_day(5)
-    group('end')
-    assert page.locator('[data-week-day][aria-pressed=true]').count()==2
+    create('end')
+    assert tabs.count()==3
+    if page.locator('#ll-points-starter:not([open])').count():
+        page.locator('#ll-points-starter summary').click()
     field=page.locator('[data-period-field=brightness]').first
     field.fill('37')
     field.press('Tab')
     assert on_day(5)[0]['brightness']==37 and on_day(6)==on_day(5)
     assert on_day(2)[0]['brightness']==monday[0]['brightness']
-    group('work')
-    assert page.locator('[data-week-day][aria-pressed=true]').count()==5
-    assert page.locator('.ll-week [role=status]').is_visible()
-    weekday(1)
-    group('custom')
-    weekday(3)
+    page.locator('[data-schedule-op=manage]').click()
+    point.locator('[name=label]').fill('Rest')
+    point.locator('[type=submit]').click()
+    assert 'Rest' in tabs.nth(2).inner_text()
+    page.set_viewport_size({'width':360,'height':820})
+    assert page.locator('.ll-week').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+    page.set_viewport_size({'width':1360,'height':900})
+    for _ in range(2):
+        page.locator('[data-schedule-op=manage]').click()
+        point.locator('[data-next=merge]').click()
+        point.locator('[type=submit]').click()
+    assert tabs.count()==1
+    assert all(on_day(d)==on_day(0) for d in range(7))
+    create([1,3])
     page.locator('[data-point-add]').click()
     point.locator('[name=time]').fill('13:17')
     point.locator('[type=submit]').click()
     assert periods()[-1]['weekdays']==[1,3]
-    weekday(3)
     page.locator('[data-action=remove-period][data-index="%d"]'%(len(periods())-1)).click()
-    assert periods()[-1]['weekdays']==[3] and on_day(0)==monday
-    page.set_viewport_size({'width':360,'height':820})
-    assert page.locator('.ll-week-days').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
-    page.set_viewport_size({'width':1360,'height':900})
-    group('all')
+    assert len(on_day(1))==len(before)
     page.evaluate('(rows)=>{panel._starter().schedule_periods=rows;panel._render()}',before)
     basis=page.locator('[data-basis=starter]')
     basis.select_option('fixed')

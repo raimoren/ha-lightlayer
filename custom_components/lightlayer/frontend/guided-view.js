@@ -129,6 +129,7 @@ export function guidedView(esc){return {
       ${!named&&a.schedule_mode.startsWith('sun')?`<p class="hint">${this._html("Clock times are also used as fallback when the sun entity is unavailable.")}</p>`:''}
       <h3>2 · ${this._html("Brightness and temperature")}</h3>
       <p class="hint">${this._html("A lower Kelvin value is warmer. Bulbs use only supported settings.")}</p>
+      ${this._chart('starter')}
       ${named?'':`
       ${[['day',this._html("Day")],['evening',this._html("Evening")],['night',this._html("Night")]].map(([k,title])=>`<fieldset style="min-width:0;border:1px solid var(--lightlayer-line);border-radius:10px"><legend>${title}</legend><div class="grid">
       ${[['start',this._html("Start time"),'type="time"'],['brightness',this._html("Brightness (%)"),'type="number" min="1" max="100"'],['kelvin',this._html("Temperature (K)"),'type="number" min="1800" max="10000"']].map(([part,label,attrs])=>`<label class="field">${label}<input required ${attrs} data-start-key="${k}_${part}" value="${esc(a[k+'_'+part])}"></label>`).join('')}</div></fieldset>`).join('')}
@@ -136,8 +137,8 @@ export function guidedView(esc){return {
       ${this._scheduleDesigner(a,'starter')}
       <h3>3 · ${this._html("Transitions")}</h3>
       <div class="grid">${field('fade_strategy')}${field('delay_ms')}${field('reverse_off')}</div>
-      <p>${this._html("Fade in raises brightness after ON. Fade out lowers it before OFF. Zero means instant. The preview uses daytime brightness and never controls a bulb.")}</p>
-      <svg viewBox="0 0 360 96" width="100%" role="img" aria-label="${this._html("Fade preview")}" style="max-height:160px"><path d="M10 80 H350 M10 10 H350" stroke="currentColor" opacity=".3"/><path id="starter-curve" stroke="var(--primary-color,#0c979a)" stroke-width="3" fill="none"/></svg>
+      <p>${this._html("Drag the endpoints to change fade duration. Both charts use seconds. Zero means instant. The preview sends no commands.")}</p>
+      ${this._fadeChart('starter')}
       <div class="grid cols2">${slider('fade_in',this._html("Fade in"))}${slider('fade_out',this._html("Fade out"))}</div>
       ${hint}`;
   },
@@ -182,11 +183,7 @@ export function guidedView(esc){return {
     };
     if(policy)policy.onchange=()=>{a.policy=policy.value;};
     const draw=()=>{
-      const path=root.getElementById('starter-curve');
-      if(!path)return;
-      const y=80-.7*(a.schedule_periods.find(p=>p.category==='day')?.brightness??a.schedule_periods[0]?.brightness??a.day_brightness);
-      const scale=a.fade_strategy==='instant'?0:150/Math.max(4,a.fade_in,a.fade_out);
-      path.setAttribute('d',`M10 80 L${10+scale*a.fade_in} ${y} H${350-scale*a.fade_out} L350 80`);
+      if(!root.getElementById('out-fade_in'))return;
       for(const k of ['fade_in','fade_out'])root.getElementById('out-'+k).textContent=a[k]+' s';
     };
     root.querySelectorAll('[data-start-key]').forEach(x=>x.oninput=()=>{

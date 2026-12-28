@@ -14,7 +14,7 @@ export function guidedView(esc){return {
         o.keys=keys;b.view=null;this._render();
       })}
       <p>${btn('preview',this._html("Preview view"))}</p>
-      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.1rc1</code></p>`}
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.1rc2</code></p>`}
       ${b.view?`<section id="view-review">
         <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
         <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
@@ -74,7 +74,7 @@ export function guidedView(esc){return {
     try{
       const result=await this._ws('dashboard_view',{entry_id:b.id,operation:op,options,...(write?{dashboard,confirmed:true,preview:undo?b.receipt.view:b.view}:{})});
       if(result.registered&&!customElements.get('lightlayer-household-card')){
-        try{await import('./household-card.js?v=1.1.1rc1');}catch{/* Export remains usable. */}
+        try{await import('./household-card.js?v=1.1.1rc2');}catch{/* Export remains usable. */}
       }
       if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
       if(write)b.view=null;
@@ -130,7 +130,7 @@ export function guidedView(esc){return {
       <h3>2 · ${this._html("Brightness and temperature")}</h3>
       <p class="hint">${this._html("A lower Kelvin value is warmer. Bulbs use only supported settings.")}</p>
       ${this._chart('starter')}
-      ${named?'':`
+      ${named||this._dayScope(a).days.length<7?'':`
       ${this._basicOrder(a).map(k=>`<fieldset style="min-width:0;border:1px solid var(--lightlayer-line);border-radius:10px"><legend>${{day:this._html("Day"),evening:this._html("Evening"),night:this._html("Night")}[k]}</legend><div class="grid">
       ${[['start',this._html("Start time"),'type="time"'],['brightness',this._html("Brightness (%)"),'type="number" min="1" max="100"'],['kelvin',this._html("Temperature (K)"),'type="number" min="1800" max="10000"']].map(([part,label,attrs])=>`<label class="field">${label}<input required ${attrs} data-start-key="${k}_${part}" value="${esc(a[k+'_'+part])}"></label>`).join('')}</div></fieldset>`).join('')}
       `}
@@ -333,7 +333,11 @@ export function guidedView(esc){return {
     const target=button.closest('.named-schedule').querySelector('[data-effective-preview]');
     button.disabled=true;
     try{
-      const data=await this._ws('effective_day',{...(this._previewCalendar?{date:this._previewCalendar.days[2].date}:{}),entry_id:this._entryId,weekday:Number(button.dataset.day),schedule:JSON.parse(button.dataset.plan)});
+      const schedule=JSON.parse(button.dataset.plan),calendar=this._previewCalendar;
+      const day=Number(button.dataset.day),weekday=calendar?.weekday??day;
+      // Use the chosen solar date while keeping the edited weekday and its neighbours.
+      if(calendar)for(const p of schedule.schedule_periods)p.weekdays=p.weekdays.map(d=>(d+weekday-day+7)%7);
+      const data=await this._ws('effective_day',{...(calendar?{date:calendar.days[2].date}:{}),entry_id:this._entryId,weekday,schedule});
       if(!target.isConnected)return;
       const bulbs=button.dataset.bulbs==='1',x=t=>30+t/data.seconds*600;
       const label=r=>[r.name,bulbs?r.brightness+'%':'',bulbs?r.kelvin+' K':'',r.fallback?this._t("Fallback time"):''].filter(Boolean).join(' · ');

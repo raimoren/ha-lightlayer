@@ -107,8 +107,149 @@ export function scheduleChart(esc){
     return {today,at};
   }
   return {
+    _dayNames(){
+      return [this._t("Mon"),this._t("Tue"),this._t("Wed"),this._t("Thu"),this._t("Fri"),this._t("Sat"),this._t("Sun")];
+    },
+    _dayScope(v){
+      this._dayScopes??=new WeakMap();
+      const saved=this._dayScopes.get(v);
+      if(saved&&(v.schedule_periods?.length||v.schedule_mode!=='illuminance'))return saved;
+      return {days:week,focus:this._liveCalendar?.weekday??this._scheduleDay??0,custom:false};
+    },
+    _selectDays(scope,days,focus,custom){
+      const v=this._periodSettings(scope);
+      if(!days.length)return;
+      const selected=week.filter(d=>days.includes(d));
+      this._dayScopes.set(v,{days:selected,focus:selected.includes(focus)?focus:selected[0],custom});
+      this._chartPage=0;
+      this._render();
+    },
+    _weekControls(model){
+      const {days,day,custom,rows}=model,names=this._dayNames();
+      if(!model.named&&model.v.schedule_mode==='illuminance')return '';
+      const button=(key,value,label,active)=>`<button type="button" class="btn" data-${key}="${value}" aria-pressed="${active}">${esc(label)}</button>`;
+      const mixed=rows.some(p=>p.weekdays.includes(day)
+        ?days.some(d=>!p.weekdays.includes(d)):days.some(d=>p.weekdays.includes(d)));
+      const presets=[['all',this._t("Every day"),week],['work',this._t("Workdays"),week.slice(0,5)],
+        ['end',this._t("Weekend"),[5,6]],['custom',this._t("Custom"),[]]];
+      return `<div class="ll-week">
+        <b>${this._html("Edit points for")}</b>
+        <div class="inline">${presets.map(([k,label,group])=>button('week-group',k,label,k==='custom'?custom:!custom&&days.join()===group.join())).join('')}</div>
+        <div class="ll-week-days">${names.map((n,d)=>button('week-day',d,n,days.includes(d))).join('')}</div>
+        <div class="inline"><span class="hint grow">${custom?this._html("Select one or more days."):this._html("Choose a day to edit it separately.")}
+        ${this._html("Showing")} <strong>${esc(names[day])}</strong></span>
+        ${model.named?`<button type="button" class="btn" data-copy-day>${this._html("Copy day…")}</button>`:''}</div>
+        ${mixed?`<p role="status" class="hint">${this._html("Schedules differ. Existing points change only on selected days that use them. New points apply to all selected days.")}</p>`:''}
+      </div>`;
+    },
+    _bindWeek(box,model){
+      const {scope,days,day,custom}=model;
+      for(const b of box.querySelectorAll('[data-week-group]'))b.onclick=()=>{
+        const key=b.dataset.weekGroup;
+        const group={all:week,work:week.slice(0,5),end:[5,6],custom:[day]}[key];
+        this._selectDays(scope,group,day,key==='custom');
+      };
+      for(const b of box.querySelectorAll('[data-week-day]'))b.onclick=()=>{
+        const d=Number(b.dataset.weekDay);
+        const next=!custom?[d]:days.includes(d)?days.filter(n=>n!==d):[...days,d];
+        this._selectDays(scope,next,next.includes(d)?d:day,custom);
+      };
+      const copy=box.querySelector('[data-copy-day]');
+      if(copy)copy.onclick=()=>this._copyDay(model);
+    },
+    _copyDay(model){
+      const {rows,scope,day}=model,names=this._dayNames();
+      const dialog=document.createElement('dialog');
+      dialog.className='ll-point-editor';
+      dialog.innerHTML=`<form><h2>${this._html("Copy day…")}</h2>
+        <label class="field">${this._html("Copy from")}<select name="source">${names.map((name,i)=>`<option value="${i}" ${day===i?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
+        <fieldset class="ll-copy-days"><legend>${this._html("Replace schedules for")}</legend>
+        <div>${names.map((name,i)=>`<label><input type="checkbox" name="dest" value="${i}"> ${esc(name)}</label>`).join('')}</div></fieldset>
+        <p class="hint">${this._html("This replaces all points on the checked days. Other days stay unchanged.")}</p>
+        <div class="inline"><button type="button" class="btn">${this._html("Cancel")}</button>
+        <button type="submit" class="btn primary">${this._html("Replace selected days")}</button></div></form>`;
+      const form=dialog.querySelector('form'),source=form.elements.source;
+      const destinations=()=>[...new FormData(form).getAll('dest')].map(Number);
+      form.onchange=()=>{
+        for(const input of form.querySelectorAll('[name=dest]')){
+          input.disabled=input.value===source.value;
+          if(input.disabled)input.checked=false;
+        }
+        form.querySelector('[type=submit]').disabled=!destinations().length||!rows.some(p=>p.weekdays.includes(Number(source.value)));
+      };
+      form.onchange();
+      form.querySelector('[type=button]').onclick=()=>dialog.close();
+      dialog.onclose=()=>dialog.remove();
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const from=Number(source.value),to=destinations().filter(d=>d!==from);
+        if(!to.length||!rows.some(p=>p.weekdays.includes(from)))return;
+        const settings=this._periodSettings(scope);
+        if(settings.schedule_periods!==rows)return dialog.close();
+        settings.schedule_periods=rows.map(p=>({...p,weekdays:week.filter(d=>p.weekdays.includes(to.includes(d)?from:d))}))
+          .filter(p=>p.weekdays.length);
+        dialog.close();
+        this._chartPage=0;
+        this._periodChanged(scope);
+      };
+      this.shadowRoot.append(dialog);
+      dialog.showModal();
+    },
+    _scopedPoint(model,index,point){
+      const {rows,days}=model;
+      if(index<0)return {...point,weekdays:[...days]};
+      const original=rows[index];
+      const weekdays=original.weekdays.filter(d=>days.includes(d));
+      if(weekdays.length===original.weekdays.length)return point;
+      // Period names are unique in stored schedules. Leave the original on the untouched days.
+      let name=point.name;
+      if(name===original.name){
+        const label=weekdays.map(d=>this._dayNames()[d]).join(', ');
+        let n=1;
+        do{
+          const suffix=' ('+label+(n===1?'':' '+n)+')';
+          name=original.name.slice(0,60-suffix.length)+suffix;
+          n++;
+        }while(rows.some(p=>p.name.toLowerCase()===name.toLowerCase()));
+      }
+      return {...point,name,weekdays};
+    },
+    _writePoint(model,index,point){
+      const {rows,scope}=model,settings=this._periodSettings(scope);
+      const next=rows.slice(),updated=this._scopedPoint(model,index,point);
+      if(!updated.weekdays.length&&rows[index]?.weekdays.length)return;
+      if(index>=0&&JSON.stringify(rows[index])===JSON.stringify(point))return;
+      if(index<0){index=next.length;next.push(updated);}
+      else{
+        const old=rows[index],other=old.weekdays.filter(d=>!model.days.includes(d));
+        if(other.length){
+          next[index]={...old,weekdays:other};
+          next.splice(++index,0,updated);
+        }else next[index]=updated;
+      }
+      if(next.length>1440){this._error=this._t("Too many periods. Remove a point before splitting days.");this._render();return;}
+      settings.schedule_periods=next;
+      if(!model.named)settings.schedule_interpolation='step';
+      this._showPeriod(next,index,model.days);
+      this._periodChanged(scope);
+    },
+    _removePoint(scope,index){
+      const model=this._chartModel(scope);
+      const rows=model.rows.slice(),old=rows[index];
+      const keep=old.weekdays.filter(d=>!model.days.includes(d));
+      if(keep.length)rows[index]={...old,weekdays:keep};else rows.splice(index,1);
+      if(week.some(d=>!rows.some(p=>p.weekdays.includes(d)))){
+        this._error=this._t("Keep at least one point on every day.");
+        this._render();return;
+      }
+      const settings=this._periodSettings(scope);
+      settings.schedule_periods=rows;
+      if(!model.named)settings.schedule_interpolation='step';
+      this._periodChanged(scope);
+    },
     // Sort only the view. Original indices bind edits and preserve tie priority.
     _timeBasis(v,scope){
+      if(this._dayScope(v).days.length<7)return '';
       const solar=v.schedule_periods.some(p=>p.anchor!=='clock');
       return `<label class="field">${this._html("Time basis")}
         <select data-basis="${scope}"><option value="fixed" ${solar?'':'selected'}>${this._html("Fixed clock times")}</option>
@@ -162,13 +303,16 @@ export function scheduleChart(esc){
       }
       return this._periodOrder(rows).map(i=>rows[i].category);
     },
-    _showPeriod(rows,index){
-      this._chartPage=Math.floor(this._periodOrder(rows).indexOf(index)/6);
+    _showPeriod(rows,index,days=week){
+      this._chartPage=Math.max(0,Math.floor(this._periodOrder(rows).filter(i=>rows[i].weekdays.some(d=>days.includes(d))).indexOf(index)/6));
     },
-    _scheduleDesigner(v,scope){const rows=v.schedule_periods||[];
-    const page=Math.min(this._chartPage||0,Math.max(0,Math.ceil(rows.length/6)-1)),first=page*6;
-    const pager=rows.length>6?`<div class="inline"><button type="button" class="btn" data-chart-page="${page-1}" ${page?'':'disabled'}>←</button>${first+1}–${Math.min(first+6,rows.length)} / ${rows.length}<button type="button" class="btn" data-chart-page="${page+1}" ${first+6>=rows.length?'disabled':''}>→</button></div>`:'';
-    const attrs=`data-schedule-scope="${scope}"`;const sel=(i,k,value,options)=>`<select ${attrs} data-period="${i}" data-period-field="${k}">${options.map(([a,b])=>`<option value="${esc(a)}" ${value===a?'selected':''}>${esc(b)}</option>`).join('')}</select>`;const field=(i,k,title,ty,val,limits='')=>`<div class="field"><label>${esc(title)}</label><input ${attrs} data-period="${i}" data-period-field="${k}" type="${ty}" ${limits} value="${esc(val)}"></div>`;return `<div class="card"><div class="inline"><h3 class="grow">${this._html("Schedule designer")}</h3>${rows.length?`<button class="btn" data-action="basic-schedule" ${attrs}>${this._html("Use three periods")}</button>`:`<button class="btn" data-action="named-schedule" ${attrs}>${this._html("Customize periods")}</button>`}</div>${rows.length?`<p class="hint">${this._html("Each start lasts until the next start. Assign a Day / Evening / Night category for existing behavior conditions. Choose at least one period for every day.")}</p><div class="field"><label>${this._html("Between periods")}</label><select data-period-interpolation ${attrs}><option value="step" ${v.schedule_interpolation!=='linear'?'selected':''}>${this._html("Fixed values")}</option><option value="linear" ${v.schedule_interpolation==='linear'?'selected':''}>${this._html("Smooth interpolation")}</option></select></div>${v.schedule_interpolation==='linear'&&v.profile_apply_mode!=='continuous'?`<p class="hint">${this._html("Smooth values are calculated at switch-on. Enable Update while ON for ongoing adjustment.")}</p>`:''}${pager}${this._periodOrder(rows).slice(first,first+6).map(i=>{const p=rows[i];return `<div class="card" style="margin-top:12px"><div class="inline"><b class="grow">${esc(this._resolvedClock(p))} · ${esc(p.name||this._t("Period ")+(i+1))}</b><button class="btn danger" data-action="remove-period" data-index="${i}" ${attrs}>${this._html("Remove")}</button></div><div class="grid">${field(i,'name',this._t("Period name"),'text',p.name,'maxlength="60"')}<div class="field"><label>${this._html("Rule category")}</label>${sel(i,'category',p.category,[['day',this._t("Day")],['evening',this._t("Evening")],['night',this._t("Night")]])}</div><div class="field"><label>${this._html("Time anchor")}</label>${sel(i,'anchor',p.anchor,[['clock',this._t("Clock time")],['sunrise',this._t("Sunrise")],['sunset',this._t("Sunset")],['daylight',this._t("Daylight (%)")]])}</div>${field(i,'time',p.anchor==='clock'?this._t("Starts at"):this._t("Fallback clock time"),'time',p.time)}${p.anchor==='daylight'?field(i,'offset',this._t("Daylight (%)"),'number',p.offset,'min="0" max="100"'):p.anchor!=='clock'?field(i,'offset',this._t("Solar offset (min)"),'number',p.offset,'min="-180" max="180"'):''}${field(i,'brightness',this._t("Brightness (%)"),'number',p.brightness,'min="1" max="100"')}${field(i,'kelvin',this._t("Color temperature (K)"),'number',p.kelvin,'min="1800" max="10000" step="1"')}</div>${this._multi('days-'+scope+'-'+i,this._t("Weekdays"),[this._t("Mon"),this._t("Tue"),this._t("Wed"),this._t("Thu"),this._t("Fri"),this._t("Sat"),this._t("Sun")].map((n,d)=>[d,n]),p.weekdays||[],values=>{p.weekdays=values.map(Number);this._periodChanged(scope);})}</div>`}).join('')}<button class="btn" data-action="add-period" ${attrs} ${rows.length>=1440?'disabled':''}>${this._html("+ Add period")}</button>`:`<p class="hint">${this._html("Start with the three familiar periods, or add named clock / solar periods with weekday schedules.")}</p>`}</div>`;},
+    _scheduleDesigner(v,scope){
+    const days=this._dayScope(v).days;
+    const rows=v.schedule_periods?.length?v.schedule_periods:days.length<7?this._chartModel(scope).rows:[];
+    const visible=this._periodOrder(rows).filter(i=>!rows[i].weekdays.length||rows[i].weekdays.some(d=>days.includes(d)));
+    const page=Math.min(this._chartPage||0,Math.max(0,Math.ceil(visible.length/6)-1)),first=page*6;
+    const pager=visible.length>6?`<div class="inline"><button type="button" class="btn" data-chart-page="${page-1}" ${page?'':'disabled'}>←</button>${first+1}–${Math.min(first+6,visible.length)} / ${visible.length}<button type="button" class="btn" data-chart-page="${page+1}" ${first+6>=visible.length?'disabled':''}>→</button></div>`:'';
+    const attrs=`data-schedule-scope="${scope}"`;const sel=(i,k,value,options)=>`<select ${attrs} data-period="${i}" data-period-field="${k}">${options.map(([a,b])=>`<option value="${esc(a)}" ${value===a?'selected':''}>${esc(b)}</option>`).join('')}</select>`;const field=(i,k,title,ty,val,limits='')=>`<div class="field"><label>${esc(title)}</label><input ${attrs} data-period="${i}" data-period-field="${k}" type="${ty}" ${limits} value="${esc(val)}"></div>`;return `<div class="card"><div class="inline"><h3 class="grow">${this._html("Schedule designer")}</h3>${days.length<7?'':rows.length?`<button class="btn" data-action="basic-schedule" ${attrs}>${this._html("Use three periods")}</button>`:`<button class="btn" data-action="named-schedule" ${attrs}>${this._html("Customize periods")}</button>`}</div>${rows.length?`<p class="hint">${this._html("Each start lasts until the next start. Assign a Day / Evening / Night category for existing behavior conditions. Choose at least one period for every day.")}</p><div class="field"><label>${this._html("Between periods")}</label><select data-period-interpolation ${attrs}><option value="step" ${v.schedule_interpolation!=='linear'?'selected':''}>${this._html("Fixed values")}</option><option value="linear" ${v.schedule_interpolation==='linear'?'selected':''}>${this._html("Smooth interpolation")}</option></select></div>${v.schedule_interpolation==='linear'&&v.profile_apply_mode!=='continuous'?`<p class="hint">${this._html("Smooth values are calculated at switch-on. Enable Update while ON for ongoing adjustment.")}</p>`:''}${pager}${visible.slice(first,first+6).map(i=>{const p=rows[i];return `<div class="card" style="margin-top:12px"><div class="inline"><b class="grow">${esc(this._resolvedClock(p))} · ${esc(p.name||this._t("Period ")+(i+1))}</b><button class="btn danger" data-action="remove-period" data-index="${i}" ${attrs}>${this._html("Remove")}</button></div><div class="grid">${field(i,'name',this._t("Period name"),'text',p.name,'maxlength="60"')}<div class="field"><label>${this._html("Rule category")}</label>${sel(i,'category',p.category,[['day',this._t("Day")],['evening',this._t("Evening")],['night',this._t("Night")]])}</div><div class="field"><label>${this._html("Time anchor")}</label>${sel(i,'anchor',p.anchor,[['clock',this._t("Clock time")],['sunrise',this._t("Sunrise")],['sunset',this._t("Sunset")],['daylight',this._t("Daylight (%)")]])}</div>${field(i,'time',p.anchor==='clock'?this._t("Starts at"):this._t("Fallback clock time"),'time',p.time)}${p.anchor==='daylight'?field(i,'offset',this._t("Daylight (%)"),'number',p.offset,'min="0" max="100"'):p.anchor!=='clock'?field(i,'offset',this._t("Solar offset (min)"),'number',p.offset,'min="-180" max="180"'):''}${field(i,'brightness',this._t("Brightness (%)"),'number',p.brightness,'min="1" max="100"')}${field(i,'kelvin',this._t("Color temperature (K)"),'number',p.kelvin,'min="1800" max="10000" step="1"')}</div><details id="advanced-days-${scope}-${i}"><summary>${this._html("Advanced")} · ${esc(p.weekdays.map(d=>this._dayNames()[d]).join(', '))}</summary>${this._multi('days-'+scope+'-'+i,this._t("Weekdays"),[this._t("Mon"),this._t("Tue"),this._t("Wed"),this._t("Thu"),this._t("Fri"),this._t("Sat"),this._t("Sun")].map((n,d)=>[d,n]),p.weekdays||[],values=>{p.weekdays=values.map(Number);v.schedule_periods=rows;this._periodChanged(scope);})}</details></div>`}).join('')}<button class="btn" data-action="add-period" ${attrs} ${rows.length>=1440?'disabled':''}>${this._html("+ Add period")}</button>`:`<p class="hint">${this._html("Start with the three familiar periods, or add named clock / solar periods with weekday schedules.")}</p>`}</div>`;},
     _chartRows(v){
       if(v.schedule_periods?.length)return v.schedule_periods;
       const labels=[this._t("Day"),this._t("Evening"),this._t("Night")];
@@ -194,14 +338,16 @@ export function scheduleChart(esc){
     },
     _chartModel(scope){
       const v={...this._defaults,...this._periodSettings(scope)},named=!!v.schedule_periods?.length;
-      const day=Number(this._scheduleDay??0);
+      const {days,focus:day,custom}=this._dayScope(this._periodSettings(scope));
+      this._scheduleDay=day;
+      if(this._previewCalendar)this._solar={...this._previewCalendar,weekday:day};
       const sun=!named&&['sun','sun_binary'].includes(v.schedule_mode);
       const rows=sun?this._solarRows(v):this._chartRows(v),linear=named&&v.schedule_interpolation==='linear';
       const solar=rows.some(p=>p.anchor!=='clock');
       const fallback=(!named&&v.schedule_mode==='illuminance')||
-        rows.some(p=>p.anchor!=='clock'&&solarTime(this._solar,day,p)===null);
+        rows.some(p=>p.weekdays.includes(day)&&p.anchor!=='clock'&&solarTime(this._solar,day,p)===null);
       const colors=!!v.schedule_colors?.enabled;
-      return {scope,v,rows,colors,named,day,linear,fallback,solar,canAdd:(named||sun||!fallback)&&rows.length<1440,
+      return {scope,v,rows,colors,named,day,days,custom,linear,fallback,solar,canAdd:(named||sun||!fallback)&&rows.length<1440,
         limits:this._chartLimits(scope,v),...series(rows,day,linear,this._solar,v.schedule_season)};
     },
     _chartPath(model,key){
@@ -239,7 +385,6 @@ export function scheduleChart(esc){
     },
     _chartContent(model){
       const {named,day,fallback,canAdd,limits,today}=model;
-      const days=[this._t("Mon"),this._t("Tue"),this._t("Wed"),this._t("Thu"),this._t("Fri"),this._t("Sat"),this._t("Sun")];
       const track=(key,name,unit)=>{
         const band=key==='rgb';
         if(band?!model.colors:!limits[key])return '';
@@ -250,17 +395,18 @@ export function scheduleChart(esc){
           ${band?'':`<svg viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path d="${this._chartPath(model,key)}"/></svg>`}
           ${today.map(p=>{
             const hint=`${p.name} · ${p.time}${p.anchor==='daylight'?' · '+p.offset+'%':p.solar?' · '+(p.anchor==='sunrise'?this._t('Sunrise'):this._t('Sunset'))+' '+offsetText(p.offset):''} · ${band?p.rgb||this._t('Use white settings'):p[key]} ${unit}`;
+            if(!model.days.some(d=>model.rows[p.index].weekdays.includes(d)))return `<span class="ll-node" aria-hidden="true" style="pointer-events:none;opacity:.5;left:${p.x/14.4}%;bottom:${band?50:clamp((p[key]-lo)*100/(hi-lo),0,100)}%"></span>`;
             return `<button type="button" class="ll-node" data-node="${p.index}" aria-label="${esc(hint)}" title="${esc(hint)}" style="left:${p.x/14.4}%;bottom:${band?50:clamp((p[key]-lo)*100/(hi-lo),0,100)}%"></button>`;
           }).join('')}</div></section>`;
       };
-      if(!limits.brightness&&!limits.kelvin)return '';
-      return `<div class="inline"><b class="grow">${this._html("Daily schedule")}</b>
-        ${named||model.solar?`<label>${this._html("Preview day")} <select data-schedule-day>${days.map((n,i)=>`<option value="${i}" ${day===i?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`:''}
+      if(!limits.brightness&&!limits.kelvin)return this._weekControls(model);
+      return `${this._weekControls(model)}<div class="inline"><b class="grow">${this._html("Daily schedule")}</b>
         ${canAdd?`<button type="button" class="btn" data-point-add>+ ${this._html("Add point")}</button>`:''}</div>
         <p class="hint">${this._html("Drag a point or select it to edit exact values. All charts share the same times.")}
         ${canAdd?this._html("Select an empty spot to add a period.") :''}</p>
         ${model.solar&&!fallback?`<p class="hint">${this._html("Home Assistant solar times")} · ${esc(this._solar.days[2+(day-this._solar.weekday+7)%7].date)}</p>`:''}
         ${fallback?`<p class="hint">${model.solar?this._html("Solar calculation unavailable. Using fallback times."):this._html("These are fallback clock times. Solar and sensor rules still take priority.")}</p>`:''}
+        ${model.named?`<small class="hint">${this._html("Season mode, color control and transitions apply to the whole week.")}</small>`:''}
         ${this._luxControl(model.v)}
         ${this._seasonControls(model)}
         <label class="inline"><input type="checkbox" data-enable-colors ${model.colors?'checked':''}>${this._html("Control colors")}</label>
@@ -284,6 +430,7 @@ export function scheduleChart(esc){
     },
     _pointError(model,index,point){
       const {rows}=model;
+      point=this._scopedPoint(model,index,point);
       const duplicate=rows.some((p,i)=>i!==index&&p.anchor===point.anchor&&
         (p.anchor==='clock'?p.time===point.time:p.offset===point.offset)&&p.weekdays.some(d=>point.weekdays.includes(d)));
       if(duplicate)return this._t("Another period already starts at that time.");
@@ -293,7 +440,7 @@ export function scheduleChart(esc){
     },
     _commitPoint(model,index,point){
       const {scope,named,rows}=model,v=this._periodSettings(scope);
-      if(!named&&index>=0&&point.anchor===rows[index].anchor&&point.offset===rows[index].offset){
+      if(!named&&model.days.length===7&&index>=0&&point.anchor===rows[index].anchor&&point.offset===rows[index].offset){
         const k=rows[index].category;
         v[k+'_start']=point.time+(scope==='starter'?'':':00');
         v[k+'_brightness']=point.brightness;v[k+'_kelvin']=point.kelvin;
@@ -302,11 +449,7 @@ export function scheduleChart(esc){
           else delete v.schedule_colors[k];
         }
       }else{
-        const next=rows.slice();
-        if(index<0)next.push(point);else next[index]=point;
-        v.schedule_periods=next;
-        if(!named)v.schedule_interpolation='step';
-        this._showPeriod(next,index<0?next.length-1:index);
+        return this._writePoint(model,index,point);
       }
       this._periodChanged(scope);
     },
@@ -317,7 +460,7 @@ export function scheduleChart(esc){
       let n=rows.length+1;
       while(rows.some(p=>p.name===this._t("Period ")+n))n++;
       const point=attempt??(add?{name:this._t("Period ")+n,time:clock(minute),category:initial.category,anchor:'clock',
-        offset:0,weekdays:[...week],...(model.colors&&initial.rgb?{rgb:initial.rgb}:{}),brightness:initial.brightness,kelvin:initial.kelvin}:{...rows[index]});
+        offset:0,weekdays:[...model.days],...(model.colors&&initial.rgb?{rgb:initial.rgb}:{}),brightness:initial.brightness,kelvin:initial.kelvin}:{...rows[index]});
       const dialog=document.createElement('dialog');
       dialog.className='ll-point-editor';
       const number=(key,title)=>{
@@ -346,7 +489,7 @@ export function scheduleChart(esc){
           <label><input type="checkbox" name="customColor" ${point.rgb?'checked':''}> ${this._html("Point color")}</label>
           <input type="color" aria-label="${this._html("Point color")}" name="rgb" value="${valid(point.rgb)?point.rgb:white(point.kelvin)}">
           <small>${this._html("Uncheck to use white settings.")}</small></div>`:''}
-        ${add?`<p class="hint">${this._html("The new period applies every day. Adjust weekdays and the rule category in the schedule designer.")}</p>`:''}
+        <p class="hint">${this._html("Edit points for")} · ${esc(point.weekdays.filter(d=>model.days.includes(d)).map(d=>this._dayNames()[d]).join(', '))}</p>
         <p role="alert"></p><div class="inline"><button class="btn" type="button">${this._html("Cancel")}</button><button type="submit" class="btn primary">${this._html("OK")}</button></div>
       </form>`;
       const form=dialog.querySelector('form');
@@ -415,6 +558,7 @@ export function scheduleChart(esc){
       };
       box.refresh=refresh;
       const model=this._chartModel(scope);
+      this._bindWeek(box,model);
       for(const field of box.querySelectorAll('[data-feedback]')){
         field.onchange=()=>{
           const settings=this._periodSettings(scope),key=field.dataset.feedback;
@@ -435,7 +579,7 @@ export function scheduleChart(esc){
           if(token!==this._dateRequest||!box.isConnected)return;
           this._previewCalendar=value?calendar:null;
           this._solar=calendar;
-          this._scheduleDay=calendar.weekday;
+          // Calendar dates affect solar calculations only.
           this._render();
         }catch(e){this._error=e.message;this._render();}
       };

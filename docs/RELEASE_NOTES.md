@@ -1,8 +1,9 @@
-## LightLayer 1.1.0 RC10
+## LightLayer 1.1.0 RC11
 
-- Device Library now lists mapped light, switch and relay models. Each model appears once, even when it has both built-in and local mappings.
-- Filter by **Built-in mappings** or **My mappings** to find supported models, saved switch recipes and local bulb observations for matching hardware and firmware.
-- Use **Choose from Home Assistant** in the light editor or wizard to select a physical device.
+- Choose a room preset on the lighting scheme page of the setup wizard. Use it as shown, reuse an existing scheme or customize clock times, solar schedules, illuminance thresholds and named periods by weekday.
+- The first light now keeps custom periods, interpolation and transition settings from the wizard.
+- In the lights list, a bulb fills from the bottom to show brightness. It turns grey when off and shows the reported hue for colored lights. Drag the bulb to adjust brightness on dimmable lights.
+- Settings now labels generated entities **LightLayer entities** and gives **Device Library** its own icon. Configuration validation explains when an action or target cannot be determined and why that alone does not confirm a conflict.
 
 ### Known issues
 

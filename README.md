@@ -18,7 +18,7 @@ If a wall switch controls a relay and three smart bulbs, you can give the whole 
 
 **Home Assistant 2026.12.0 or later** · English and Czech · [Apache 2.0](LICENSE)
 
-**[LightLayer 1.1.0 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0)** · [Interactive schedule editor](docs/FEATURES.md#interactive-schedule-editor) · [Known issues](docs/RELEASE_NOTES.md#known-issues)
+**[LightLayer 1.1.0 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0)** · [1.1.1 RC1 prerelease](docs/RELEASE_NOTES.md) · [Interactive schedule editor](docs/FEATURES.md#interactive-schedule-editor) · [Known issues](docs/RELEASE_NOTES.md#known-issues)
 
 ## What it does
 

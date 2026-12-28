@@ -48,9 +48,11 @@ with sync_playwright() as pw:
  night.fill(previous)
  page.locator('[data-field="scheme_id"]').select_option('p_main');assert page.locator('[data-field="day_brightness"]').count()==0;page.locator('[data-action="save-zone"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_zone')).at(-1).zone.day_brightness") ==73
  page.locator('[data-field="scheme_id"]').select_option('');assert page.locator('[data-field="day_brightness"]').input_value()=='73';page.locator('[data-action="save-zone"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_zone')).at(-1).profile_id")==''
- page.locator('[data-chart=local] [data-week-day="2"]').click()
+ page.locator('[data-chart=local] [data-schedule-op=new]').click()
+ page.locator('.ll-point-editor [name=dest][value="2"]').check()
+ page.locator('.ll-point-editor [type=submit]').click()
  plot=page.locator('[data-chart=local] [data-track=brightness]')
- handle=plot.locator('[data-node="0"]')
+ handle=plot.locator('[data-node="3"]')
  handle.scroll_into_view_if_needed()
  box=handle.bounding_box()
  x,y=box['x']+box['width']/2,box['y']+box['height']/2
@@ -59,7 +61,7 @@ with sync_playwright() as pw:
  page.mouse.move(x+plot.bounding_box()['width']/24,y,steps=5)
  page.mouse.up()
  assert page.locator('[data-period-field=time]').first.input_value()=='08:00'
- page.locator('[data-week-day="1"]').click()
+ page.locator('[data-schedule-tab="0"]').click()
  assert page.locator('[data-period-field=time]').first.input_value()=='07:00'
  page.locator('[data-action="save-zone"]').click()
  page.wait_for_function("calls.some(c=>c.type.endsWith('/save_zone')&&JSON.stringify(c).includes('08:00'))")

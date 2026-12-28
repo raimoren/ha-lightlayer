@@ -501,7 +501,6 @@
   "Choose an HA Area or enter a search before adding matching lights.": "Choose an HA Area or enter a search before adding matching lights.",
   "Choose an adjustment mode, then its direction and amount or speed. Steps change brightness per event; continuous dimming changes brightness until release.": "Choose an adjustment mode, then its direction and amount or speed. Steps change brightness per event; continuous dimming changes brightness until release.",
   "Choose an existing shared lighting scheme or keep this light’s own local settings. Shared schemes can supply the same time periods and brightness to multiple lights.": "Choose an existing shared lighting scheme or keep this light’s own local settings. Shared schemes can supply the same time periods and brightness to multiple lights.",
-  "Choose distinct times in day, evening and night order.": "Choose distinct times in day, evening and night order.",
   "Choose events in When or shared behaviors. Unassigned ordinary presses use the default switch behavior; other gestures do nothing until assigned.": "Choose events in When or shared behaviors. Unassigned ordinary presses use the default switch behavior; other gestures do nothing until assigned.",
   "Choose from Home Assistant": "Choose from Home Assistant",
   "Choose how LightLayer handles changes made outside it.": "Choose how LightLayer handles changes made outside it.",

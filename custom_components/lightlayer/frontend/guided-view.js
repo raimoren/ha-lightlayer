@@ -131,7 +131,7 @@ export function guidedView(esc){return {
       <p class="hint">${this._html("A lower Kelvin value is warmer. Bulbs use only supported settings.")}</p>
       ${this._chart('starter')}
       ${named?'':`
-      ${[['day',this._html("Day")],['evening',this._html("Evening")],['night',this._html("Night")]].map(([k,title])=>`<fieldset style="min-width:0;border:1px solid var(--lightlayer-line);border-radius:10px"><legend>${title}</legend><div class="grid">
+      ${this._basicOrder(a).map(k=>`<fieldset style="min-width:0;border:1px solid var(--lightlayer-line);border-radius:10px"><legend>${{day:this._html("Day"),evening:this._html("Evening"),night:this._html("Night")}[k]}</legend><div class="grid">
       ${[['start',this._html("Start time"),'type="time"'],['brightness',this._html("Brightness (%)"),'type="number" min="1" max="100"'],['kelvin',this._html("Temperature (K)"),'type="number" min="1800" max="10000"']].map(([part,label,attrs])=>`<label class="field">${label}<input required ${attrs} data-start-key="${k}_${part}" value="${esc(a[k+'_'+part])}"></label>`).join('')}</div></fieldset>`).join('')}
       `}
       ${this._scheduleDesigner(a,'starter')}
@@ -159,7 +159,7 @@ export function guidedView(esc){return {
       }
       return days.size===7?'':error;
     }
-    if(!(a.day_start<a.evening_start&&a.evening_start<a.night_start))return this._t("Choose distinct times in day, evening and night order.");
+    if(new Set([a.day_start,a.evening_start,a.night_start]).size!==3)return this._t("Another period already starts at that time.");
     if(a.schedule_mode==='illuminance'){
       const {schedule_low:l,schedule_high:h,schedule_margin:m}=a;
       if(m>=1e9||[l,h].some(v=>typeof v==='number'&&v<=m)||(typeof l==='number'&&typeof h==='number'&&l+2*m>=h))

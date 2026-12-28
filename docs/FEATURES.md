@@ -152,3 +152,7 @@ When Home Assistant reports a known device with an untested firmware for a learn
 ### Library recipe links (b28)
 
 Applying a verified learned or bundled recipe records its identity and revision for that physical input group. Existing lights keep their working mappings until a recipe is explicitly linked or a reviewed change is applied. Ask before updating is the default; Custom keeps the adopted mapping independent of the library. Automatic checks run when the admin overview or library is opened and only adopt an exact device/firmware, unchanged, non-destructive mapping with no explicit rule conversion. A successful update reloads the controller. Missing library entries leave the current mapping intact and can be re-linked by applying another preset. Timing and existing rule actions remain local to each light. IKEA BILRESA E2489 and E2490 are also searchable in the Zigbee2MQTT capability tab; Matter controls require native event learning.
+
+## Scene recovery
+
+Scene sources normally require a confirmed change into the selected state. An outage alone does not reset manual cancellation. A scene can also match when linked. Opt-in restoration resumes a previously active automatic **Keep active** scene after restart if its source still matches. It does not replay start automations. Timed scenes are not restored.

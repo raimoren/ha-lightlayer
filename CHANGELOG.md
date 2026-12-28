@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 (unreleased)
+
+- Preserve manual scene cancellation across outages. Allow optional restoration of active automatic held scenes without replaying start actions.
+
 ## 1.1.0
 
 - Edit brightness and white temperature on a shared timeline. Add points to the minute, drag them to new times and adjust fade durations directly on the charts. The fields below follow each point in time order, including across pages.

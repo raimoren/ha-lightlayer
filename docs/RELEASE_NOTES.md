@@ -1,9 +1,8 @@
-## LightLayer 1.1.1 RC3
+## LightLayer 1.1.1 RC4
 
-- The setup guide, lighting schemes and individual lights now show one tab per schedule. Each weekday belongs to one schedule. Edits apply to all days listed on the active tab.
-- Start with one schedule for the week. Copy it for weekends or selected days, rename it, move days between schedules or merge them. Copies stay independent even when their values match.
-- Compare schedules on the same charts. Dashed lines show other schedules, color strips show their colors and the pointer shows values at the same time.
-- Exact point settings are grouped in a collapsible list below the charts.
+- Switch between **Step** and **Smooth** directly above the graph in the setup guide, shared lighting schemes and individual light settings. The graph updates immediately.
+- Smooth now works with the basic day, evening and night periods, including schedules based on sunrise and sunset. Brightness, white temperature and compatible colors blend between points. Lux thresholds still switch in steps.
+- The selected mode stays in place when adding points or splitting the week into separate schedules.
 
 ### Known issues
 

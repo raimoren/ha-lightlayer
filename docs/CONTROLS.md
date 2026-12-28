@@ -72,43 +72,9 @@ Direct calls and action lists are local to prevent a shared rule from calling th
 
 ---
 
-## Earlier review of overview controls
+## Overview controls
 
-### User-facing changes
-
-The administration overview is now an operational dashboard as well as a status view. Use ON/OFF buttons, a brightness slider on supported ON lights, and the native more-info dialog for additional controls. A relay-only light has no brightness control. The requested state is not treated as physical confirmation: actual reported state and the existing sequence/error indicators remain visible.
-
-The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
-
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc11`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
-
-### Targeted review findings
-
-| Finding | Status |
-|---|---|
-| Overview was read-only | Fixed: native light service control |
-| Shared rule sensor/scene field chosen from a translated label | Fixed: stable identifier separate from label |
-| Reported state ignored in some desired-state policies | Fixed in overview and household card |
-| Frequent HA updates interrupt household slider interaction | Fixed; commit revalidates availability |
-| Generated entities advertise unsupported dimming/color temperature | Fixed based on reported hardware capabilities; configured fallback before discovery |
-| Overview search includes action-button text | Fixed: search indexed names, areas, device/trigger/output IDs and schemes |
-| Some light-state and accent colors have low contrast | Improved for overview and main primary controls; custom themes vary |
-| Registry mapping can become stale after a native HA rename | Common mismatches now rejected; refresh/reload panel after external registry changes |
-| Successful service call is not proof of device state | Existing optional verification remains off by default; live reports and failures are separate |
-
-### Remaining gaps before publication
-
-- Actual HA lifecycle, restricted user permissions and hardware interoperability are release gates. Local tests use mocked HA and locale fetches, not a running HA system.
-- Visual Lovelace configuration, automatic resource registration and automatic area grouping are not implemented. Manual registration/YAML remain supported.
-- Dedicated RGB controls and per-bulb color controls in the standard generated light entity are not supported. The existing color-temperature path and supported While effects are unchanged.
-- Occupancy at startup, after a suspended period expires, and recovery from unknown sensor state warrant a separate policy review. The event-driven occupancy engine intentionally does not blindly switch lights on at startup. Beta 5 callback protection remains intact.
-- HA-reported device capability metadata can be incomplete or delayed. In that case the virtual light uses configured defaults until authoritative information appears. Native HA capability refresh should be tested on real devices, including mixed bulb groups.
-- Indirect feedback loops involving groups/external automations, simultaneous edits from multiple browser sessions, and external entity renames remain important end-to-end cases. A direct feedback-loop guard and configuration rollback already exist.
-- A dedicated independent security/supply-chain audit, final attribution and remote Marketplace validation remain outstanding.
-
-### Verification
-
-235 Python regression tests, including seven new hardware-capability tests. Eleven independent browser workflows (ten focused plus one broad regression); the new workflow covers direct commands, request suppression, feedback, rejected calls, brightness updates, unsupported devices, stale mappings, Czech shared rule routing and simulated HA light/dark themes at desktop and mobile sizes. Theme checks are representative, not a full accessibility audit. No live HA or hardware results are claimed.
+[Overview and Lights](OVERVIEW.md) explains grouping, drag handles, brightness controls and reported state. For the separate Lovelace card use the [resource for your installed version](UPGRADE.md).
 
 ## When behaviors overlap
 
@@ -151,6 +117,8 @@ and changed light values prevent stale restoration. Unavailable is not off.
 
 ## Inspect competing actions
 
+**Action or target could not be determined** means the scanner could not identify an action or its destination from the saved configuration. A template can depend on live values. Open the linked automation and check the trace of an actual run to see which entity it affected. This message alone does not establish a conflict.
+
 Settings → Configuration validation can follow enabled automations through
 scripts and scenes. A script or scene listed independently may be called
 manually. Its presence does not prove that it changed a light. Open a path
@@ -188,7 +156,7 @@ and refuses to remove a view edited in Home Assistant.
 
 ### LightLayer scenes
 
-Open Lights → LightLayer scenes. Select a room or an unassigned managed light.
+Open **Scenes**. Select a room or an unassigned managed light.
 Set default brightness and white temperature, then override any named output
 roles. Zero brightness turns that output off. Preview lists missing roles,
 unavailable bulbs and unsupported values without sending commands.
@@ -252,7 +220,7 @@ internal last-on memory.
 
 ## Setup, scenes and press timing
 
-Import a JSON backup on the welcome page or start guided setup. Choose visibility and a room preset, then preview brightness, white temperature and fades before saving your first light. The preview sends no commands. Open Scenes to manage room favorites.
+Import a JSON backup on the welcome page or start guided setup. Choose visibility and recipe updates. On the [scheme page](USER_GUIDE.md#first-run-in-110), choose an existing scheme, a room preset or Custom. Preview the fades before saving your first light. The preview sends no commands. Open Scenes to manage room favorites.
 
 When only a single press is assigned, a recognized double or long press runs it once. Explicit gestures keep their own actions. For momentary entities select the active edge and set the long press threshold (100–5000 ms). Release before the threshold for a short press. Zero keeps immediate response. Devices that send only a completed gesture decide the duration themselves.
 
@@ -260,7 +228,7 @@ Open Activity and expand Press timing after refreshing history. Offsets start at
 
 ## Scenes and automation
 
-Choose **LightLayer scenes → New scene**, select managed lights across rooms and preview their outputs. Start from a preset, enter values manually or capture the selected lights from HA. Capture replaces draft values. Individual bulbs override the light settings. Leave unchanged skips a bulb. RGB and effects depend on reported capabilities. Room presets can still run in a chosen room or seed a new targeted scene.
+Choose **Scenes → New scene**, select managed lights across rooms and preview their outputs. Start from a preset, enter values manually or capture the selected lights from HA. Capture replaces draft values. Individual bulbs override the light settings. Leave unchanged skips a bulb. RGB and effects depend on reported capabilities. Room presets can still run in a chosen room or seed a new targeted scene.
 
 For Cinema, choose **Keep active** and **Restore previous state**. Under **Scene automation**, enter the projector entity, for example `switch.projector`, and match `on` (or `playing` on a media player). Entering this state starts Cinema, leaving it stops Cinema. Unknown and unavailable states are ignored. Saving and loading do not replay actions. Optional start and end automations must be enabled and meet their own conditions.
 

@@ -1,11 +1,39 @@
 # User guide
 
+[Stable guide for 1.0.1](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1/docs/USER_GUIDE.md) · [Česky](README.cs.md)
+
+## First run in 1.1.0
+
+Open **Settings → Setup guide**. You can import a JSON backup on the welcome page or start a fresh setup. Choose whether original device entities should remain visible in HA and how to handle switch recipe updates. Keep the originals visible while checking your wiring.
+
+![Welcome page with backup import and setup choices](screenshots/first-run.webp)
+
+On **Your first lighting scheme**, select a saved scheme if available, or choose a room preset. For example, Office starts at 100% in the day, 65% in the evening and 15% at night. Select **Custom** to edit those values. Switching back to a preset replaces custom edits after confirmation.
+
+![Office preset in the scheme step](screenshots/setup-scheme.webp)
+
+| Choose a time basis | How the light picks a profile |
+| --- | --- |
+| Fixed clock times | Day, Evening and Night start at your chosen times. Night continues through midnight. |
+| Sunrise / sunset + evening | Use the sun state for daytime and the configured evening and night boundaries after sunset. |
+| Sun above horizon | Use Day above the horizon and Night below it. |
+| Illuminance sensor | Use a lux sensor, two thresholds and a margin to avoid rapid changes. [Threshold examples](CONTROLS.md#illuminance-schedules) |
+
+Solar and sensor schedules use clock times if the source is missing. For more than three periods choose **Customize periods**. Set a name, weekdays, clock or solar anchor and values for each period. Cover all seven days. Pick **Smooth interpolation** for gradual changes and **Update while ON** to follow them while the light is on.
+
+The transition preview sends no commands. Set the fade duration to zero for an instant change. Give a new shared scheme a name to reuse it, or leave the name blank for a local setup. Continue to the light editor and save the light. **Finish and configure later** discards the draft.
+
+## Find a device
+
+**Settings → Device Library** shows models with mappings. Filter by **My mappings** for local observations. To connect an actual bulb, switch or relay, use **Choose from Home Assistant** in the light editor. Check the physical supply before accepting a suggested relay.
+
+![Device Library showing an IKEA model and its mappings](screenshots/device-library.webp)
+
 
 ### Renaming an existing managed light
 
 In the light editor's **Entity** section, the saved light name is read-only. Select
-**Rename HA entity** to open the same dialog available under **Settings → Home Assistant
-entities → Smart rename**. Save or discard pending configuration edits and finish
+**Rename HA entity** to open the same dialog available under **Settings → LightLayer entities → Smart rename**. Save or discard pending configuration edits and finish
 active input testing first. Enter the new name, optionally retain the current entity ID
 or specify a new one, preview dependencies, and review the exact changes before applying.
 The dialog closes on success and the original view remains open. Initial names are still
@@ -102,7 +130,7 @@ Select the physical device. LightLayer automatically inspects it, looking for a 
 
 If no recipe matches, or the mapping is not working, choose **Learn switch…**. In the popup, click **Start test** and follow the two steps: exactly three isolated presses (at least two seconds apart), followed by two double taps with at least two seconds between pairs. Follow the physical-press and double-tap counter rather than the raw event count; one momentary button press can produce two state changes. Finish the guided test, review the detected mapping, then choose **Link and return**. The popup closes and the current light draft contains the learned control; Save is still required. A verified reusable recipe may be stored locally even before the light is saved. If the mapping is not portable, the input can still be learned for the selected device. A failed double-click test can yield a single-press-only recipe. Basic event capture and the double-tap diagnostic are under Other test methods. Cancel stops the active test without linking a control; no light settings are saved during learning.
 
-Open **Switch library** from the sidebar to browse learned, manual and community recipes, learn devices without adding lights, create manual entries, remove saved recipes, or export learned recipes for review. Removing a recipe does not unlink an input. Manual entries are not included in the learned recipe export.
+Open **Settings → Device Library → Switches → Manage switch recipes** to browse learned, manual and community recipes, learn devices without adding lights, create manual entries, remove saved recipes, or export learned recipes for review. Removing a recipe does not unlink an input. Manual entries are not included in the learned recipe export.
 
 ### Reuse previous device observations
 
@@ -133,6 +161,12 @@ Available from **1.0.1**. Start with one non-critical light. Home Assistant auto
 The test leaves the scheduled alarm and its last result intact. It does not simulate a button press or switch the supply relay. A manual command or a real effect takes priority. LightLayer only switches a bulb off again if it can still attribute the reported state to the test. If the panel cannot confirm the result, check the lights yourself.
 
 ## Import a configuration backup
+
+**Full restore** in 1.1.0 requires a complete controller backup and can remove lights missing from the file. Check the preview and reassign missing devices and rooms first. It restores setup progress, Home mode, scenes and visibility. [See what stays local](CONTROLS.md#full-restore-or-selective-import).
+
+### Import selected lights
+
+Use this option for older schema-v4 exports or to keep unrelated lights.
 
 Open **Settings → Configuration backups → Choose JSON file** for the target controller. A review dialog lists each backed-up light by name and labels it **New**, **Update** (matching stable ID with different saved settings), or **No change** (matching normalized saved light configuration). Formatting and omitted defaults do not count as changes. Identical lights are kept intact; they may still be selected for separately opted-in shared sections. Uncheck any lights you want to leave untouched. Use the small warning icon to read which Home Assistant entities are missing or unavailable, or which MQTT devices are missing. These reference warnings do not prevent import. Ordinary configuration validation still rejects malformed backups, overlapping outputs, invalid area assignments, and concurrent edits.
 

@@ -1,20 +1,6 @@
-# LightLayer 1.1.0 development branch
+# LightLayer 1.1.0 development history
 
-The first candidate is 1.1.0rc1, based on stable 1.0.1.
-Hardware verification is pending. The sections below document the development sequence.
-
-## Planned implementation order
-
-| Issue | Scope | Initial status |
-| --- | --- | --- |
-| #33 | Normalize HA light capability metadata, expose read-only discovery, then editor/wizard display, safe prefills, overrides and bounds | Backend foundation in progress |
-| #30 | Dynamic all-lights membership for Common Behaviors, with explicit membership compatibility and safe import | Planned |
-| #27 | Wake-up targets: fixed or active profile; timed/indefinite hold and expiry choice | Planned |
-| #34 | Light Library, local/offline Zigbee2MQTT converter capability profiles, review and confidence | Planned; depends on #33 |
-| #35 | Explicit guided physical capability tests, calibration and reusable verified profiles | Planned; depends on #33 and #34 |
-| #36 | Extensible first-run setup, import, entity visibility, first-light tour and detailed profile guidance | Planned; uses #33 |
-| #42 | Independent policies for external changes and mismatch or recurring conflict warnings | Planned |
-| #37 | Connections grouping and multi-select filters | Planned; uses #30 |
+The [RC11 release](RELEASE_NOTES.md) includes the setup guide, Device Library, scene priorities, guided tests, backup restore and light diagnostics. Hardware verification is ongoing. See the [user guide](USER_GUIDE.md) and [controls reference](CONTROLS.md) for the current interface. The entries below describe earlier implementation stages.
 
 ## First implementation slice: #33
 

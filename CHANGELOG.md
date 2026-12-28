@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0rc10
+
+- Device Library now lists mapped light, switch and relay models. Each model appears once, even when it has both built-in and local mappings.
+- Filter by **Built-in mappings** or **My mappings** to find supported models, saved switch recipes and local bulb observations for matching hardware and firmware.
+- Use **Choose from Home Assistant** in the light editor or wizard to select a physical device.
+
 ## 1.1.0rc9
 
 - When you link a switch, LightLayer can suggest the relay that powers your smart bulbs. Confirm the wiring before adding the relay to the draft. Ambiguous channels and outputs already in use are skipped.

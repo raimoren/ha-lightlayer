@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1rc2 (unreleased)
+## 1.1.1rc2
 
 - Choose the days to edit above the schedule chart. Change one day without rewriting the rest of the week or copy a day to selected destinations.
 

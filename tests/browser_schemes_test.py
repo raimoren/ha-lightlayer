@@ -41,6 +41,11 @@ with sync_playwright() as pw:
  page.locator('.ll-point-editor [name=brightness]').fill('73')
  page.locator('.ll-point-editor [type=submit]').click()
  assert page.locator('[data-field=day_brightness]').input_value()=='73'
+ night=page.locator('[data-field=night_start]')
+ previous=night.input_value()
+ night.fill('01:00')
+ assert page.locator('[data-field$="_start"][type=time]').first.input_value()=='01:00'
+ night.fill(previous)
  page.locator('[data-field="scheme_id"]').select_option('p_main');assert page.locator('[data-field="day_brightness"]').count()==0;page.locator('[data-action="save-zone"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_zone')).at(-1).zone.day_brightness") ==73
  page.locator('[data-field="scheme_id"]').select_option('');assert page.locator('[data-field="day_brightness"]').input_value()=='73';page.locator('[data-action="save-zone"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_zone')).at(-1).profile_id")==''
  open_light(page, 'relay');assert page.locator('#add-light').count()==0;assert page.locator('#add-relay').count()==1;assert page.locator('[data-field="day_brightness"]').count()==0;assert page.locator('[data-field="fade_in"]').count()==0;assert page.locator('[data-field="power_ready_timeout"]').count()==0;page.locator('#behavior-add-toggle').click();assert page.locator('[data-kind="wake_up"]').is_disabled();page.keyboard.press('Escape');page.locator('[data-field="lighting_type"]').scroll_into_view_if_needed();page.screenshot(path=str(root/'scheme_relay.png'))
@@ -56,6 +61,11 @@ with sync_playwright() as pw:
  page.locator('.ll-point-editor [name=brightness]').fill('62')
  page.locator('.ll-point-editor [type=submit]').click()
  assert page.locator('[data-preset-field=day_brightness]').input_value()=='62'
+ night=page.locator('[data-preset-field=night_start]')
+ previous=night.input_value()
+ night.fill('01:00')
+ assert page.locator('[data-preset-field$="_start"][type=time]').first.input_value()=='01:00'
+ night.fill(previous)
  target=page.locator('[data-multi=preset]')
  target.get_by_role('combobox').click()
  target.locator('[data-value=hall]').click()

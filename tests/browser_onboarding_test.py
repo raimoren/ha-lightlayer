@@ -32,8 +32,7 @@ with sync_playwright() as pw:
     page.get_by_role('heading',name='Create your first light').wait_for()
     page.evaluate("()=>{panel._loaded=false;return panel._load()}")
     assert not page.locator('#setup-guide').count()
-    page.locator('#settings-nav summary').click()
-    action('open')
+    page.locator('[data-global=controllers] + [data-action=setup-open]').click()
     page.locator('[data-action="choose-backup"]').wait_for()
     action('next')
     assert page.locator('#vis-default').input_value()=='visible'
@@ -46,6 +45,16 @@ with sync_playwright() as pw:
     preset.select_option('custom')
     def chart(key):
         return page.locator(f'[data-chart=starter] [data-track={key}]')
+    def times(selector):
+        return page.locator(selector).evaluate_all('xs=>xs.map(x=>x.value)')
+    basic='[data-start-key$="_start"]'
+    night=page.locator('[data-start-key=night_start]')
+    old=night.input_value()
+    chart('brightness').locator('[data-node="2"]').press('Enter')
+    page.locator('.ll-point-editor [name=time]').fill('01:30')
+    page.locator('.ll-point-editor [type=submit]').click()
+    assert times(basic)[0]=='01:30'
+    night.fill(old)
     point=page.locator('.ll-point-editor')
     page.locator('[data-point-add]').click()
     point.locator('[name=time]').fill('07:00')
@@ -62,20 +71,33 @@ with sync_playwright() as pw:
     point.locator('[name=kelvin]').fill('3500')
     point.locator('button[type=submit]').click()
     assert chart('kelvin').locator('[data-node]').count()==4
+    fields='[data-period-field=time]'
+    assert times(fields)==sorted(times(fields)) and times(fields)[1]=='11:45'
     node=chart('brightness').locator('[data-node="3"]')
     b=node.bounding_box()
     x,y=b['x']+b['width']/2,b['y']+b['height']/2
     page.mouse.move(x,y)
     page.mouse.down()
-    page.mouse.move(x+18,y-25,steps=4)
+    page.mouse.move(x-chart('brightness').bounding_box()['width']*0.32,y-25,steps=4)
     page.mouse.up()
     assert page.evaluate("()=>{const p=panel._starter().schedule_periods[3];return p.brightness>45&&p.time!=='11:45'&&p.kelvin===3500}")
+    assert times(fields)[0]==page.evaluate('panel._starter().schedule_periods[3].time')
     assert not point.count()
     assert node.evaluate('n=>n.style.left')==chart('kelvin').locator('[data-node="3"]').evaluate('n=>n.style.left')
     chart('kelvin').locator('[data-node="3"]').press('Enter')
     point.locator('[name=kelvin]').fill('3100')
     point.locator('button[type=submit]').click()
     assert page.evaluate('panel._starter().schedule_periods[3].kelvin')==3100
+    assert times(fields)==sorted(times(fields))
+    page.locator('[data-period="3"][data-period-field=time]').fill('00:15')
+    assert times(fields)[0]=='00:15'
+    assert page.locator('[data-period-field=kelvin]').first.input_value()=='3100'
+    for _ in range(3):
+        page.locator('[data-action=add-period]').click()
+    page.locator('[data-period="3"][data-period-field=time]').fill('23:58')
+    assert times(fields)==['23:58']
+    page.locator('[data-action=remove-period][data-index="3"]').click()
+    assert len(times(fields))==6 and '23:58' not in times(fields)
     page.locator('[data-action=basic-schedule]').click()
     fade=page.locator('[data-fade-key=fade_out] button')
     fade.press('ArrowRight')

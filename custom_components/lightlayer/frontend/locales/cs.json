@@ -501,7 +501,6 @@
   "Choose an HA Area or enter a search before adding matching lights.": "Před přidáním odpovídajících světel vyber místnost HA nebo zadej hledaný výraz.",
   "Choose an adjustment mode, then its direction and amount or speed. Steps change brightness per event; continuous dimming changes brightness until release.": "Zvolte režim úpravy, poté směr a velikost kroku nebo rychlost. Kroky mění jas při každé události; plynulé stmívání mění jas až do uvolnění.",
   "Choose an existing shared lighting scheme or keep this light’s own local settings. Shared schemes can supply the same time periods and brightness to multiple lights.": "Vyberte existující sdílené světelné schéma nebo vlastní místní nastavení světla. Sdílené schéma může poskytovat stejné periody a jas více světlům.",
-  "Choose distinct times in day, evening and night order.": "Zvolte různé časy v pořadí den, večer a noc.",
   "Choose events in When or shared behaviors. Unassigned ordinary presses use the default switch behavior; other gestures do nothing until assigned.": "Události vyberte v místních nebo sdílených chováních Když. Nepřiřazené běžné stisky používají výchozí chování vypínače; ostatní gesta bez přiřazení nic neprovedou.",
   "Choose from Home Assistant": "Vybrat z Home Assistantu",
   "Choose how LightLayer handles changes made outside it.": "Zvolte, jak LightLayer zpracuje změny provedené mimo něj.",

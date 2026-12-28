@@ -2617,6 +2617,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='discard-shared'){if(!this._guardEdits())return;this._sharedDirty=false;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._editRule=-1;this._editPreset=-1;this._render();return;}
     if(action==='save-shared'){await this._saveShared();return;}
     if(action==='open-shared'){this._global('profiles');return;}
+    if(action==='discover-lights')return this._discoverLights();
     if(action==='new-zone'){this._newZone();return;}
     if(action==='wizard-step'){if(this._wizardStep!=null)this._wizardGo(Number(button.dataset.step));return;}
     if(action==='wizard-cancel'){if(this._wizardStep!=null)this._global(this._wizardOrigin);return;}

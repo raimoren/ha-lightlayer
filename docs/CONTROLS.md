@@ -343,3 +343,7 @@ In Diagnostics, open **Compare light response**. This read-only view uses the la
 ### Combine presence sensors
 
 In **Motion & Presence**, select up to 32 binary sensors. With more than one, choose **Any**, **All** or a minimum count. For example, with two of three required, two active sensors keep the room occupied even if the third is offline. One active, one inactive and one offline is undecided. LightLayer cancels a pending vacancy timer in that case and waits for a stable reading. A confirmed vacancy starts the full delay. Re-entry cancels it. Manual holds, pauses and the continuous occupancy limit still apply. In Overview, open the light explanation to see active sensors, the required count and missing readings.
+
+### Discover lights
+
+Choose **Add light → Discover lights** in a new draft. Choose a free HA light output and review its reported capabilities. Correct the name or room if needed. Other bulbs, button event entities and presence sensors in that room are optional. A shared scheme used by other lights in the room is suggested when the match is unique. Check each suggestion before accepting it. You can adjust the draft in the following steps, including the presence threshold. Use the switch library or learning step for remotes without button event entities. Discovery never changes device settings or assumes a supply relay. Confirm the wiring separately and save the light when ready.

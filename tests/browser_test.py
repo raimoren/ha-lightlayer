@@ -15,6 +15,7 @@ states={};meta={}
 for z in zones:
  for eid in [*z['lights'],*z['relay_outputs'],z['motion_entity'],z['wakeup_alarm_entity']]:
   if eid:states[eid]={'state':'off','attributes':{'friendly_name':eid.split('.')[1].replace('_',' ').title(),'supported_features':32,'supported_color_modes':['color_temp']}};meta[eid]={'area_id':z['key']}
+states['binary_sensor.second']={'state':'off','attributes':{}}
 states['select.lightlayer_mode']={'state':'home','attributes':{}}
 states['automation.chime']={'state':'on','attributes':{'friendly_name':'Chime'}}
 states['light.free']={'state':'off','attributes':{'friendly_name':'Free bulb'}};meta['light.free']={'area_id':'hall'}
@@ -95,7 +96,17 @@ with sync_playwright() as pw:
  page.locator('#behavior-add-toggle').click();page.keyboard.press('End');page.keyboard.press('Enter')
  assert page.locator('#lightlayer-behavior-1').evaluate('el=>el.open')
  assert 'MOTION & PRESENCE' in page.locator('#lightlayer-behavior-1 > summary').inner_text()
- choose_value(page.locator('#lightlayer-behavior-1 [data-behavior-path="motion_entity"]'), 'binary_sensor.presence')
+ picker=page.locator('[data-multi="presence-1"]')
+ picker.locator('input').click()
+ for sensor in ['presence','second']:
+  picker.locator(f'[data-value="binary_sensor.{sensor}"]').click()
+ page.keyboard.press('Escape')
+ page.locator('[data-behavior-path="motion_match"]').select_option('minimum')
+ page.locator('[data-behavior-path="motion_minimum"]').fill('2')
+ page.locator('[data-behavior-path="motion_minimum"]').press('Tab')
+ assert page.evaluate("document.querySelector('lightlayer-panel')._draft.behaviors[1].motion_minimum===2")
+ picker.locator('[data-remove="binary_sensor.second"]').click()
+ assert not page.locator('[data-behavior-path="motion_match"]').count()
  page.locator('#lightlayer-behavior-1 [data-behavior-path="enabled"]').check()
  page.locator('#lightlayer-behavior-1 [data-behavior-path="motion_timeout"]').fill('45');page.locator('#lightlayer-behavior-1 [data-behavior-path="motion_timeout"]').press('Tab')
  assert '45s' in page.locator('[data-draft-graph]').inner_text()
@@ -186,7 +197,7 @@ with sync_playwright() as pw:
  open_light(page, 'kitchen')
  assert 'MOTION & PRESENCE' in page.locator('#lightlayer-behavior-0 > summary').inner_text()
  page.locator('[data-graph-jump="lightlayer-behavior-0"]').first.click()
- assert page.locator('#lightlayer-behavior-0 [data-behavior-path="motion_entity"]').input_value()=='binary_sensor.presence'
+ assert page.locator('[data-multi="presence-0"] [data-remove="binary_sensor.presence"]').count()==1
  assert page.locator('#lightlayer-behavior-0 [data-behavior-path="motion_mode"]').input_value()=='presence'
  assert page.locator('#lightlayer-behavior-0 [data-behavior-path="motion_on_limit"]').input_value()=='0'
  page.locator('[data-global="dashboard"]').click()
@@ -252,7 +263,7 @@ with sync_playwright() as pw:
  assert page.locator('[data-vis-override="light.hall_1"]').input_value()=='visible'
  assert 'Visible in HA' in page.locator('[data-vis-row]').filter(has=page.locator('[data-vis-override="light.hall_1"]')).inner_text()
  page.screenshot(path=str(root/'entity_visibility.png'))
- open_light(page, 'kitchen');assert page.locator('#lightlayer-behavior-0 [data-behavior-path="motion_entity"] option[value="binary_sensor.presence"]').count()==1
+ open_light(page, 'kitchen');assert page.locator('#lightlayer-behavior-0 [data-multi="presence-0"] [data-value="binary_sensor.presence"]').count()==1
  page.set_viewport_size({'width':390,'height':844});page.locator('#behavior-add-toggle').click();assert page.locator('#behavior-menu').is_visible();box=page.locator('#behavior-menu').bounding_box();assert box['x']>=0 and box['x']+box['width']<=391;assert page.locator('[data-kind="motion"]').is_disabled();page.keyboard.press('Escape')
  open_settings(page);page.locator('[data-global="map"]').click();page.wait_for_timeout(100);assert page.evaluate('''()=>{let e=document.querySelector('lightlayer-panel').shadowRoot.querySelector('.editor');return e.scrollWidth<=e.clientWidth+2}''');page.screenshot(path=str(root/'mobile_map.png'));assert not errors,errors
  # Only expected API calls, including the read-only overview/area refreshes.

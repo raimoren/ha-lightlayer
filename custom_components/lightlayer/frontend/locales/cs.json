@@ -1,4 +1,13 @@
 {
+  "Presence sensors": "Senzory přítomnosti",
+  "Active sensors": "Aktivní senzory",
+  "Missing readings": "Chybějící údaje",
+  "Room is occupied when": "Místnost je obsazená, když",
+  "Any sensor is active": "Je aktivní alespoň jeden senzor",
+  "All sensors are active": "Jsou aktivní všechny senzory",
+  "At least a specified number are active": "Je aktivní alespoň zadaný počet senzorů",
+  "Minimum active sensors": "Minimální počet aktivních senzorů",
+  "If missing readings could change the result, the off timer waits for a definite vacancy.": "Pokud chybějící údaje mohou změnit výsledek, odpočet zhasnutí počká na potvrzení prázdné místnosti.",
   "Gesture recognition": "Rozpoznání gesta",
   "Supply readiness": "Příprava napájení",
   "Output spacing": "Rozestupy povelů",

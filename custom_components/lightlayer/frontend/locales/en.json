@@ -1,4 +1,13 @@
 {
+  "Presence sensors": "Presence sensors",
+  "Active sensors": "Active sensors",
+  "Missing readings": "Missing readings",
+  "Room is occupied when": "Room is occupied when",
+  "Any sensor is active": "Any sensor is active",
+  "All sensors are active": "All sensors are active",
+  "At least a specified number are active": "At least a specified number are active",
+  "Minimum active sensors": "Minimum active sensors",
+  "If missing readings could change the result, the off timer waits for a definite vacancy.": "If missing readings could change the result, the off timer waits for a definite vacancy.",
   "Gesture recognition": "Gesture recognition",
   "Supply readiness": "Supply readiness",
   "Output spacing": "Output spacing",

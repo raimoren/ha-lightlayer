@@ -339,3 +339,7 @@ Call `lightlayer.resume_automation` with the same target and scope to release th
 ### Compare light response
 
 In Diagnostics, open **Compare light response**. This read-only view uses the last 500 activity events. It pairs a press with the first matching HA state report for each bulb. Compare similar gestures, power directions, supply recovery and transition durations. Each row shows the sample count and median. Expand it for the latest five samples, retries and a breakdown of the slowest response alongside typical stage times. Spacing and fades are requested durations. HA can report ON before a bulb emits visible light. Use a guided test with a lux sensor for physical evidence.
+
+### Combine presence sensors
+
+In **Motion & Presence**, select up to 32 binary sensors. With more than one, choose **Any**, **All** or a minimum count. For example, with two of three required, two active sensors keep the room occupied even if the third is offline. One active, one inactive and one offline is undecided. LightLayer cancels a pending vacancy timer in that case and waits for a stable reading. A confirmed vacancy starts the full delay. Re-entry cancels it. Manual holds, pauses and the continuous occupancy limit still apply. In Overview, open the light explanation to see active sensors, the required count and missing readings.

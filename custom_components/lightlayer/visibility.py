@@ -100,7 +100,8 @@ def configured_references(entry):
             _reference(refs, source.get('entity_id'), 'Physical input', key)
         for b in z.get('behaviors', []):
             if b['type']=='motion':
-                _reference(refs,b.get('motion_entity'),'Presence',key)
+                for sensor in [b.get('motion_entity'), *b.get('motion_additional', [])]:
+                    _reference(refs,sensor,'Presence',key)
                 _reference(refs,b.get('lux_entity'),'Illuminance',key)
                 continue
             _reference(refs, b.get('entity_id'), 'Wake-up trigger' if b['type']=='wake_up' else 'While condition', key)

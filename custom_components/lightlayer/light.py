@@ -145,6 +145,14 @@ class SmartZone(LightEntity, RestoreEntity):
         self._measuring = {}
         self._single_history = {}
         self._settings = settings
+        primary = settings.get('motion_entity')
+        self._motion_snapshot = None
+        self._motion_ids = [primary, *settings.get('motion_additional', [])] if primary else []
+        self._motion_required = (len(self._motion_ids) if settings.get('motion_match') == 'all'
+                                 else settings.get('motion_minimum', 1) if settings.get('motion_match') == 'minimum'
+                                 else 1)
+        self._motion_identity = (primary if len(self._motion_ids) <= 1 else
+                                 str(self._motion_required) + ':' + ','.join(sorted(self._motion_ids)))
         self._lights: list[str] = list(settings.get('lights', []))
         # Each relay output must be an independently addressable HA switch entity.
         # Never bind the same entity as both a physical state input and an output.
@@ -409,7 +417,7 @@ class SmartZone(LightEntity, RestoreEntity):
             'channel': self._settings.get('key', 'l1'),
             **self._behavior_summary(),
             'occupancy_mode': self._settings.get('motion_mode', 'standard'),
-            **self._occupancy_status(),
+            **self._occupancy_status(), **self._presence_summary(),
         }
 
     def diagnostic_snapshot(self) -> dict:
@@ -773,10 +781,12 @@ class SmartZone(LightEntity, RestoreEntity):
         self._unsubscribe.append(self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._sleep_service_called))
         motion = self._settings.get('motion_entity')
         if motion:
+            if len(self._motion_ids) > 1:
+                self._motion_snapshot = self._presence_readings()
             if previous is not None:
                 self._restore_occupancy_limit(previous.attributes)
             self._unsubscribe.append(async_track_state_change_event(
-                self.hass, [motion], self._motion_changed))
+                self.hass, self._motion_ids, self._motion_changed))
             lux = self._settings.get('lux_entity')
             if lux and self._settings.get('lux_fallback') == 'recent':
                 self._read_lux(self.hass.states.get(lux))
@@ -1919,8 +1929,8 @@ class SmartZone(LightEntity, RestoreEntity):
                     or self._sleep_active or self._held_control or self._held_scheme_attributes()
                     or time.monotonic() < max(self._manual_until, self._occupancy_suspended_until)):
                 return
-            sensor = self.hass.states.get(self._settings['motion_entity'])
-            self._occupancy_locked = sensor is None or sensor.state != STATE_OFF
+            sensor = self._presence_state()
+            self._occupancy_locked = sensor != STATE_OFF
             if self._motion_task and not self._motion_task.done():
                 self._motion_task.cancel()
             self._set_desired(False, reason='occupancy_limit')
@@ -1931,20 +1941,41 @@ class SmartZone(LightEntity, RestoreEntity):
 
     def _restore_occupancy_limit(self, attrs):
         if (not self.management_enabled or not self._settings.get('motion_on_limit')
-                or attrs.get('occupancy_limit_sensor') != self._settings.get('motion_entity')):
+                or attrs.get('occupancy_limit_sensor') != self._motion_identity):
             return
-        sensor = self.hass.states.get(self._settings['motion_entity'])
+        sensor = self._presence_state()
         self._occupancy_locked = (attrs.get('occupancy_limit_locked') is True
-                                  and (sensor is None or sensor.state != STATE_OFF))
+                                  and (sensor != STATE_OFF))
         started = attrs.get('occupancy_started')
         if self._desired_on and not self._occupancy_locked and type(started) in (float, int) and started > 0:
             self._arm_occupancy_limit(started)
 
     @callback
+    def _presence_readings(self):
+        return {eid: getattr(self.hass.states.get(eid), 'state', None) for eid in self._motion_ids}
+
+    def _presence_state(self, readings=None):
+        # A missing vote can prevent a decision but never counts as a vacancy.
+        values = (self._presence_readings() if readings is None else readings).values()
+        if sum(v == STATE_ON for v in values) >= self._motion_required:
+            return STATE_ON
+        if sum(v != STATE_OFF for v in values) < self._motion_required:
+            return STATE_OFF
+        return None
+
+    def _presence_summary(self):
+        if len(self._motion_ids) < 2:
+            return {}
+        readings = self._presence_readings()
+        return {'occupancy_active_sensors': [e for e,v in readings.items() if v == STATE_ON],
+                'occupancy_missing_sensors': [e for e,v in readings.items() if v not in (STATE_ON, STATE_OFF)],
+                'occupancy_required': self._motion_required,
+                'occupancy_result': self._presence_state(readings) or 'unknown'}
+
     def _occupancy_status(self):
         return {**({'occupancy_started': self._occupancy_started,
                     'occupancy_limit_locked': self._occupancy_locked,
-                    'occupancy_limit_sensor': self._settings.get('motion_entity')}
+                    'occupancy_limit_sensor': self._motion_identity}
                    if self._settings.get('motion_on_limit') else {}),
                 'manual_hold_seconds': (-1 if self._manual_until == float('inf') else
                                         max(0, round(self._manual_until - time.monotonic()))),
@@ -1967,7 +1998,7 @@ class SmartZone(LightEntity, RestoreEntity):
                          or self._sleep_active or self._pending_timed_off or self._held_control or self._hold_dim
                          or self._wake_test.running or self._occupancy_locked)
                 and time.monotonic() >= max(self._manual_until, self._occupancy_suspended_until)
-                and not input_test_active(self.hass, {'kind':'entity','entity_id':self._settings['motion_entity']}))
+                and not self._presence_testing())
 
     def _arm_presence_resume(self):
         if 'occupancy' in self._automation_pauses:
@@ -1990,8 +2021,8 @@ class SmartZone(LightEntity, RestoreEntity):
                 self.async_write_ha_state()
             if not self._presence_available() or self._recovery_cancel:
                 return
-            sensor = self.hass.states.get(self._settings['motion_entity'])
-            if sensor and sensor.state == STATE_OFF and self._desired_on:
+            sensor = self._presence_state()
+            if sensor == STATE_OFF and self._desired_on:
                 self._record('occupancy_vacancy_rechecked', mode=mode)
                 self._apply_presence(STATE_OFF, immediate=mode == 'off')
         self._resume_cancel = async_call_later(self.hass, max(0, until-time.monotonic()), resume)
@@ -2004,8 +2035,8 @@ class SmartZone(LightEntity, RestoreEntity):
             if epoch != self._occupancy_epoch or self._recovery_cancel is not cancel:
                 return
             self._recovery_cancel = None
-            sensor = self.hass.states.get(self._settings['motion_entity'])
-            if sensor and sensor.state == value and self._presence_available():
+            sensor = self._presence_state()
+            if sensor == value and self._presence_available():
                 self._record('occupancy_sensor_recovered', state=value)
                 self._apply_presence(value)
         cancel = async_call_later(self.hass, 2, settled)
@@ -2036,20 +2067,34 @@ class SmartZone(LightEntity, RestoreEntity):
                          traceback=traceback.format_exc())
             raise
 
+    def _presence_testing(self):
+        return any(input_test_active(self.hass, {'kind':'entity','entity_id':eid}) for eid in self._motion_ids)
+
     def _process_motion_event(self, event) -> None:
         if not self.management_enabled:
             return
         old, new = event.data.get('old_state'), event.data.get('new_state')
-        if input_test_active(self.hass, {'kind':'entity','entity_id':self._settings.get('motion_entity')}):
+        eid = event.data.get('entity_id', self._settings.get('motion_entity'))
+        if eid not in self._motion_ids:
+            return
+        # HA may already show the next sensor change while callbacks are queued.
+        readings = self._motion_snapshot or self._presence_readings()
+        readings[eid] = getattr(old, 'state', None)
+        before = self._presence_state(readings)
+        readings[eid] = getattr(new, 'state', None)
+        value = self._presence_state(readings)
+        if self._presence_testing():
             self._record('input_test_suppressed', action='motion')
             return
         if self._occupancy_locked:
-            if new is not None and new.state == STATE_OFF:
+            if value == STATE_OFF:
                 self._occupancy_locked = False
                 self._record('occupancy_limit_rearmed')
+            elif len(self._motion_ids) > 1:
+                self._publish_runtime_status()
             return
-        value = getattr(new, 'state', None)
-        before = getattr(old, 'state', None)
+        if len(self._motion_ids) > 1:
+            self._publish_runtime_status()
         if before == value:
             return
         if self._recovery_cancel:
@@ -2069,14 +2114,14 @@ class SmartZone(LightEntity, RestoreEntity):
             self._recover_presence(value)
             return
         self._record('motion_state_changed', publish=False,
-                     previous=old.state, state=new.state)
+                     previous=before, state=value)
         if time.monotonic() < self._occupancy_suspended_until:
             self._record('motion_ignored_suspended')
             return
         if time.monotonic() < self._manual_until:
             self._record('motion_ignored_manual_override')
             return
-        self._apply_presence(new.state)
+        self._apply_presence(value)
 
     @callback
     def _lux_changed(self, event):
@@ -2157,8 +2202,8 @@ class SmartZone(LightEntity, RestoreEntity):
             await asyncio.sleep(max(0, self._motion_current_timeout))
             # Never finish an old absence event after presence returned, or
             # while the occupancy source is unknown/unavailable.
-            sensor = self.hass.states.get(self._settings.get('motion_entity'))
-            if sensor is None or sensor.state != STATE_OFF:
+            sensor = self._presence_state()
+            if sensor != STATE_OFF:
                 self._record('occupancy_off_cancelled_sensor_changed')
                 return
             if self._presence_available() and self._desired_on:

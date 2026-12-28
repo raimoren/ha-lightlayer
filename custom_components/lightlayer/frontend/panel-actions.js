@@ -16,6 +16,28 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         </div>`).join('')}</div>
       <div class="hint" role="status" hidden>${this._html("No matches")}</div></div></div>`;
   },
+  _presenceNames(r){
+    return [r.motion_entity,...(r.motion_additional||[])].map(id=>this._entityName(id)).join(', ');
+  },
+  _presencePicker(r,i,f){
+    const selected=[r.motion_entity,...(r.motion_additional||[])].filter(Boolean);
+    const ids=[...new Set([...Object.keys(this._hass.states),...Object.keys(this._entityMeta),...selected])]
+      .filter(id=>id.startsWith('binary_sensor.')&&(!this._entityMeta[id]?.disabled_by||selected.includes(id)))
+      .sort((a,b)=>this._entityName(a).localeCompare(this._entityName(b)));
+    const picker=this._multi('presence-'+i,this._t("Presence sensors"),ids.map(id=>[id,this._entityName(id),id,
+      selected.length>=32&&!selected.includes(id)]),selected,values=>{
+        r.motion_entity=values[0]||'';
+        r.motion_additional=values.slice(1);
+        r.motion_minimum=Math.min(values.length||1,r.motion_minimum||1);
+        if(values.length<2)r.motion_match='any';
+        this._dirty=true;this._render();
+      },{bulk:false});
+    const mode=r.motion_match||'any';
+    return `<div>${picker}${selected.length>1?`
+      ${f('motion_match',this._t("Room is occupied when"),mode,[['any',this._t("Any sensor is active")],['all',this._t("All sensors are active")],['minimum',this._t("At least a specified number are active")]])}
+      ${mode==='minimum'?f('motion_minimum',this._t("Minimum active sensors"),r.motion_minimum||1,null,'number',{min:1,max:selected.length}):''}
+      <p class="hint">${this._html("If missing readings could change the result, the off timer waits for a definite vacancy.")}</p>`:''}</div>`;
+  },
   _bindMultis(){
     const root=this.shadowRoot;
     for(const field of root.querySelectorAll('[data-multi]')){
@@ -211,6 +233,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     };
     row(this._t("Requested"),state(a.desired_state));
     row(this._t("Reported by outputs"),state(a.observed_state));
+    if(a.occupancy_required){
+      const links=ids=>ids.map(id=>link('sensor',id,this._entityName(id))).join(', ');
+      row(this._t("Active sensors"),esc((a.occupancy_active_sensors||[]).length+' / '+a.occupancy_required)+' · '+state(a.occupancy_result)+' '+links(a.occupancy_active_sensors||[]));
+      if(a.occupancy_missing_sensors?.length)row(this._t("Missing readings"),links(a.occupancy_missing_sensors));
+    }
     const req=a.last_light_request,block=a.last_blocked_request;
     const reasons={physical:this._t("Physical switch"),virtual_light:this._t("HA control"),motion:this._t("Motion / presence"),
       schedule:this._t("Lighting schedule"),scene:this._t("Scene"),external:this._t("External control"),
@@ -2013,7 +2040,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       this._draft.sources[Number(x.dataset.longMs)].long_press_ms=v;this._dirty=true;this._render();
     });
     this.shadowRoot.querySelectorAll('[data-press-edge]').forEach(x=>x.addEventListener('change',()=>{this._draft.sources[Number(x.dataset.pressEdge)].press_edge=x.value;this._dirty=true;this._render();}));
-    this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action=this._newLocalAction(x.value);}if(path[0]==='extra_actions'&&key==='type')r.extra_actions[path[1]]=this._newLocalAction(x.value);this._dirty=true;if(path[0]==='extra_actions'||['automation_entity','scene_entity','script_entity','behavior_id'].includes(key)||['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','wake_target','hold_mode','color_mode','lux_entity','target','motion_adaptive','lux_fallback'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
+    this.shadowRoot.querySelectorAll('[data-behavior-path]').forEach(x=>x.addEventListener('change',()=>{const r=this._draft[x.dataset.behaviorScope][Number(x.dataset.behaviorIndex)];const path=x.dataset.behaviorPath.split('.');const parent=path.slice(0,-1).reduce((obj,k)=>obj[k],r);const key=path.at(-1);if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.brightness_mode'){if(this._setBrightnessMode(r,x.value))this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'&&x.value==='brightness_step'&&['brightness_step','smart_hold'].includes(r.action.type))return;if(x.dataset.behaviorScope==='rules'&&['trigger.source','trigger.gesture'].includes(x.dataset.behaviorPath)){this._setPhysicalTrigger(r.trigger,this._draft.sources,false,key,x.value);this._dirty=true;this._render();return;}if(x.dataset.behaviorScope==='rules'&&parent===r.action&&r.action.type==='brightness_step'&&['direction','step_pct'].includes(key)){this._setBrightnessField(r.action,key,key==='step_pct'?num(x.value):x.value);}else parent[key]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.value;if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.type'){const v=x.value;r.trigger={type:v,...(v==='input'?this._newPhysicalTrigger(this._draft.sources,false):v==='entity'?{entity_id:'',to:''}:v==='numeric'?{entity_id:'',compare:'below',threshold:10}:v==='time'?{at:'07:00'}:v==='home_mode'?{mode:'home'}:{event_type:'custom_event'})};}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='trigger.entity_id'&&r.trigger.type==='entity'){r.trigger.to='';}if(x.dataset.behaviorScope==='rules'&&x.dataset.behaviorPath==='action.type'){r.action=this._newLocalAction(x.value);}if(path[0]==='extra_actions'&&key==='type')r.extra_actions[path[1]]=this._newLocalAction(x.value);this._dirty=true;if(path[0]==='extra_actions'||['automation_entity','scene_entity','script_entity','behavior_id'].includes(key)||['enabled','trigger','trigger.type','trigger.entity_id','trigger.source','trigger.gesture','action.type','action.direction','condition','effect','change_color_temp','wake_target','hold_mode','color_mode','lux_entity','target','motion_adaptive','lux_fallback','motion_match'].includes(x.dataset.behaviorPath)||x.dataset.behaviorPath.endsWith('.condition')){this._render();}else this._updateSave();}));
     this.shadowRoot.querySelectorAll('[data-cap-id]').forEach(x=>x.onchange=()=>{
       const id=x.dataset.capId,key=x.dataset.capKey,t=this._draft.per_light[id]??={};
       if(x.value==='auto')delete t[key];else t[key]=x.value==='yes';

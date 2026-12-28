@@ -73,8 +73,7 @@ class LuxTests(unittest.TestCase):
         motion = dict(type='motion', name='Garden', motion_entity='binary_sensor.pir',
                       lux_entity='sensor.garden', lux_threshold='number.max')
         rule = normalize_behaviors([motion], self.settings)[0]
-        zone = SmartZone(self.hass, 'demo', dict(self.settings, key='z', name='Garden', lights=['light.a']))
-        zone._settings.update(rule)
+        zone = SmartZone(self.hass, 'demo', dict(self.settings, key='z', name='Garden', lights=['light.a'], behaviors=[rule]))
         zone._set_desired = Mock()
         zone._record = Mock()
         event = SimpleNamespace(data=dict(old_state=SimpleNamespace(state='off'), new_state=SimpleNamespace(state='on')))

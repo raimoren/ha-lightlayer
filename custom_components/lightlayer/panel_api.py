@@ -73,7 +73,7 @@ ALLOWED_SETTINGS = LIGHT_FIELDS
 
 def register_ws(hass: HomeAssistant) -> None:
     for command in (
-        ws_preview_sun, ws_panel_data, ws_light_preset, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
+        ws_preview_sun, ws_panel_data, ws_room_defaults, ws_light_preset, ws_room_scene, ws_dashboard_view, ws_initial_setup, ws_light_library, ws_light_capabilities, ws_guided_profiles, ws_probe, ws_wake_target, ws_effective_day, ws_area_assignments, ws_device_info, ws_switch_library, ws_switch_presets, ws_inventory_review_decision, ws_switch_preset_save, ws_switch_preset_delete, ws_switch_preset_duplicate_resolve, ws_converter_mapping_resolve, ws_aqara_t2_apply, ws_relay_detach_apply, ws_tasmota_inspect, ws_tasmota_read, ws_tasmota_plan, ws_tasmota_apply, ws_recipe_updates_available, ws_recipe_updates_preview, ws_recipe_updates_apply, ws_mapping_switch_preview, ws_mapping_switch_apply, ws_learn_phase, ws_learn_start, ws_learn_status,
         ws_learn_finish, ws_learn_cancel, ws_validate_input_bindings, ws_save_zone, ws_delete_zone, ws_manage_lights,
         ws_save_shared, ws_remove_controller, ws_import_preview, ws_import_backup, ws_wake_test,
         ws_home_mode, ws_activity, ws_external_control, ws_entity_preview, ws_entity_apply, ws_entity_history, ws_entity_rollback, ws_entity_backup, ws_entity_audit, ws_entity_events, ws_debug_report, ws_conflicts, ws_simulate, ws_save_visibility, ws_cancel_sleep_fade, ws_resume_scheme, ws_replace_output, ws_suspend_occupancy,
@@ -216,7 +216,17 @@ async def _device_info(hass, device_id, *, bridge_metadata=...):
 def ws_area_assignments(hass,connection,msg):
     areas = sorted(ar.async_get(hass).areas.values(),key=lambda a:a.name.casefold())
     entries = hass.config_entries.async_entries(DOMAIN)
-    connection.send_result(msg['id'],{'areas':[{'id':a.id,'name':a.name} for a in areas],
+    entities, devices = er.async_get(hass), dr.async_get(hass)
+    outputs = {eid for e in entries for z in _channels(e)
+               for eid in [*z.get('lights', []), *z.get('relay_outputs', [])]}
+    output_rooms = {}
+    for eid in outputs:
+        entity = entities.async_get(eid)
+        if entity:
+            device = devices.async_get(entity.device_id) if entity.device_id else None
+            output_rooms[eid] = entity.area_id or (device.area_id if device else None)
+    connection.send_result(msg['id'],{'output_rooms': output_rooms,
+          'areas':[{'id':a.id,'name':a.name} for a in areas],
           'entries':[{'id':e.entry_id,'entity_areas':{z['key']:_zone_entity_area(hass,e.entry_id,z['key'])
                      for z in _channels(e)}} for e in entries]})
 
@@ -305,6 +315,7 @@ async def ws_panel_data(hass, connection, msg):
                          hass, entry.entry_id, zone.get('key', 'l1'))
                          for zone in _channels(entry)},
                      'room_scenes': _data(entry).get('room_scenes', []),
+                     'room_defaults': _data(entry).get('room_defaults', []),
                      'light_presets': _data(entry).get('light_presets', []),
                      'scene_version': _data(entry).get('scene_version',''),
                      'initial_setup': _data(entry).get('initial_setup'),
@@ -1658,7 +1669,9 @@ async def _apply_options(hass, entry, updates, *, behavior_toggle=False):
         channels = current.get('managed_lights', [])
         controls = _normalized_controls(current.get('standalone_controls', []), channels)
         shared = current.get('shared_behaviors', [])
-        from .light_presets import validate_library
+        from .light_presets import validate_library, validate_rooms
+        validate_rooms(current.get('room_defaults', []), current.get('lighting_schemes', []),
+                       current.get('light_presets', []))
         preset_ids = validate_library(current.get('light_presets', []), current.get('lighting_schemes', []), _normalized_zone)
         if any(z.get('light_preset_id') and z['light_preset_id'] not in preset_ids for z in channels):
             raise ValueError('Linked light preset no longer exists')
@@ -2613,6 +2626,35 @@ async def _restore_controller(hass, entry, msg, channels, profiles, updates):
 
 
 @websocket_api.websocket_command({
+    vol.Required('type'): f'{DOMAIN}/room_defaults',
+    vol.Required('entry_id'): str, vol.Required('area_id'): str,
+    vol.Required('previous'): [dict], vol.Required('settings'): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_room_defaults(hass, connection, msg):
+    """Save defaults without rewriting existing lights."""
+    from .light_presets import validate_rooms
+
+    try:
+        entry = _get_entry(hass, msg['entry_id'])
+        data = _data(entry)
+        area = msg['area_id']
+        if msg['previous'] != data.get('room_defaults', []):
+            raise ValueError('Room defaults changed. Reload first.')
+        rows = [r for r in msg['previous'] if r['area_id'] != area]
+        if msg['settings']:
+            if not area or ar.async_get(hass).async_get_area(area) is None:
+                raise ValueError('Room no longer exists')
+            rows.append({**msg['settings'], 'area_id': area})
+        validate_rooms(rows, data.get('lighting_schemes', []), data.get('light_presets', []))
+        await _apply_options(hass, entry, {'room_defaults': rows})
+        connection.send_result(msg['id'], {'room_defaults': rows})
+    except (ValueError, KeyError, TypeError) as exc:
+        connection.send_error(msg['id'], 'invalid_room_defaults', str(exc))
+
+
+@websocket_api.websocket_command({
     vol.Required('type'): f'{DOMAIN}/light_preset',
     vol.Required('entry_id'): str, vol.Required('light_key'): str,
     vol.Required('name'): str, vol.Required('preset_id'): str,
@@ -2874,6 +2916,12 @@ async def ws_import_backup(hass, connection, msg):
                 if ar.async_get(hass).async_get_area(room) is None:
                     raise ValueError(f'Scene room no longer exists: {room}')
             option_updates['light_presets'] = backup.get('light_presets', [])
+            from .light_presets import validate_rooms
+            option_updates['room_defaults'] = backup.get('room_defaults', [])
+            for room in validate_rooms(option_updates['room_defaults'], backup.get('lighting_schemes', []),
+                                       option_updates['light_presets']):
+                if ar.async_get(hass).async_get_area(room) is None:
+                    raise ValueError(f'Room no longer exists: {room}')
             option_updates['scene_version'] = uuid4().hex
             if backup.get('home_mode') not in HOME_MODES:
                 raise ValueError('Invalid home mode')

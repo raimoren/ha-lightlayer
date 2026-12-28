@@ -279,3 +279,9 @@ V části **Pohyb a přítomnost** vyberte až 32 binárních senzorů. U více 
 ### Vyhledání světel
 
 V novém konceptu zvolte **Přidat světlo → Vyhledat světla**. Vyberte volné světlo z HA a zkontrolujte hlášené schopnosti. Název a místnost můžete opravit. Další žárovky, události tlačítek a senzory přítomnosti ve stejné místnosti zaškrtněte jednotlivě. Pokud se v místnosti používá jediné sdílené schéma, průvodce ho nabídne. Návrhy se přenesou do konceptu. V dalších krocích můžete upravit i počet požadovaných senzorů. Vypínače bez entit událostí přidejte z knihovny nebo pomocí učení. Vyhledání nemění nastavení zařízení. Napájecí relé vyžaduje samostatné potvrzení zapojení. Nakonec světlo uložte.
+
+### Výchozí nastavení místnosti
+
+V nabídce **Světla → Výchozí nastavení místnosti** vyberte místnost z Home Assistantu. Můžete zvolit předvolbu, schéma a hodnoty pro pohyb. Prázdná pole ponechají běžné nastavení. Schéma a hodnoty pohybu zadané pro místnost mají přednost před předvolbou. Nastavení pohybu se použije při přidání chování pro přítomnost. Senzory se samy nepřipojí.
+
+Nový koncept použije zvolenou nebo společnou místnost výstupů. Kopie světla a výslovně vybraná předvolba mají přednost. Uložená světla si nastavení ponechají. Po přesunu otevřete editor světla a zkontrolujte místnosti výstupů, pravidla, scény a vazby zařízení. Případně vyberte místnost výstupu. Tlačítkem **Použít hodnoty místnosti** můžete přepsat odpovídající nastavení. Změny zkontrolujte a uložte. Fyzická zařízení zůstanou přiřazená jako dřív.

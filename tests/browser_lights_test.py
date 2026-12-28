@@ -247,6 +247,17 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':1440,'height':900});page.screenshot(path=str(root/'lights_list.png'))
     page.evaluate('window.allowRemove=true');page.locator('[data-bulk-operation=remove]').click();page.locator('[data-batch-apply]').click();page.wait_for_function("el._zones.length===2");assert toolbar.is_hidden();assert row('c').count()==0;assert not errors,errors
     page.set_default_timeout(3000)
+    page.evaluate('''()=>{
+      const old=el._hass.callWS;
+      el._hass.callWS=async m=>m.type.endsWith('/room_defaults')?
+        {room_defaults:[{area_id:m.area_id,...m.settings}]}:old(m);
+    }''')
+    page.locator('[data-action=room-defaults]').click()
+    rooms=page.locator('[data-room-editor]')
+    rooms.locator('[data-choice=area]').select_option('k')
+    rooms.locator('[data-choice=motion_timeout]').fill('48')
+    rooms.locator('[data-store]').click()
+    assert page.evaluate("el._entry.room_defaults[0].motion.motion_timeout===48")
     page.evaluate("""()=>{
         el._hass.states['light.spare']=el._hass.states['light.a'];
         Object.assign(el._zones[0],{fade_in:3,per_light:{'light.a':{cap_temperature:false,kelvin_offset:100}},sources:[{kind:'entity',entity_id:'switch.old'}]});
@@ -316,6 +327,6 @@ with sync_playwright() as pw:
     dialog.locator('[data-accept]').click()
     assert page.evaluate('''()=>{const d=el._draft;return d.name==='Ceiling'&&d.lights.join()==='light.spare'&&
       d.area_id==='k'&&d.scheme_id==='p1'&&d.sources[0].entity_id==='event.key'&&!d.relay_outputs.length&&
-      d.behaviors[0].motion_additional[0]==='binary_sensor.occupied'&&services.length===serviceCount;}''')
+      d.behaviors[0].motion_timeout===48&&d.behaviors[0].motion_additional[0]==='binary_sensor.occupied'&&services.length===serviceCount;}''')
     assert not errors,errors
     browser.close();print('Lights: collapsed navigation, capability-based controls, selection, scoped bulk actions, confirmation, filter and mobile passed.')

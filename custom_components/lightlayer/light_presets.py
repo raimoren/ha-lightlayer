@@ -104,3 +104,28 @@ def propose(data, source_key, name, preset_id, normalize):
                 changes.append(dict(name=zone['name'],fields=changed))
     validate_library(rows,profiles,normalize)
     return dict(managed_lights=zones, lighting_schemes=profiles, light_presets=rows), changes
+
+
+def validate_rooms(rows, profiles, presets):
+    """Room defaults never contain device bindings or executable actions."""
+    if not isinstance(rows, list) or len(rows) > 256:
+        raise ValueError('Invalid room defaults')
+    rooms = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {'area_id', 'scheme_id', 'preset_id', 'motion'}:
+            raise ValueError('Invalid room settings')
+        room = row['area_id']
+        if not isinstance(room, str) or not room or room in rooms:
+            raise ValueError('Choose a distinct room')
+        rooms.add(room)
+        if row['scheme_id'] not in ['', *(p['id'] for p in profiles)]:
+            raise ValueError('Lighting scheme is used by room defaults')
+        if row['preset_id'] not in ['', *(p['id'] for p in presets)]:
+            raise ValueError('Light preset is used by room defaults')
+        motion = row['motion']
+        limits = {'motion_timeout': 7200, 'motion_on_brightness': 100, 'manual_hold_minutes': 1440}
+        if not isinstance(motion, dict) or any(
+                k not in limits or type(v) is not int or not 0 <= v <= limits[k]
+                for k, v in motion.items()):
+            raise ValueError('Invalid room motion settings')
+    return rooms

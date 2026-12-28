@@ -64,6 +64,7 @@ export function wizardView(p,esc){
   }
   if(step===1&&d.lighting_type==='SMART_RELAY_SMART_LIGHT'&&d.lights.length&&!d.relay_outputs.length)
     body+=`<p class="hint">${h("You can also link the switch in the next step to look for its relay.")}</p>`;
+  if(step===1)body+=p._roomReview?.()||'';
   if(step===2)body=switchStep();
   if(step===3)body=p._tour&&d.lights.length?p._profiles():schemeStep();
   if(step===4)body=behaviorStep();
@@ -155,7 +156,9 @@ export function outputRoles(esc){return {
         `<label class="field">${this._html("Lighting scheme")}<select class="input" data-scheme>
           ${option('',this._t("Custom · this light only"))}${this._sharedProfiles.map(p=>option(p.id,p.name+(local.has(p.id)?' · '+this._t("Used in this room"):''))).join('')}</select></label>
           <p class="hint">${local.size>1?this._html("Several schemes are used here. Choose one or keep custom settings."):local.size?this._html("Suggested because other lights in this room use this scheme."):this._html("No room match. Keep custom settings or choose a scheme.")}</p>`;
-      find('scheme').value=draft.scheme_id||(local.size===1?[...local][0]:'');
+      const defaults=this._roomSettings(room.value);
+      find('scheme').value=draft.scheme_id||defaults.settings.scheme_id||(local.size===1?[...local][0]:'');
+      if(defaults.settings.scheme_id)matches.querySelector('.hint:last-child').textContent=this._t("Room defaults");
     };
     room.onchange=review;
     output.onchange=async()=>{
@@ -184,8 +187,8 @@ export function outputRoles(esc){return {
       }
       draft.name=name.value.trim();
       draft.lights=lights;
-      draft.scheme_id=find('scheme').value;
       this._setAreaSelection(room.value||'__unassigned__');
+      draft.scheme_id=find('scheme').value;
       for(const entity_id of inputs)draft.sources.push({kind:'event',entity_id});
       if(sensors.length){
         this._newBehavior('motion');

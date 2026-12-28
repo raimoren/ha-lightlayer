@@ -347,3 +347,9 @@ In **Motion & Presence**, select up to 32 binary sensors. With more than one, ch
 ### Discover lights
 
 Choose **Add light → Discover lights** in a new draft. Choose a free HA light output and review its reported capabilities. Correct the name or room if needed. Other bulbs, button event entities and presence sensors in that room are optional. A shared scheme used by other lights in the room is suggested when the match is unique. Check each suggestion before accepting it. You can adjust the draft in the following steps, including the presence threshold. Use the switch library or learning step for remotes without button event entities. Discovery never changes device settings or assumes a supply relay. Confirm the wiring separately and save the light when ready.
+
+### Room defaults
+
+Open **Lights → Room defaults**. Select a Home Assistant room and optionally choose a preset, scheme and motion values. Empty fields keep the usual defaults. The selected room scheme and motion values take precedence over a preset. Motion values apply when you add a presence behavior. No sensors are linked automatically.
+
+New drafts use the room you select or the room shared by the outputs. Copies and explicit preset selections take precedence. Existing lights keep their settings. Open the light editor after a move to review the output rooms, rules, scenes and device links. Choose the output room if appropriate and use **Apply room values** only if you want to replace the corresponding settings. Review and save the draft. The physical devices keep their original assignments.

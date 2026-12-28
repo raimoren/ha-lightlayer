@@ -122,6 +122,25 @@ class RuntimeBetaTests(unittest.IsolatedAsyncioTestCase):
             if task and not task.done(): task.cancel(); await asyncio.gather(task,return_exceptions=True)
         if z._state_reconcile_cancel: z._state_reconcile_cancel()
 
+    async def test_lux_feedback_respects_ownership_and_off_outputs(self):
+        control = normalize_schedule({'lux_control': {'sensor':'sensor.desk'}})['lux_control']
+        h,z = self.zone(lux_control=control, profile_apply_mode='continuous',
+                        set_color_temperature=False,scheme_resume='manual')
+        h.states['sensor.desk']=SimpleNamespace(state='100',last_updated=datetime.now(timezone.utc),
+            attributes={'device_class':'illuminance'})
+        z._brightness_pct=50
+        z._scene_owner=object()
+        self.assertFalse(z._refresh_scheme())
+        z._scene_owner=None
+        z._hold_scheme({'brightness'},'test')
+        self.assertFalse(z._refresh_scheme())
+        z._clear_scheme_hold('test')
+        self.assertTrue(z._refresh_scheme())
+        await z._active_task
+        self.assertFalse(z._refresh_scheme(force=True))
+        calls=h.services.async_call.await_args_list
+        self.assertEqual([(c.args[2]['entity_id'],c.args[2]['brightness_pct']) for c in calls],[('light.a',55)])
+
     def test_matches_tolerance(self):
         self.assertTrue(matches_report(state('on',128), 'on',{'brightness_pct':50})[0])
         self.assertFalse(matches_report(state('on',128),'on',{'brightness_pct':70})[0])

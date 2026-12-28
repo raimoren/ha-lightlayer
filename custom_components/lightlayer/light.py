@@ -165,6 +165,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._scheme_hold: dict[str, float] = {}
         self._scheme_hold_reason = None
         self._scheme_rgb = None
+        self._lux_sample = None
         self._scheme_last_values = None
         self._schedule_cache = None
         self._lux_period = None
@@ -859,9 +860,18 @@ class SmartZone(LightEntity, RestoreEntity):
         targets = [e for e in self._lights if self.hass.states.is_state(e, STATE_ON)]
         held = self._held_scheme_attributes()
         profile = self._schedule_values()
-        values = (profile.brightness if 'brightness' not in held else None,
+        brightness = profile.brightness if 'brightness' not in held else None
+        control = self._settings.get('lux_control')
+        if control and self._settings.get('profile_apply_mode') == 'continuous' and brightness is not None and targets:
+            from .schedule import lux_adjustment
+            brightness, self._lux_sample = lux_adjustment(
+                control, self.hass.states.get(control['sensor']), dt_util.now().timestamp(),
+                self._lux_sample, self._brightness_pct)
+        values = (brightness,
                   profile.kelvin if 'color' not in held and self._settings.get('set_color_temperature') else None,
                   profile.rgb if 'color' not in held else None)
+        if control and brightness is None and self._scheme_last_values and values[1:] == self._scheme_last_values[1:]:
+            return False
         if not targets or not any(values) or (not force and values == self._scheme_last_values):
             return False
         self._scheme_last_values = values
@@ -2087,6 +2097,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._scheme_rgb = scheme_rgb
         if apply_color_temperature is None and not scene_outputs and desired_on and kelvin is None and 'color' not in held:
             self._scheme_rgb = active.rgb
+        self._lux_sample = (dt_util.now().timestamp(), 0) if self._settings.get('lux_control') else None
         self._scheme_last_values = (profile_b if 'brightness' not in held else None, profile_k if 'color' not in held and self._settings.get('set_color_temperature') else None, self._scheme_rgb)
         self._brightness_pct = int(clamp(brightness_pct if brightness_pct is not None else profile_b, 1, 100))
         if apply_color_temperature is not False:

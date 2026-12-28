@@ -98,7 +98,62 @@ def normalize_schedule(settings):
         if not isinstance(low, str) and not isinstance(high, str) and not _ordered(low, high, margin):
             raise ValueError('Use positive, increasing lux thresholds and a smaller hysteresis')
         normalized.update(schedule_sensor=sensor, schedule_low=low, schedule_high=high, schedule_margin=margin)
+    if 'lux_control' in settings:
+        normalized['lux_control'] = normalize_lux_control(settings['lux_control'])
     return normalized
+
+
+def normalize_lux_control(raw):
+    """Optional feedback loop, independent of the schedule's time basis."""
+    if not isinstance(raw, dict):
+        raise ValueError('Invalid lux control')
+    if not raw:
+        return {}
+    sensor = raw.get('sensor')
+    if not isinstance(sensor, str) or not re.fullmatch(r'sensor[.][a-z0-9_]+', sensor):
+        raise ValueError('Choose an illuminance sensor for brightness control')
+    result = {'sensor': sensor}
+    for key, default, low, high in (
+        ('target', 300, 1, 100000), ('band', 20, 0, 99999),
+        ('minimum', 5, 1, 100), ('maximum', 100, 1, 100),
+        ('step', 5, 1, 25), ('fresh', 180, 10, 3600),
+        ('contribution', 0, 0, 100000),
+    ):
+        value = raw.get(key, default)
+        if type(value) is not int or not low <= value <= high:
+            raise ValueError(f'Invalid lux control {key}')
+        result[key] = value
+    if result['minimum'] > result['maximum'] or result['band'] >= result['target']:
+        raise ValueError('Check the brightness range and lux deadband')
+    return result
+
+
+def lux_adjustment(control, sensor, now, previous, brightness):
+    """Return a bounded correction and consumed sample, never reuse stale feedback."""
+    if not sensor or sensor.attributes.get('device_class') != 'illuminance':
+        return None, previous
+    stamp = getattr(sensor, 'last_reported', None) or getattr(sensor, 'last_updated', None)
+    if not stamp or not 0 <= now - stamp.timestamp() <= control['fresh']:
+        return None, previous
+    if previous and (stamp.timestamp() <= previous[0] + 10 or now - previous[0] < 60):
+        return None, previous
+    try:
+        measured = float(sensor.state)
+    except (TypeError, ValueError):
+        return None, previous
+    if not math.isfinite(measured) or measured < 0:
+        return None, previous
+    error = control['target'] - measured
+    direction = 0 if abs(error) <= control['band'] else (1 if error > 0 else -1)
+    # Require another sample before reversing a correction.
+    step = control['step']
+    if control['contribution']:
+        step = min(step, max(1, round(50 * abs(error) / control['contribution'])))
+    if previous and previous[1] == -direction:
+        step = 0
+    target = max(control['minimum'], min(control['maximum'], brightness + step * direction))
+    target = max(brightness - control['step'], min(brightness + control['step'], target))
+    return (target if target != brightness else None), (now, direction)
 
 
 def _limits(settings):

@@ -18,7 +18,7 @@ Advanced → Manual scheme override → Resume automatic scheme: next normal swi
 
 ## Advanced lighting schemes
 
-### Interactive schedule editor (develop, after RC11)
+### Interactive schedule editor (RC12)
 
 Choose **Custom** in the setup guide or light editor, or edit a shared scheme under **Lighting schemes**. Editing the graph only updates the draft. Save the light or scheme when you are ready.
 
@@ -35,7 +35,7 @@ Drag a fade endpoint or change the duration below it. The two graphs share a sca
 
 ### Named periods
 
-Open Lighting schemes (or a light's Custom scheme) → Customize periods. The development version supports up to 1,440 named periods per scheme (24 in RC11), each with a clock time or sunrise/sunset offset (-180 to +180 minutes), a fallback clock time, weekday checkboxes, brightness and Kelvin. Each start lasts until the next start across midnight. At least one period must start on each weekday; names and identical starts must be distinct. Actual solar timing uses HA's location/date. If unavailable, the configured clock fallback is used. The chart previews fallback times rather than calculating astronomy in the browser. Actual effective period is shown in live status. Overlapping solar/clock starts are resolved deterministically in configured order.
+Open Lighting schemes (or a light's Custom scheme) → Customize periods. RC12 supports up to 1,440 named periods per scheme, each with a clock time or sunrise/sunset offset (-180 to +180 minutes), a fallback clock time, weekday checkboxes, brightness and Kelvin. Each start lasts until the next start across midnight. At least one period must start on each weekday; names and identical starts must be distinct. Actual solar timing uses HA's location/date. If unavailable, the configured clock fallback is used. The chart previews fallback times rather than calculating astronomy in the browser. Actual effective period is shown in live status. Overlapping solar/clock starts are resolved deterministically in configured order.
 
 Choose fixed values or linear interpolation. Enable Update while ON for ongoing adjustment; otherwise the curve is sampled at switch-on. Each period retains a Day/Evening/Night category so existing conditions still work. An explicit Apply lighting period action selects the first matching named period in that category (or the basic value if no match). Special home modes can still be handled by Shared behaviors; there is no automatic mode-to-scheme assignment yet.
 
@@ -75,7 +75,7 @@ If no recipe resolves (e.g. different firmware, integration, observed operating 
 
 ## Household dashboard (optional Lovelace card)
 
-For 1.0.1 use [the stable resource URL](UPGRADE.md#upgrade-to-lightlayer-101). For RC11, in HA dashboard resources add `/lightlayer_frontend/household-card.js?v=1.1.0rc11` as a **JavaScript module**. Refresh the browser after registering the resource. Use the following YAML as a starting point for a Manual card.
+For 1.0.1 use [the stable resource URL](UPGRADE.md#upgrade-to-lightlayer-101). For RC12, in HA dashboard resources add `/lightlayer_frontend/household-card.js?v=1.1.0rc12` as a **JavaScript module**. Refresh the browser after registering the resource. Use the following YAML as a starting point for a Manual card.
 
 ```yaml
 type: custom:lightlayer-household-card

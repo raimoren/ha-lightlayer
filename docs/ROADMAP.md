@@ -1,6 +1,6 @@
 # LightLayer roadmap
 
-**1.0.1** is stable. **1.1.0 RC11** is available for hardware feedback. See [open issues](https://github.com/raimoren/ha-lightlayer/issues) for the current queue and [release notes](RELEASE_NOTES.md) for outstanding bugs. The table tracks acceptance criteria, including work already in the preview.
+**1.0.1** is stable. **1.1.0 RC12** is available for hardware feedback. See [open issues](https://github.com/raimoren/ha-lightlayer/issues) for the current queue and [release notes](RELEASE_NOTES.md) for outstanding bugs. The table tracks acceptance criteria, including work already in the preview.
 
 | Priority | Area | Acceptance criterion |
 | --- | --- | --- |

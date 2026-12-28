@@ -1,9 +1,9 @@
-## LightLayer 1.1.0 RC11
+## LightLayer 1.1.0 RC12
 
-- Choose a room preset on the lighting scheme page of the setup wizard. Use it as shown, reuse an existing scheme or customize clock times, solar schedules, illuminance thresholds and named periods by weekday.
-- The first light now keeps custom periods, interpolation and transition settings from the wizard.
-- In the lights list, a bulb fills from the bottom to show brightness. It turns grey when off and shows the reported hue for colored lights. Drag the bulb to adjust brightness on dimmable lights.
-- Settings now labels generated entities **LightLayer entities** and gives **Device Library** its own icon. Configuration validation explains when an action or target cannot be determined and why that alone does not confirm a conflict.
+- Edit brightness and white temperature on two charts with a shared timeline in the setup guide, shared schemes and individual lights. Drag a point sideways to change its time or vertically to change one value.
+- Add a point at an exact minute or select an existing point to edit its values. Schemes now support up to 1,440 named periods. Brightness ranges from 1% to 100%.
+- Adjust fade-in and fade-out durations by dragging the chart handles or entering seconds.
+- Updated the English and Czech guides and screenshots.
 
 ### Known issues
 

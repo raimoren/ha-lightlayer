@@ -37,3 +37,11 @@ p._prefillRoom(true);assert.equal(p._draft.fade_in,6);assert.equal(p._draft.ligh
 const backup={managed_lights:[],room_defaults:p._entry.room_defaults.slice(0,1)};
 assert.equal(p._restoreMapped(backup,new Map(),new Map([['new','old']])).room_defaults[0].area_id,'old');
 console.log('Room defaults, preserved edits, explicit move and backup mapping passed.');
+p._draft.light_preset_id='p';p._draft.fade_in=8;p._draft.fade_out=9;
+p._entry.light_presets[0].settings.fade_out=5;
+p._draft.scheme_id='bright';
+p._sharedProfiles=[{id:'bright',name:'Morning',settings:{fade_out:6}}];
+const sources=p._presetSources(p._entry.light_presets[0]);
+assert.match(sources,/Morning/);assert.match(sources,/data-reset-field="fade_in"/);
+p._resetPresetField('fade_in');assert.equal(p._draft.fade_in,6);assert.equal(p._draft.fade_out,9);
+p._resetPresetField('schedule_sensor');assert.equal(p._draft.schedule_sensor,undefined);

@@ -252,6 +252,31 @@ with sync_playwright() as pw:
       el._hass.callWS=async m=>m.type.endsWith('/room_defaults')?
         {room_defaults:[{area_id:m.area_id,...m.settings}]}:old(m);
     }''')
+    page.evaluate('''()=>{
+      const old=el._hass.callWS;
+      el._entry.preset_revision='version';
+      el._hass.callWS=async m=>{
+        if(!m.type.endsWith('/light_preset'))return old(m);
+        window.lastProposal=m;
+        return {review:'token',changes:[{name:'Desk <x>',details:[
+          {field:'fade_in',before:2,after:4,override:false},
+          {field:'fade_out',before:5,after:5,override:true}]}]};
+      };
+    }''')
+    page.set_viewport_size({'width':350,'height':800})
+    page.locator('[data-action=manage-presets]').click()
+    preset=page.locator('[data-preset-editor]')
+    preset.locator('[data-title]').fill('Soft')
+    preset.locator('details').nth(1).locator('summary').click()
+    preset.locator('[data-prop=fade_in]').fill('4')
+    preset.locator('[data-next]').click()
+    assert page.evaluate('lastProposal.edit.settings.fade_in===4&&!lastProposal.review&&!Object.keys(lastProposal.edit.motion).length')
+    assert 'Individual setting kept' in preset.inner_text() and not preset.locator('x').count()
+    assert preset.evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+    preset.locator('[data-prop=fade_in]').fill('3')
+    assert not preset.locator('[data-review]').inner_text()
+    preset.locator('[data-close]').click()
+    page.set_viewport_size({'width':1440,'height':900})
     page.locator('[data-action=room-defaults]').click()
     rooms=page.locator('[data-room-editor]')
     rooms.locator('[data-choice=area]').select_option('k')

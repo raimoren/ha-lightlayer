@@ -353,3 +353,11 @@ Choose **Add light → Discover lights** in a new draft. Choose a free HA light 
 Open **Lights → Room defaults**. Select a Home Assistant room and optionally choose a preset, scheme and motion values. Empty fields keep the usual defaults. The selected room scheme and motion values take precedence over a preset. Motion values apply when you add a presence behavior. No sensors are linked automatically.
 
 New drafts use the room you select or the room shared by the outputs. Copies and explicit preset selections take precedence. Existing lights keep their settings. Open the light editor after a move to review the output rooms, rules, scenes and device links. Choose the output room if appropriate and use **Apply room values** only if you want to replace the corresponding settings. Review and save the draft. The physical devices keep their original assignments.
+
+### Editing a light preset
+
+Open **Lights → Light Presets**. Select **New preset** or an existing preset. You can start before adding your first light. A linked lighting scheme controls its own values. Edit detailed schedules in the scheme editor. Motion defaults apply to lights with presence configured. Each light keeps its own hardware links.
+
+Preview the changes before saving. For each linked light, a value that still matches the previous preset follows the change. A different value stays local. If someone edits the configuration during review, refresh and check the new preview.
+
+To reset one field, open the linked light and expand **Where values come from**. Choose **Restore preset value** for that field and save the light.

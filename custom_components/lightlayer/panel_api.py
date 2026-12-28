@@ -317,6 +317,7 @@ async def ws_panel_data(hass, connection, msg):
                      'room_scenes': _data(entry).get('room_scenes', []),
                      'room_defaults': _data(entry).get('room_defaults', []),
                      'light_presets': _data(entry).get('light_presets', []),
+                     'preset_revision': controller_backup.revision(_data(entry).get('light_presets', [])),
                      'scene_version': _data(entry).get('scene_version',''),
                      'initial_setup': _data(entry).get('initial_setup'),
                      'visibility_policy': visibility_policy(entry),
@@ -2658,13 +2659,14 @@ async def ws_room_defaults(hass, connection, msg):
     vol.Required('type'): f'{DOMAIN}/light_preset',
     vol.Required('entry_id'): str, vol.Required('light_key'): str,
     vol.Required('name'): str, vol.Required('preset_id'): str,
+    vol.Optional('edit'): dict, vol.Optional('preset_revision'): str,
     vol.Required('revision'): str, vol.Optional('review'): str,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_light_preset(hass, connection, msg):
-    """Preview and apply from the saved source only. Never accept client-supplied settings."""
-    from .light_presets import propose
+    """Preview and confirm a saved source or a validated portable patch."""
+    from .light_presets import edit_preset, propose
 
     try:
         entry = _get_entry(hass, msg['entry_id'])
@@ -2672,8 +2674,14 @@ async def ws_light_preset(hass, connection, msg):
         if msg['revision'] != _revision(_channels(entry), data.get('shared_behaviors'),
                                         data.get('lighting_schemes'), data.get('standalone_controls')):
             raise ValueError('Light configuration changed. Reload first.')
-        updates, changes = propose(data, msg['light_key'], msg['name'], msg['preset_id'], _normalized_zone)
-        token = controller_backup.revision(dict(data=data, key=msg['light_key'], name=msg['name'], preset=msg['preset_id']))
+        if 'edit' in msg:
+            if msg.get('preset_revision') != controller_backup.revision(data.get('light_presets', [])):
+                raise ValueError('Presets changed. Reload first.')
+            updates, changes = edit_preset(data, msg['preset_id'], msg['edit'], _normalized_zone)
+        else:
+            updates, changes = propose(data, msg['light_key'], msg['name'], msg['preset_id'], _normalized_zone)
+        token = controller_backup.revision(dict(data=data, key=msg['light_key'], name=msg['name'],
+                                                preset=msg['preset_id'], edit=msg.get('edit')))
         if 'review' not in msg:
             connection.send_result(msg['id'], dict(review=token, changes=changes))
             return

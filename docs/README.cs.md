@@ -17,7 +17,7 @@ Máte na stropě tři chytré žárovky a ve zdi vypínač s relé? V LightLayer
 | Verze | Kdy ji zvolit |
 | --- | --- |
 | [Stabilní 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) | Pro běžný provoz ponechte v Marketplace vypnuté **Pre-release**. [Návod pro 1.0.1](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1/docs/README.cs.md) |
-| [1.1.0 RC11](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc11) | K vyzkoušení novinek zapněte **Pre-release** a vyberte `v1.1.0rc11`. Předem si přečtěte [známé chyby](RELEASE_NOTES.md#known-issues). |
+| [1.1.0 RC12](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc12) | K vyzkoušení novinek zapněte **Pre-release** a vyberte `v1.1.0rc12`. Předem si přečtěte [známé chyby](RELEASE_NOTES.md#known-issues). |
 
 ## Co najdete ve verzi 1.1.0
 
@@ -32,7 +32,7 @@ Snímky obrazovky ukazují RC11 s ukázkovými zařízeními.
 - **Scény** mohou platit pro celý byt, místnosti i vybraná světla. Přetažením určíte, která scéna má při překryvu přednost. [Příklad s projektorem](CONTROLS.cs.md)
 - **Nastavení → Entity LightLayeru** spravuje entity vytvořené integrací. Viditelnost původních fyzických zařízení se nastavuje zvlášť.
 
-## První spuštění v RC11
+## První spuštění v RC12
 
 1. V průvodci vyberte zálohu JSON nebo začněte s novým nastavením. Průvodce lze znovu otevřít přes **Nastavení → Průvodce nastavením**.
 2. Vyberte viditelnost fyzických entit a způsob aktualizace předvoleb vypínačů. Než vše vyzkoušíte, ponechte původní entity viditelné.

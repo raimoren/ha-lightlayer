@@ -189,6 +189,19 @@ with sync_playwright() as pw:
     open_lights(page)
     row=lambda k:page.locator(f'[data-light-row="{k}"]')
     assert row('b').locator('.control-brightness').is_hidden();assert row('a').locator('[data-control-brightness]').is_visible();assert row('a').locator('[role=switch]').get_attribute('aria-checked')=='true';assert row('c').locator('[role=switch]').is_enabled()
+    def meter(key):
+        return row(key).locator('.bulb-meter:visible').evaluate('svg=>[getComputedStyle(svg).color,getComputedStyle(svg.querySelector(".bulb-fill")).clipPath]')
+    assert meter('c')[1]=='inset(100% 0px 0px)',meter('c')
+    assert meter('b')[1]==meter('c')[1]
+    page.evaluate("()=>{Object.assign(el._hass.states['light.a'].attributes,{rgb_color:[12,34,56],color_mode:'rgb'});el._updateControls()}")
+    assert meter('a')==['rgb(55, 155, 255)','inset(50% 0px 0px)'],meter('a')
+    page.evaluate("()=>{el._hass.states['light.a'].attributes.color_mode='color_temp';el._updateControls()}")
+    assert meter('a')[0]=='rgb(255, 196, 64)'
+    control=row('a').locator('[data-control-brightness]')
+    control.evaluate("x=>{x.value='75';x.dispatchEvent(new Event('input',{bubbles:true}))}")
+    assert meter('a')[1]=='inset(25% 0px 0px)'
+    assert page.evaluate('services.length')==0
+    control.evaluate("x=>x.dispatchEvent(new Event('blur'))")
     stable_control(row('a'),'power')
     row('a').locator('[role=switch]').click();assert page.evaluate('services.at(-1)')==['light','turn_off',{'entity_id':'light.virtual_a'}];assert row('a').locator('[role=switch]').get_attribute('aria-checked')=='true'
     slider=row('a').locator('[data-control-brightness]');slider.evaluate("x=>{x.value='77';x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}))}");page.wait_for_function("services.length===2");assert page.evaluate('services.at(-1)')==['light','turn_on',{'entity_id':'light.virtual_a','brightness_pct':77}]

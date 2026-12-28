@@ -18,7 +18,7 @@ with sync_playwright() as pw:
     page.evaluate("""entry=>{
       window.calls=[];window.confirm=()=>true;
       const p=window.panel=document.querySelector('lightlayer-panel');
-      p.hass={states:{},callWS:async msg=>{
+      p.hass={states:{'sensor.sunlight':{attributes:{device_class:'illuminance'}}},callWS:async msg=>{
         calls.push(msg);
         if(msg.type.endsWith('/initial_setup'))entry.initial_setup=msg.progress;
         return structuredClone({entries:[entry],defaults:{lighting_type:'auto'}});
@@ -37,16 +37,39 @@ with sync_playwright() as pw:
     page.locator('[data-action="choose-backup"]').wait_for()
     action('next')
     assert page.locator('#vis-default').input_value()=='visible'
-    page.locator('#starter-preset').select_option('1')
+    assert not page.locator('#starter-preset').count()
     page.locator('#starter-policy').select_option('custom')
     action('next')
-    assert page.locator('[data-start-key=evening_brightness]').input_value()=='65'
+    preset=page.locator('#starter-preset')
+    preset.select_option('1')
+    assert '65%' in page.locator('#setup-guide').inner_text()
+    preset.select_option('custom')
+    mode=page.locator('[data-start-key=schedule_mode]')
+    for m in ['sun','sun_binary','illuminance']:
+        mode.select_option(m)
+        assert page.evaluate('panel._starter().schedule_mode')==m
+    action('guided')
+    assert page.locator('[data-lux-field=schedule_sensor]').is_visible()
+    page.locator('[data-lux-field=schedule_sensor]').select_option('sensor.sunlight')
+    mode.select_option('sun')
+    page.locator('[data-action=named-schedule]').click()
+    page.locator('[data-period-interpolation]').select_option('linear')
+    page.locator('[data-start-key=profile_apply_mode]').select_option('continuous')
+    page.locator('[data-start-key=set_color_temperature]').uncheck()
+    action('back')
+    action('next')
+    assert page.locator('[data-period-interpolation]').input_value()=='linear'
+    assert page.evaluate("panel._starter().schedule_periods[1].brightness===65")
+    assert not page.locator('[data-start-key=evening_brightness]').count()
+    # Keep the original three-period values as a fallback.
+    assert page.evaluate("panel._starter().evening_brightness===65")
     before=page.locator('#starter-curve').get_attribute('d')
     page.locator('[data-start-key=fade_in]').press('ArrowRight')
     assert page.locator('#starter-curve').get_attribute('d')!=before
     assert page.locator('#setup-guide').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
     action('guided')
     assert page.evaluate("panel._draft.fade_in===2.1&&panel._starterPolicy==='custom'&&panel._draft.evening_brightness===65")
+    assert page.evaluate("panel._draft.schedule_periods[0].anchor==='sunrise'&&panel._draft.schedule_interpolation==='linear'&&!panel._draft.set_color_temperature&&panel._draft.profile_apply_mode==='continuous'")
     page.locator('[data-field=name]').fill('Desk')
     action('tour')
     action('tour')

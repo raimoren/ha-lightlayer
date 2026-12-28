@@ -313,3 +313,11 @@ Choose **Update while ON** and expand **Target illuminance**. Select a lux senso
 ### Scene presets and Home Assistant scenes
 
 In **New scene**, select the scope and a starting preset. Check the per-output summary and edit substitutions under **Individual bulbs**. Capture one light to leave other draft values intact. In **Scenes in Home Assistant**, star scenes in this browser or activate a complete scene directly, including Hue scenes exposed to HA. Direct activation bypasses LightLayer priorities and can affect devices outside the controller. An editable copy is independent. It reads supported values from managed physical outputs only. If values are hidden, activate the original separately, then capture the lights you want. Copy and preview do not activate the scene.
+
+### Editing weekdays
+
+Select **Every day**, **Workdays** (Monday to Friday) or **Weekend** above the chart. Choose one day to edit it separately. To edit Tuesday and Thursday together, choose Tuesday, select **Custom**, then add Thursday. Selecting days alone does not change the schedule.
+
+A shared point splits when you change it for a subset of its days. Other days retain the old point. When schedules differ, the chart shows the indicated day. New points apply to the selection. Existing points affect only selected days that use them. Expand **Advanced** under a point to change its weekday assignment directly. Each day needs at least one point.
+
+Use **Copy day…** to replace the checked days with the source schedule. The copy keeps solar rules, colors and seasonal values. Save the scheme or light to keep your changes. The solar preview date never changes the editing selection. Interpolation, season mode, color control and transitions are shared across the week. Sensor-driven periods use one set of thresholds until you switch to named periods.

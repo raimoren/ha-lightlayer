@@ -14,7 +14,7 @@ Máte na stropě tři chytré žárovky a ve zdi vypínač s relé? V LightLayer
 
 **Home Assistant 2026.12.0 nebo novější** · čeština a angličtina · [Apache 2.0](../LICENSE) · [Licence a závislosti](LICENSING.md)
 
-**[Stabilní verze 1.1.0](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0)** · [Testovací verze 1.1.1 RC1](RELEASE_NOTES.md) · [Úpravy v grafu](CONTROLS.cs.md#úpravy-v-grafu) · [Známé chyby](RELEASE_NOTES.md#known-issues)
+**[Stabilní verze 1.1.0](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0)** · [Testovací verze 1.1.1 RC2](RELEASE_NOTES.md) · [Úpravy v grafu](CONTROLS.cs.md#úpravy-v-grafu) · [Známé chyby](RELEASE_NOTES.md#known-issues)
 
 ## Co najdete ve verzi 1.1.0
 

@@ -1872,16 +1872,22 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       v[x.dataset.luxField]=x.type==='number'&&x.value!==''?Number(x.value):x.value;
       this._periodChanged(scope);
     }));
-    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];if(x.dataset.periodField==='anchor'&&p.anchor!==x.value){
+    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation')){
+        if(!v.schedule_periods?.length)v.schedule_periods=this._chartModel(scope).rows;
+        v.schedule_interpolation=x.value;
+      }else{
+        const model=this._chartModel(scope),index=Number(x.dataset.period),p={...model.rows[index]};
+        if(x.dataset.periodField==='anchor'&&p.anchor!==x.value){
         if(x.value==='daylight'){
           const [h,m]=this._resolvedClock(p).split(':').map(Number);
           p.offset=this._dayPercent(h*60+m);
         }else if(p.anchor==='daylight')p.offset=0;
       }
       p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;
-      if(x.dataset.periodField==='time')this._showPeriod(v.schedule_periods,Number(x.dataset.period));
+      if(JSON.stringify(p)===JSON.stringify(model.rows[index]))return;
+      return this._writePoint(model,index,p);
     }this._periodChanged(scope);}));
-    if(!this._scheduleDayListener){this._scheduleDayListener=e=>{const x=e.target;if(x.matches('[data-schedule-day]')){this._scheduleDay=Number(x.value);this._render();}};this.shadowRoot.addEventListener('change',this._scheduleDayListener);}
+
     this.shadowRoot.querySelectorAll('[data-field]').forEach(x=>x.addEventListener('change',()=>{
       if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
       if(x.dataset.field==='area_id')this._setAreaSelection(x.value);
@@ -2321,7 +2327,19 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       return;
     }
 
-    if(['named-schedule','basic-schedule','add-period','remove-period'].includes(action)){const scope=button.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;v.schedule_periods??=[];if(action==='named-schedule'){v.schedule_periods=['day','evening','night'].filter(p=>v.schedule_mode!=='sun_binary'||p!=='evening').map(p=>({...(v.schedule_colors?.[p]?{rgb:v.schedule_colors[p]}:{}),name:label(p),category:p,anchor:['sun','sun_binary'].includes(v.schedule_mode)&&p==='day'?'sunrise':(v.schedule_mode==='sun'&&p==='evening'||v.schedule_mode==='sun_binary'&&p==='night')?'sunset':'clock',time:String(v[p+'_start']||this._defaults[p+'_start']||'07:00').slice(0,5),offset:0,weekdays:[0,1,2,3,4,5,6],brightness:v[p+'_brightness']??85,kelvin:v[p+'_kelvin']??4000}));v.schedule_interpolation='step';}else if(action==='basic-schedule'){if(!window.confirm(this._t("Remove the named periods and return to the preserved three-period schedule?")))return;v.schedule_periods=[];v.schedule_interpolation='step';}else if(action==='add-period'){if(v.schedule_periods.length>=1440)return;let i=v.schedule_periods.length+1;while(v.schedule_periods.some(p=>p.name===this._t("Period ")+i))i++;v.schedule_periods.push({name:this._t("Period ")+i,category:'day',anchor:'clock',time:'12:00',offset:0,weekdays:[0,1,2,3,4,5,6],brightness:75,kelvin:3500});this._showPeriod(v.schedule_periods,v.schedule_periods.length-1);}else{if(v.schedule_periods.length===1){this._error=this._t("Use three periods to leave the schedule designer.");this._render();return;}v.schedule_periods.splice(Number(button.dataset.index),1);}this._periodChanged(scope);return;}
+    if(['named-schedule','basic-schedule','add-period','remove-period'].includes(action)){const scope=button.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;v.schedule_periods??=[];if(action==='named-schedule'){v.schedule_periods=['day','evening','night'].filter(p=>v.schedule_mode!=='sun_binary'||p!=='evening').map(p=>({...(v.schedule_colors?.[p]?{rgb:v.schedule_colors[p]}:{}),name:label(p),category:p,anchor:['sun','sun_binary'].includes(v.schedule_mode)&&p==='day'?'sunrise':(v.schedule_mode==='sun'&&p==='evening'||v.schedule_mode==='sun_binary'&&p==='night')?'sunset':'clock',time:String(v[p+'_start']||this._defaults[p+'_start']||'07:00').slice(0,5),offset:0,weekdays:[0,1,2,3,4,5,6],brightness:v[p+'_brightness']??85,kelvin:v[p+'_kelvin']??4000}));v.schedule_interpolation='step';}else if(action==='basic-schedule'){if(!window.confirm(this._t("Remove the named periods and return to the preserved three-period schedule?")))return;v.schedule_periods=[];v.schedule_interpolation='step';}else if(action==='add-period'){
+      const model=this._chartModel(scope),rows=model.rows;
+      if(rows.length>=1440)return;
+      let i=rows.length+1;
+      while(rows.some(p=>p.name===this._t("Period ")+i))i++;
+      const used=new Set(rows.filter(p=>p.anchor==='clock'&&p.weekdays.some(d=>model.days.includes(d))).map(p=>p.time));
+      const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+      let minute=720;
+      while(used.has(clock(minute)))minute=(minute+1)%1440;
+      return this._writePoint(model,-1,{name:this._t("Period ")+i,category:'day',anchor:'clock',time:clock(minute),offset:0,weekdays:model.days,brightness:75,kelvin:3500});
+    }else{
+      return this._removePoint(scope,Number(button.dataset.index));
+    }this._periodChanged(scope);return;}
     if(action==='replace-output'){if(this._dirty||this._sharedDirty||this._learning){this._error=this._t("Save or discard your draft before replacing an output.");this._render();return;}const old=button.dataset.old,newId=this.shadowRoot.getElementById(button.dataset.replacementPicker)?.value;if(!newId||newId===old){this._error=this._t("Choose a replacement output.");this._render();return;}const req={entry_id:this._entryId,light_key:this._zoneKey,old,new:newId,revision:this._entry.revision};try{const p=await this._ws('replace_output',req);const describe=x=>`${x.state} · ${x.color_modes.join(', ')||this._t("ON/OFF or unknown")} · ${x.transition?this._t("native transition"):this._t("no reported native transition")}`;if(!window.confirm(this._t("Replace {0} with {1}?\n\nOld: {2}\nNew: {3}\n\n{4} managed lights, {5} shared behaviors updated. The generated light ID stays unchanged. Native HA references are not rewritten. Verify the physical wiring. No device commands will be sent.",{0:(p.old),1:(p.new),2:(describe(p.before)),3:(describe(p.after)),4:(p.changed_lights),5:(p.changed_shared_behaviors)})))return;await this._ws('replace_output',{...req,apply:true});await this._load();this._message=this._t("Physical output replaced; test normal ON and OFF.");this._render();}catch(e){this._error=String(e.message||e);this._render();}return;}
     if(action==='resume-scheme'||action==='occupancy-suspend'||action==='occupancy-resume'){try{const args={entry_id:this._entryId,light_key:button.dataset.key};if(action==='resume-scheme')await this._ws('resume_scheme',args);else {
       let minutes=0;

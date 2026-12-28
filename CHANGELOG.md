@@ -4,6 +4,10 @@
 
 - Recheck vacancy after occupancy pauses and manual holds. Choose how to handle unavailable lux readings and wait for stable occupancy after sensor outages.
 
+## 1.1.1rc2
+
+- Choose the days to edit above the schedule chart. Change one day without rewriting the rest of the week or copy a day to selected destinations.
+
 ## 1.1.1rc1
 
 - Regulate brightness toward a lux target while lights are on, with configurable limits and sensor freshness checks.

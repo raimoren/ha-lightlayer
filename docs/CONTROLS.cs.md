@@ -238,6 +238,14 @@ Vyberte **Aktualizovat během svícení** a rozbalte **Cílová osvětlenost**. 
 
 V nové scéně zvolte rozsah a předvolbu. Projděte souhrn výstupů a upravte jednotlivé žárovky. Zachycení jednoho světla ponechá ostatní hodnoty návrhu beze změny. V části **Scény v Home Assistantu** můžete označit oblíbené položky v tomto prohlížeči a spouštět celé scény včetně scén Hue dostupných přes HA. Přímé spuštění obchází priority LightLayeru a může ovlivnit i další zařízení. Upravitelná kopie je nezávislá a načítá pouze dostupné podporované hodnoty spravovaných fyzických výstupů. Pokud jsou údaje skryté, samostatně spusťte původní scénu a poté zachyťte vybraná světla. Kopie ani náhled scénu nespouštějí.
 
+### Úpravy podle dnů v týdnu
+
+Nad grafem vyberte **Každý den**, **Pracovní dny** (pondělí až pátek) nebo **Víkend**. Kliknutím na den upravíte jen ten den. Pro úterý a čtvrtek vyberte úterý, zvolte **Vlastní** a přidejte čtvrtek. Samotný výběr rozvrh nemění.
+
+Společný bod se oddělí až při změně pro část dnů. Ostatním dnům zůstane původní bod. Pokud se rozvrhy liší, graf ukazuje uvedený den. Nové body platí pro celý výběr. Stávající bod změníte pouze ve vybraných dnech, které ho používají. V části **Pokročilé** pod bodem lze upravit přímo jeho přiřazení ke dnům. Každý den musí mít alespoň jeden bod.
+
+Tlačítkem **Kopírovat den…** nahradíte rozvrh označených dnů podle zdroje včetně pravidel podle slunce, barev a sezónních hodnot. Poté uložte schéma nebo světlo. Datum náhledu slunce nemění výběr upravovaných dnů. Interpolace, sezónní režim, řízení barev a přechody jsou společné pro celý týden. Období řízená senzorem mají společné prahy až do přepnutí na pojmenovaná období.
+
 ## Přítomnost ve vývoji 1.2.0
 
 Po uplynutí pauzy se nově ověří nepřítomnost a začne běžné odpočítávání do zhasnutí. Dřívější chování vrátíte volbou **Počkat na další změnu čidla**. Neznámý stav neznamená nepřítomnost. Po výpadku čidla se čeká dvě sekundy na stabilní údaj. Při chybějícím měření osvětlení lze měření ignorovat, nerozsvěcet, použít poslední platnou hodnotu s omezením stáří nebo povolit rozsvícení jen večer a v noci.

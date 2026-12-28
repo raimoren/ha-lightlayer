@@ -7,7 +7,7 @@ export function connectionsView(esc,fold){return {
     const reasons={
       action:this._t("Action target"),scene:this._t("Scene member"),
       outside:this._t("Scene also affects a different room"),
-      dynamic:this._t("Uncertain dynamic target"),
+      dynamic:this._t("Action or target could not be determined"),
       unresolved:this._t("Target could not be resolved"),
       cycle:this._t("Circular call"),depth:this._t("Call depth limit"),
       adaptive:this._t("Adaptive Lighting active")
@@ -16,6 +16,7 @@ export function connectionsView(esc,fold){return {
     return `<details class="card"><summary>${this._html("Related actions and possible conflicts")} (${paths.length})</summary>
       ${data.truncated?`<p class="hint">${this._html("Scan limit reached. Some paths are missing.")}</p>`:''}
       ${paths.map(p=>`<article class="rule-card"><b>${esc(reasons[p.reason]||p.reason)}</b>
+        ${p.reason==='dynamic'?`<p class="hint">${this._html("Some actions or targets depend on values available only at runtime. Check the linked action if you suspect a conflict. This finding alone does not confirm one.")}</p>`:''}
         <div>${[...p.path,p.target].filter(Boolean).map(link).join(' → ')}</div></article>`).join('')}
       ${trace.length?`<h3>TraceLayer</h3>${trace.map(link).join(' ')}`:''}</details>`;
   },

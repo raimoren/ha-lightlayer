@@ -244,4 +244,6 @@ Každý den patří právě jednomu rozvrhu. Zvolte **Přidat rozvrh**, vyberte 
 
 V nabídce **⋯** můžete rozvrh přejmenovat, duplikovat nebo přesunout dny. Pro odebrané dny vyberte cílový rozvrh. Volba **Sloučit a odstranit** nahradí aktivní rozvrh cílovým. Změny uložte ve schématu nebo světle.
 
+Nad grafem vyberte **Skokové** pro zachování hodnot do dalšího bodu nebo **Plynulé** pro postupnou změnu jasu, teploty bílé a podporovaných barev. Volba funguje i pro tři základní období a platí pro všechny dny. Chcete-li průběžně upravovat i rozsvícená světla, zapněte **Aktualizovat během svícení**. Při řízení podle luxů určují změny prahy senzoru.
+
 Zapněte **Porovnat rozvrhy**. Legenda ukazuje den náhledu každého rozvrhu. Přetahovat lze jen body plné čáry. Po najetí myší uvidíte hodnoty ve stejném čase. Interpolace, sezónní režim, řízení barev a přechody jsou společné pro celý týden. Prahy senzorů zůstávají společné až do přepnutí na pojmenovaná období.

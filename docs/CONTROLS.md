@@ -320,4 +320,6 @@ Each weekday belongs to exactly one tab. Choose **Add schedule**, select a sourc
 
 Use **⋯** to rename, duplicate or reassign days. Choose a destination for days you remove. **Merge and remove** replaces the active schedule with the destination schedule. Save the scheme or light to keep your changes.
 
+Choose **Step** above the chart to hold each value until the next point. **Smooth** gradually blends brightness, white temperature and compatible colors, even with the three basic periods. The choice applies to all days. Enable **Update while ON** to keep adjusting lights that are already on. Lux thresholds are sensor-driven and do not use time interpolation.
+
 Turn on **Compare schedules**. The legend identifies the preview day for each schedule. Only the solid line has draggable points. Hover for values at a common time. Interpolation, season mode, color control and transitions are shared across the week. Sensor thresholds remain common until you switch to named periods.

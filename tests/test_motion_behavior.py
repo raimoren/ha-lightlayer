@@ -64,6 +64,83 @@ class MotionRuntimeTests(IsolatedAsyncioTestCase):
         settings=_normalized_zone(zone(behaviors=[motion(**kw)]),'zone')
         z=SmartZone(h,'demo',settings);z._needs_adopt=False;z._apply_outputs=AsyncMock()
         return h,z
+    async def test_pause_resume_and_stale_vacancy(self):
+        h,z=self.make_zone(motion_resume='off', manual_hold_minutes=5)
+        z._desired_on=True
+        h.states['binary_sensor.presence']=state('off')
+        with patch('lightlayer_runtime_test.light.async_call_later') as timers:
+            z.suspend_occupancy(15)
+            first=timers.call_args.args[2]
+            z._motion_changed(event('on','off'))
+            await z.async_turn_on()
+            await z._active_task
+            first(None)
+            self.assertTrue(z._desired_on)
+            self.assertGreater(z._occupancy_status()['occupancy_suspended_seconds'],800)
+            z.suspend_occupancy(0)
+            timers.call_args.args[2](None)
+            await z._active_task
+            self.assertFalse(z._desired_on)
+
+    async def test_manual_expiry_rechecks_presence(self):
+        h,z=self.make_zone(manual_hold_minutes=5)
+        h.states['binary_sensor.presence']=state('off')
+        with patch('lightlayer_runtime_test.light.async_call_later') as timers:
+            await z.async_turn_on()
+            expire=timers.call_args.args[2]
+            await z._active_task
+            z._motion_changed(event('on','off'))
+            with patch('lightlayer_runtime_test.light.time.monotonic',return_value=z._manual_until+1):
+                expire(None)
+            self.assertIsNotNone(z._motion_task)
+            z._motion_task.cancel()
+
+    async def test_recover_off_after_sensor_flapping(self):
+        h,z=self.make_zone()
+        z._desired_on=True
+        h.states['binary_sensor.presence']=state('off')
+        with patch('lightlayer_runtime_test.light.async_call_later',side_effect=lambda *_:Mock()) as timers:
+            z._motion_changed(event('on','unknown'))
+            z._motion_changed(event('unknown','off'))
+            stale=timers.call_args.args[2]
+            z._motion_changed(event('off','unavailable'))
+            stale(None)
+            self.assertIsNone(z._motion_task)
+            z._motion_changed(event('unavailable','off'))
+            self.assertEqual(timers.call_args.args[1],2)
+            timers.call_args.args[2](None)
+            await z._motion_task
+            await z._active_task
+            self.assertFalse(z._desired_on)
+
+    async def test_lux_unavailable_policies(self):
+        for mode,expected in [('block',False),('recent',False),('ignore',True),('schedule',False)]:
+            h,z=self.make_zone(lux_fallback=mode)
+            h.states['sensor.lux']=state('500')
+            z._motion_changed(event('off','on'))
+            h.states['sensor.lux']=state('unavailable')
+            with patch.object(z,'_current_profile',return_value='day'):
+                z._motion_changed(event('off','on'))
+            self.assertEqual(z._desired_on,expected,mode)
+            if z._active_task:
+                await z._active_task
+
+    async def test_expired_lux_and_recovery_during_pause(self):
+        h,z=self.make_zone(lux_fallback='recent',lux_max_age=1)
+        z._last_lux=(0, 1)
+        h.states['sensor.lux']=state('unknown')
+        with patch('lightlayer_runtime_test.light.time.monotonic',return_value=120):
+            z._motion_changed(event('off','on'))
+        self.assertFalse(z._desired_on)
+        z._lux_changed(event('unknown','5'))
+        z.suspend_occupancy(-1)
+        z._motion_changed(event('unavailable','on'))
+        self.assertIsNone(z._recovery_cancel)
+        z.suspend_occupancy(0)
+        z._motion_changed(event('off','on'))
+        self.assertTrue(z._desired_on)
+        await z._active_task
+
     async def test_stuck_sensor_and_rearm(self):
         h,z=self.make_zone(motion_on_limit=2)
         with patch('lightlayer_runtime_test.light.async_call_later') as later:

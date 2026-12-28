@@ -8,7 +8,7 @@ from .const import DEFAULTS
 
 MOTION_FIELDS = ('motion_entity', 'motion_mode', 'motion_timeout', 'motion_on_brightness',
                  'motion_on_transition', 'lux_entity', 'lux_threshold', 'manual_hold_minutes',
-                 'motion_adaptive', 'motion_on_limit', 'motion_max_timeout')
+                 'motion_resume', 'lux_fallback', 'lux_max_age', 'motion_adaptive', 'motion_on_limit', 'motion_max_timeout')
 
 
 def migrate_behaviors(zone):
@@ -85,6 +85,9 @@ def normalize_behaviors(items, zone):
             else:
                 number('lux_threshold',40,0,100000)
             number('manual_hold_minutes',15,0,1440)
+            choice('motion_resume','recheck',('recheck','next','off','manual'))
+            choice('lux_fallback','ignore',('ignore','block','recent','schedule'))
+            number('lux_max_age',10,1,1440)
             flag('motion_adaptive',False)
             number('motion_max_timeout',600,0,7200)
             number('motion_on_limit',0,0,1440)

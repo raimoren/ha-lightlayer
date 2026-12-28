@@ -1,7 +1,7 @@
 """Constants and sane, conservative defaults."""
 DOMAIN = 'lightlayer'
 PLATFORMS = ['light', 'select', 'scene', 'event', 'sensor', 'switch']
-VERSION = '1.1.0'
+VERSION = '1.2.0b1'
 HOME_MODES = ('home', 'away', 'sleep', 'guest', 'vacation')
 MODE_EVENT = 'lightlayer_mode_changed'
 DEFAULTS = {
@@ -23,6 +23,7 @@ DEFAULTS = {
     'motion_entity': '', 'motion_timeout': 120,
     'motion_mode': 'standard', 'motion_on_brightness': 0,
     'motion_on_transition': -1, 'lux_entity': '',
+    'motion_resume': 'recheck', 'lux_fallback': 'ignore', 'lux_max_age': 10,
     'motion_adaptive': False, 'motion_on_limit': 0, 'motion_max_timeout': 600,
     'lux_threshold': 40, 'manual_hold_minutes': 15, 'scene_entity': '',
     'double_action': 'ignore', 'long_action': 'ignore',

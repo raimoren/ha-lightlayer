@@ -61,6 +61,8 @@ def normalize(raw, zones):
     check(mode in ('once','next','timer','hold') and end in ('restore','profile','off','release'))
     seconds = raw.get('seconds', 900)
     check(type(seconds) is int and 1 <= seconds <= 86400)
+    source_mode = raw.get('source_mode','edge')
+    check(source_mode in ('edge','follow','restore'))
     source, match = raw.get('source',''), raw.get('match','on')
     check(isinstance(source,str) and (not source or re.fullmatch('[a-z0-9_]+[.][a-z0-9_]+',source)))
     check(isinstance(match,str) and 0 < len(match.strip()) <= 255 and match not in ('unknown','unavailable'))
@@ -74,7 +76,7 @@ def normalize(raw, zones):
         hooks[field] = value
     check(raw.get('name','').strip() not in (IDLE,'unknown','unavailable'))
     return dict(targets=result, scope=scope, priority=priority, default=default, duration_mode=mode, finish=end, seconds=seconds,
-                source=source, match=match.strip(), **hooks)
+                source=source, match=match.strip(), source_mode=source_mode, **hooks)
 
 
 def snapshot(zone, eid):

@@ -8,6 +8,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 
 from .const import DOMAIN
+from .runtime import journal
 from .scene_plan import plan, send, snapshot
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,11 +44,15 @@ class SceneRuntime:
         self.recent = []
         self.scenes = {}
         self.run_id = 0
+        self.initialized = False
+        self.pending_restore = set()
+        self.restoring = False
 
     def configure(self):
         if self.unsubscribe:
             self.unsubscribe()
             self.unsubscribe = None
+        previous_scenes = self.scenes
         rows = self.entry.options.get('room_scenes', self.entry.data.get('room_scenes', []))
         self.scenes = {s['id']: s for s in rows if 'targets' in s}
         changed = False
@@ -59,10 +64,60 @@ class SceneRuntime:
         if changed:
             self.reconcile(self.runs.copy(), 'reordered')
         sources = {s['source'] for s in self.scenes.values() if s.get('source')}
-        self.source_states = {eid: getattr(self.hass.states.get(eid),'state',None) for eid in sources}
+        snapshot = {eid: getattr(self.hass.states.get(eid), 'state', None) for eid in sources}
+        self.source_states = {
+            eid: self.source_states.get(eid) if state in (None, 'unknown', 'unavailable') else state
+            for eid, state in snapshot.items()
+        }
         if sources:
             self.unsubscribe = async_track_state_change_event(self.hass, list(sources), self.changed)
+        history = journal(self.hass, self.entry.entry_id)
+        for sid, scene in self.scenes.items():
+            source = scene.get('source')
+            if not source or sid in self.runs:
+                continue
+            signature = [source, scene['match']]
+            if not self.initialized:
+                if (scene.get('source_mode') == 'restore' and scene['duration_mode'] == 'hold'
+                        and history and history.resume_scenes.get(sid) == signature):
+                    self.pending_restore.add(sid)
+            elif scene.get('source_mode') in ('follow','restore'):
+                prior = previous_scenes.get(sid, {})
+                if any(prior.get(k) != scene.get(k) for k in ('source','match','source_mode')):
+                    self.pending_restore.add(sid)
+        self.initialized = True
+        self._restore_ready()
         self.notify()
+
+    def _restore_ready(self):
+        # Higher-priority requests first so a lower-priority scene cannot flash.
+        for sid in sorted(self.pending_restore, key=lambda k: (-self.scenes.get(k, {}).get('priority', 50), k)):
+            scene = self.scenes.get(sid)
+            if not scene or not scene.get('source') or scene.get('source_mode') == 'edge':
+                self.pending_restore.remove(sid)
+                continue
+            current = getattr(self.hass.states.get(scene['source']), 'state', None)
+            if current in (None, 'unknown', 'unavailable'):
+                continue
+            self.pending_restore.remove(sid)
+            if current == scene['match'] and sid not in self.runs:
+                self.restoring = True
+                try:
+                    self.start(sid,'source')
+                except ValueError as exc:
+                    _LOGGER.warning('Scene restore skipped: %s', exc)
+                finally:
+                    self.restoring = False
+        self._remember()
+
+    def _remember(self):
+        history = journal(self.hass, self.entry.entry_id)
+        if history:
+            history.remember_scenes({
+                sid: [s['source'], s['match']] for sid,s in self.scenes.items()
+                if s.get('source_mode') == 'restore' and s['duration_mode']=='hold'
+                and (sid in self.pending_restore or sid in self.runs and self.runs[sid].automatic)
+            })
 
     def notify(self):
         for listener in tuple(self.listeners):
@@ -75,11 +130,25 @@ class SceneRuntime:
         if eid not in self.source_states:
             return
         if value in (None,'unknown','unavailable'):
-            self.source_states[eid] = None
+            # Retain the last confirmed state. An outage is not an OFF edge.
             return
-        if self.source_states.get(eid)==value:
-            return
+        previous = self.source_states.get(eid)
         self.source_states[eid] = value
+        if previous == value:
+            if self.pending_restore:
+                self._restore_ready()
+            # A waiting request may have lost its blocker during the outage.
+            if any(run.automatic and run.scene.get('source') == eid
+                   and sid not in self.winners.values() for sid, run in self.runs.items()):
+                self.reconcile(self.runs.copy(), 'source_recovered')
+            return
+        if previous in (None, 'unknown', 'unavailable'):
+            self._restore_ready()
+            # Establish a baseline after startup without replaying hooks.
+            return
+        self.pending_restore.difference_update([
+            sid for sid in self.pending_restore if self.scenes[sid].get('source') == eid
+        ])
         for sid,run in list(self.runs.items()):
             if run.scene.get('source')==eid and run.scene['match']!=value:
                 self.stop('source',sid)
@@ -197,10 +266,15 @@ class SceneRuntime:
         return False
 
     def stop(self,reason,sid=None,*,exclude=()):
+        if sid is None:
+            self.pending_restore.clear()
+        else:
+            self.pending_restore.discard(sid)
         previous = self.runs.copy()
         if sid is None:
             self.runs.clear()
         elif not self.runs.pop(sid,None):
+            self._remember()
             return
         self.reconcile(previous,reason,exclude)
 
@@ -256,6 +330,7 @@ class SceneRuntime:
                 self._arm(sid,self.runs[sid])
             if sid not in prior:
                 self.publish(self.runs[sid].scene,'started','resumed' if sid in previous else reason)
+        self._remember()
         self.notify()
 
     def finish(self,z,run,saved):
@@ -270,6 +345,8 @@ class SceneRuntime:
         send(z,outputs)
 
     def publish(self, scene, phase, reason):
+        if self.restoring:
+            return
         self.hass.bus.async_fire('lightlayer_scene_changed',
             dict(entry_id=self.entry.entry_id,scene_id=scene['id'],name=scene['name'],phase=phase,reason=reason))
         hook = scene.get('on_start' if phase=='started' else 'on_end')

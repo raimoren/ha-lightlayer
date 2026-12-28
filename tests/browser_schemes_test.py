@@ -66,6 +66,13 @@ with sync_playwright() as pw:
  night.fill('01:00')
  assert page.locator('[data-preset-field$="_start"][type=time]').first.input_value()=='01:00'
  night.fill(previous)
+ page.locator('[data-action=named-schedule]').click()
+ basis=page.locator('[data-basis=shared]')
+ basis.select_option('sun')
+ assert page.locator('[data-period-field=anchor]').evaluate_all('xs=>xs.map(x=>x.value)')==['sunrise','sunset','clock']
+ basis.select_option('fixed')
+ assert page.locator('[data-period-field=anchor]').evaluate_all('xs=>xs.every(x=>x.value==="clock")')
+ page.locator('[data-action=basic-schedule]').click()
  target=page.locator('[data-multi=preset]')
  target.get_by_role('combobox').click()
  target.locator('[data-value=hall]').click()

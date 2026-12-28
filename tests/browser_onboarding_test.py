@@ -107,6 +107,30 @@ with sync_playwright() as pw:
     assert page.evaluate('panel._starter().fade_out')==2.5
     assert page.locator('[data-start-key=fade_out]').input_value()=='2.5'
     mode=page.locator('[data-start-key=schedule_mode]')
+    # Controller in Prague, browser in UTC. No sun.sun entity is supplied.
+    page.evaluate("""()=>{
+      panel._solar={weekday:0,zone:'Europe/Prague',days:Array.from({length:11},(_,i)=>{
+        const date=new Date(Date.UTC(2026,11,12+i)).toISOString().slice(0,10);
+        return {date,sunrise:Date.parse(date+'T06:00:00Z'),sunset:Date.parse(date+'T16:00:00Z')};
+      })};
+    }""")
+    mode.select_option('sun')
+    assert page.locator('[data-point-add]').is_visible()
+    for anchor,offset,expected in [('sunrise','+1:10','08:10'),('sunset','-0:30','16:30')]:
+        page.locator('[data-point-add]').click()
+        point.locator('[name=anchor]').select_option(anchor)
+        point.locator('[name=offset]').fill(offset)
+        point.locator('button[type=submit]').click()
+        assert not point.count()
+        assert chart('brightness').locator(f'[data-node][title*="{expected}"]').count()==1
+    assert page.evaluate('panel._starter().schedule_periods.map(p=>p.offset)')==[0,0,0,70,-30]
+    basis=page.locator('[data-basis=starter]')
+    basis.select_option('fixed')
+    assert page.evaluate("panel._starter().schedule_periods.every(p=>p.anchor==='clock')")
+    basis.select_option('sun')
+    assert page.evaluate('panel._starter().schedule_periods.at(-1).offset')==-30
+    page.locator('[data-action=basic-schedule]').click()
+    page.evaluate('panel._solar=null')
     for m in ['sun','sun_binary','illuminance']:
         mode.select_option(m)
         assert page.evaluate('panel._starter().schedule_mode')==m

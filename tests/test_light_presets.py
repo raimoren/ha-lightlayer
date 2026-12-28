@@ -66,3 +66,27 @@ class Presets(unittest.IsolatedAsyncioTestCase):
         await ws_light_preset(hass,connection,dict(msg,review=token))
         connection.send_error.assert_not_called()
         self.assertEqual(hass.entry.options['light_presets'][0]['name'],'Preset')
+
+    async def test_room_defaults_save_and_conflict(self):
+        from unittest.mock import patch
+        from lightlayer_runtime_test.panel_api import ws_room_defaults, ar
+        from lightlayer_runtime_test.light_presets import validate_rooms
+        hass, connection = FakeHA(), Mock()
+        hass.entry.data = self.options
+        hass.config_entries.async_reload = AsyncMock(return_value=True)
+        settings = dict(preset_id=self.row['id'], scheme_id='home', motion={'motion_timeout':0})
+        msg = dict(id=1,entry_id='demo',area_id='kitchen',previous=[],settings=settings)
+        with patch.object(ar, 'async_get', return_value=Mock()):
+            await ws_room_defaults(hass,connection,msg)
+            connection.send_error.assert_not_called()
+            self.assertEqual(hass.entry.options['room_defaults'],[dict(settings,area_id='kitchen')])
+            self.assertNotIn('managed_lights',hass.entry.options)
+            await ws_room_defaults(hass,connection,msg)
+            connection.send_error.assert_called_once()
+            hass.config_entries.async_reload.assert_awaited_once()
+        row = dict(settings,area_id='kitchen')
+        for rows in ([row,row],[dict(row,scheme_id='removed')],[dict(row,preset_id='gone')],
+                     [dict(row,motion={'motion_entity':'binary_sensor.pir'})],
+                     [dict(row,motion={'motion_timeout':False})]):
+            with self.assertRaises(ValueError):
+                validate_rooms(rows,self.options['lighting_schemes'],[self.row])

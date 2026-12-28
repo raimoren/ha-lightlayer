@@ -137,6 +137,127 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       };
     }
   },
+  _roomSettings(id){
+    const row=this._entry?.room_defaults?.find(r=>r.area_id===id);
+    const preset=this._entry?.light_presets?.find(p=>p.id===row?.preset_id);
+    const settings=this._clone(preset?.settings||{});
+    // Wiring, power decisions and sensor references always belong to this light.
+    for(const k of ['lighting_type','entity_behavior','keep_relay_power','schedule_sensor','lux_control','hide_managed_lights','hide_managed_relays'])delete settings[k];
+    for(const k of ['schedule_low','schedule_high'])if(typeof settings[k]==='string')delete settings[k];
+    if(preset?.settings?.schedule_sensor)delete settings.schedule_mode;
+    if(preset)settings.light_preset_id=preset.id;
+    if(row?.scheme_id||preset?.scheme_id)settings.scheme_id=row?.scheme_id||preset.scheme_id;
+    return {settings,motion:{...preset?.motion,...row?.motion},preset,row};
+  },
+  _prefillRoom(force=false){
+    const d=this._draft;
+    if(!d||d.standalone||(!force&&(this._zoneKey||this._creation)))return;
+    const {settings,motion}=this._roomSettings(d.area_id);
+    const ledger=this._roomLedger?.draft===d?this._roomLedger:{draft:d,applied:new Map(),edited:new Set()};
+    this._roomLedger=ledger;
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    for(const [k,{obj,before,value}] of ledger.applied){
+      if(!same(obj[k],value))ledger.edited.add(k);
+      else if(before===undefined)delete obj[k];
+      else obj[k]=before;
+    }
+    ledger.applied.clear();
+    const apply=(obj,fields)=>{
+      if(!obj)return;
+      for(const [k,v] of Object.entries(fields)){
+        const defaults=this._motionBase?.obj===obj?this._motionBase.values:this._defaults;
+        if(!force&&(ledger.edited.has(k)||obj[k]!=null&&obj[k]!==''&&!same(obj[k],defaults[k])))continue;
+        if(['schedule_low','schedule_high'].includes(k)&&typeof obj[k]==='string')continue;
+        ledger.applied.set(k,{obj,before:obj[k],value:this._clone(v)});
+        obj[k]=this._clone(v);
+      }
+    };
+    apply(d,settings);
+    apply(d.behaviors?.find(b=>b.type==='motion'),motion);
+  },
+  _refreshOutputRooms(rooms){
+    let changed=false;
+    for(const [id,area_id] of Object.entries(rooms||{})){
+      if(this._entityMeta[id]?.area_id===area_id)continue;
+      this._entityMeta[id]={...this._entityMeta[id],area_id};
+      changed=true;
+    }
+    return changed;
+  },
+  _roomReview(){
+    const d=this._draft;
+    if(!d||d.standalone)return '';
+    const area=d.area_id,prior=this._entry?.entity_areas?.[d.key]||'';
+    const {settings,motion,preset,row}=this._roomSettings(area);
+    const outputs=[...d.lights,...d.relay_outputs];
+    const moved=d.key?outputs.filter(id=>this._entityArea(id)&&this._entityArea(id)!==area):[];
+    const changed=d.key&&(area!==prior||this._previousRoom?.draft===d||moved.length);
+    if(!changed&&!row)return '';
+    const from=this._previousRoom?.draft===d?this._previousRoom.area:prior;
+    const labels={motion_timeout:this._t("Off delay (s)"),motion_on_brightness:this._t("Brightness (%)"),manual_hold_minutes:this._t("Manual hold (min)")};
+    const names=[preset?.name,this._sharedProfiles.find(p=>p.id===settings.scheme_id)?.name,
+      ...Object.entries(motion).map(([k,v])=>(labels[k]||k.replaceAll('_',' '))+' '+v)].filter(Boolean);
+    const ruleNames=[...(d.rules||[]),...this._sharedRules.filter(r=>this._ruleKeys(r).includes(d.key)),
+      ...(this._entry.room_scenes||[]).filter(s=>[s.scope].flat().some(t=>[from,area].some(id=>id&&t==='area:'+id)))].map(r=>r.name);
+    const refs=[...outputs,...d.sources.map(s=>s.entity_id||s.device_id||s.topic),
+      ...d.behaviors.flatMap(b=>[b.motion_entity,...(b.motion_additional||[]),b.lux_entity,b.entity_id])].filter(Boolean);
+    const rooms=[...new Set(moved.map(id=>this._entityArea(id)))];
+    return `<details class="minor-details" ${changed?'open':''}><summary>${this._html("Room defaults")} · ${esc(this._areaName(area)||'—')} · ${esc(names.join(' · ')||'—')}</summary>
+      ${changed?`<p>${esc(this._areaName(from)||'—')} → ${esc(this._areaName(area)||'—')}</p>
+      <p>${this._html("Rules and scenes to check")} · ${esc(ruleNames.join(', ')||'—')}</p>
+      <p>${this._html("Device links stay unchanged")} · ${esc(refs.join(', ')||'—')}</p>
+      ${rooms.map(id=>`<button class="btn" data-action="follow-room" data-room="${esc(id)}">${this._html("Review output room")} · ${esc(this._areaName(id))}</button>`).join('')}` :''}
+      <p class="hint">${this._html("Keep your settings or explicitly apply the room values to this draft. Sensors are never linked automatically.")}</p>
+      ${row?`<button class="btn" data-action="apply-room">${this._html("Apply room values")}</button>`:''}</details>`;
+  },
+  _roomEditor(){
+    const entry=this._entry,previous=this._clone(entry.room_defaults||[]);
+    const dialog=document.createElement('dialog');
+    dialog.className='import-dialog';
+    dialog.dataset.roomEditor='';
+    const option=(id,name)=>`<option value="${esc(id)}">${esc(name)}</option>`;
+    const fields=[['motion_timeout',this._t("Off delay (s)"),7200],['motion_on_brightness',this._t("Brightness (%)"),100],['manual_hold_minutes',this._t("Manual hold (min)"),1440]];
+    const select=(key,title,rows)=>`<label class="field">${esc(title)}<select class="input" data-choice="${key}">${rows.map(r=>option(r.id,r.name)).join('')}</select></label>`;
+    const blank={id:'',name:'—'};
+    const rooms=[...this._areas,...previous.filter(r=>!this._areaName(r.area_id)).map(r=>({id:r.area_id,name:r.area_id}))];
+    dialog.innerHTML=`<header class="import-header"><h2>${this._html("Room defaults")}</h2></header>
+      <form class="import-body"><p class="hint">${this._html("New lights use these values. Leave a field blank to keep the usual setting. Existing lights stay unchanged.")}</p>
+      ${select('area',this._t("Room"),rooms)}
+      ${select('preset',this._t("Light Presets"),[blank,...(entry.light_presets||[])])}
+      ${select('scheme',this._t("Lighting scheme"),[blank,...(entry.lighting_schemes||[])])}
+      <h3>${this._html("Motion & Presence")}</h3>
+      ${fields.map(([k,title,max])=>`<label class="field">${esc(title)}<input class="input" type="number" min="0" max="${max}" data-choice="${k}"></label>`).join('')}
+      <p role="alert"></p></form><footer class="import-footer"><button class="btn" data-dismiss>${this._html("Cancel")}</button>
+      <button class="btn primary" data-store>${this._html("Save")}</button></footer>`;
+    const field=k=>dialog.querySelector('[data-choice="'+k+'"]'),area=field('area'),save=dialog.querySelector('[data-store]');
+    this.shadowRoot.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    dialog.querySelector('[data-dismiss]').onclick=()=>dialog.close();
+    area.onchange=()=>{
+      const row=previous.find(r=>r.area_id===area.value);
+      field('scheme').value=row?.scheme_id||'';
+      field('preset').value=row?.preset_id||'';
+      for(const [k] of fields)field(k).value=row?.motion[k]??'';
+    };
+    area.onchange();
+    save.disabled=!rooms.length;
+    save.onclick=async()=>{
+      if(!dialog.querySelector('form').reportValidity()||entry!==this._entry)return;
+      const scheme_id=field('scheme').value,preset_id=field('preset').value,motion={};
+      for(const [k] of fields)if(field(k).value!=='')motion[k]=field(k).valueAsNumber;
+      const settings=scheme_id||preset_id||Object.keys(motion).length?{scheme_id,preset_id,motion}:{};
+      save.disabled=true;
+      try{
+        const result=await this._ws('room_defaults',{entry_id:entry.id,area_id:area.value,previous,settings});
+        entry.room_defaults=result.room_defaults;
+        dialog.close();this._render();
+      }catch(e){dialog.querySelector('[role=alert]').textContent=e.message;save.disabled=false;}
+    };
+    dialog.showModal();
+  },
+  _defaultsActions(){
+    return this._entry?`<button class="btn" data-action="room-defaults">${this._html("Room defaults")}</button>`:'';
+  },
   _creationChoices(){
     if(!this._zones.length&&!this._entry?.light_presets?.length)return '';
     const c=this._creation;
@@ -1576,6 +1697,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         scenes.get(id).add(scene.name);
       }
     }
+    for(const row of backup.room_defaults||[]){
+      if(!scenes.has(row.area_id))scenes.set(row.area_id,new Set());
+      scenes.get(row.area_id).add(this._t("Room defaults"));
+    }
     const ids=new Set([...backup.managed_lights.map(z=>z.area_id).filter(Boolean),...scenes.keys()]);
     return {ids,scenes};
   },
@@ -1632,7 +1757,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const remap=v=>this._mappedSettings(v,ids,rooms);
     const result={...backup};
     if(backup.overview!==undefined)result.overview=this._mappedOverview(backup.overview,rooms);
-    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets','initial_setup'])if(Object.hasOwn(backup,k))result[k]=remap(backup[k]);
+    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets','room_defaults','initial_setup'])if(Object.hasOwn(backup,k))result[k]=remap(backup[k]);
     if(backup.visibility_entities&&backup.visibility_policy){
       const overrides={};
       for(const [oldId,setting] of Object.entries(backup.visibility_policy.overrides||{})){
@@ -2006,6 +2131,10 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
 
     this.shadowRoot.querySelectorAll('[data-field]').forEach(x=>x.addEventListener('change',()=>{
       if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
+      if(this._roomLedger?.draft===this._draft&&x.dataset.field!=='area_id'){
+        this._roomLedger.applied.delete(x.dataset.field);
+        this._roomLedger.edited.add(x.dataset.field);
+      }
       if(x.dataset.field==='area_id')this._setAreaSelection(x.value);
       else this._draft[x.dataset.field]=x.type==='checkbox'?x.checked:x.type==='number'?num(x.value):x.type==='time'?x.value+':00':x.value;
       this._dirty=true;
@@ -2384,6 +2513,16 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     start();
   },
   async _act(action,button){
+    if(action==='room-defaults')return this._roomEditor();
+    if(action==='follow-room'){
+      this._setAreaSelection(button.dataset.room);this._dirty=true;this._render();return;
+    }
+    if(action==='apply-room'){
+      if(window.confirm(this._t("Apply room values to the draft? This replaces matching individual settings."))){
+        this._prefillRoom(true);this._dirty=true;this._render();
+      }
+      return;
+    }
     if(action.startsWith('light-preset-'))return this._presetAction(action.slice(13));
     if(action.startsWith('builder-'))return this._builderAction(action.slice(8));
     if(action.startsWith('setup-'))return this._setupAction(action,button);
@@ -2578,7 +2717,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       try{library=await this._ws('switch_presets',{backup_only:true});}
       catch(e){this._error=String(e.message||e);this._render();return;}
       const blob=new Blob([JSON.stringify({schema_version:4,controller_backup:1,name:entry.title,
-        room_scenes:entry.room_scenes||[],light_presets:entry.light_presets||[],initial_setup:entry.initial_setup??null,home_mode:entry.home_mode||'home',
+        room_scenes:entry.room_scenes||[],room_defaults:entry.room_defaults||[],light_presets:entry.light_presets||[],initial_setup:entry.initial_setup??null,home_mode:entry.home_mode||'home',
         visibility_entities:Object.fromEntries((entry.visibility_entities||[]).filter(x=>x.registry_id&&Object.hasOwn(entry.visibility_policy?.overrides||{},x.registry_id)).map(x=>[x.registry_id,x.entity_id])),
         switch_presets:library.switch_presets,ignored_matches:library.ignored_matches,converter_choices:library.converter_choices,overview:this._backupView(entry.id),managed_lights:entry.managed_lights.map(z=>({...z,area_id:Object.hasOwn(entry.entity_areas||{},z.key)?entry.entity_areas[z.key]||'':z.area_id})),
         standalone_controls:entry.standalone_controls||[],shared_behaviors:entry.shared_behaviors,lighting_schemes:entry.lighting_schemes,visibility_policy:entry.visibility_policy})],{type:'application/json'});

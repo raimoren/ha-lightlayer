@@ -477,6 +477,7 @@
   "Check single and double presses without linking a control.": "Ověřte jednoduchá a dvojitá stisknutí bez připojení ovládacího prvku.",
   "Check that management is active and no effect or alarm is due to run.": "Ověř, že je správa světla aktivní, neběží jiný efekt ani se neblíží čas buzení.",
   "Check the actual power path. Device selection alone cannot confirm the wiring.": "Ověřte skutečné zapojení. Ze samotného výběru zařízení nelze poznat, kudy vede napájení.",
+  "Check the brightness range and lux deadband": "Zkontrolujte rozsah jasu a toleranci cílové osvětlenosti.",
   "Check the lights. They may still be on.": "Zkontroluj světla. Možná zůstala rozsvícená.",
   "Check the outputs and actions. Go back to correct a choice before saving.": "Zkontrolujte výstupy a akce. Před uložením se můžete vrátit a volby opravit.",
   "Check the reasons below. If no compatible recipe exists, use guided learning for the same physical input.": "Zkontrolujte důvody níže. Pokud kompatibilní profil neexistuje, použijte průvodce učením pro stejný fyzický vstup.",

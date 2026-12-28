@@ -82,6 +82,11 @@ with sync_playwright() as pw:
  page.locator('.ll-point-editor [type=submit]').click()
  assert page.locator('[data-preset-field=day_brightness]').input_value()=='62'
  chart=page.locator('[data-chart=shared]')
+ profile_mode=page.locator('[data-preset-field=profile_apply_mode]')
+ profile_mode.select_option('continuous')
+ assert chart.locator('#lux-feedback').is_visible()
+ profile_mode.select_option('on_turn_on')
+ assert not chart.locator('#lux-feedback').count()
  smooth=chart.locator('[data-interpolation=linear]')
  assert smooth.count()==1
  smooth.click()

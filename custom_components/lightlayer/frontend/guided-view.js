@@ -14,7 +14,7 @@ export function guidedView(esc){return {
         o.keys=keys;b.view=null;this._render();
       })}
       <p>${btn('preview',this._html("Preview view"))}</p>
-      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.1rc4</code></p>`}
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.1</code></p>`}
       ${b.view?`<section id="view-review">
         <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
         <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
@@ -74,7 +74,7 @@ export function guidedView(esc){return {
     try{
       const result=await this._ws('dashboard_view',{entry_id:b.id,operation:op,options,...(write?{dashboard,confirmed:true,preview:undo?b.receipt.view:b.view}:{})});
       if(result.registered&&!customElements.get('lightlayer-household-card')){
-        try{await import('./household-card.js?v=1.1.1rc4');}catch{/* Export remains usable. */}
+        try{await import('./household-card.js?v=1.1.1');}catch{/* Export remains usable. */}
       }
       if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
       if(write)b.view=null;
@@ -93,7 +93,7 @@ export function guidedView(esc){return {
         set_color_temperature:true,profile_apply_mode:'on_turn_on',
         fade_strategy:'auto',delay_ms:0,reverse_off:true,fade_in:2,fade_out:.6,
         day_start:'07:00',evening_start:'18:00',night_start:'22:00',
-        day_brightness:85,evening_brightness:50,night_brightness:10,day_kelvin:4000,evening_kelvin:3000,night_kelvin:2200};
+        day_brightness:this._defaults.day_brightness??85,evening_brightness:this._defaults.evening_brightness??45,night_brightness:this._defaults.night_brightness??15,day_kelvin:4000,evening_kelvin:3000,night_kelvin:2200};
     }
     return this._starterData;
   },
@@ -108,9 +108,6 @@ export function guidedView(esc){return {
   },
   _starterScheme(){
     const a=this._starter();
-    const slider=(k,title)=>`<label class="field">${title} <output id="out-${k}">${a[k]} s</output><input type="range" min="0" max="60" step="0.1" data-start-key="${k}" value="${a[k]}"></label>`;
-    const field=k=>this._presetField(k,a[k],true);
-    const named=a.schedule_periods.length>0;
     const source=this._sharedProfiles.length?`<label class="field">${this._html("Lighting scheme source")}
       <select data-start-key="scheme_id"><option value="">${this._html("New scheme")}</option>
       ${this._sharedProfiles.map(p=>`<option value="${esc(p.id)}" ${p.id===a.scheme_id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`:'';
@@ -122,29 +119,24 @@ export function guidedView(esc){return {
       <label class="field">${this._html("New shared scheme (leave blank for custom)")}<input maxlength="90" data-start-key="name" value="${esc(a.name)}"></label></div>`;
     const hint=`<p class="hint">${this._html("These values are copied to the first light draft. Save the light to keep them. Finish later discards the draft.")}</p>`;
     if(a.preset!=='custom')return start+`<p>${this._html("Use this preset as shown or choose Custom to adjust it.")}</p>`+this._schedulePreview(a)+hint;
-    return `${start}
-      <h3>1 · ${this._html("Schedule settings")}</h3>
-      <div class="grid">${named?this._timeBasis(a,'starter'):field('schedule_mode')}${field('profile_apply_mode')}${field('set_color_temperature')}</div>
-      ${this._luxFields(a,'starter')}
-      ${!named&&a.schedule_mode.startsWith('sun')?`<p class="hint">${this._html("Clock times are also used as fallback when the sun entity is unavailable.")}</p>`:''}
-      <h3>2 · ${this._html("Brightness and temperature")}</h3>
-      <p class="hint">${this._html("A lower Kelvin value is warmer. Bulbs use only supported settings.")}</p>
-      ${this._chart('starter')}
-      ${named||this._dayScope(a).days.length<7?'':`
-      ${this._basicOrder(a).map(k=>`<fieldset style="min-width:0;border:1px solid var(--lightlayer-line);border-radius:10px"><legend>${{day:this._html("Day"),evening:this._html("Evening"),night:this._html("Night")}[k]}</legend><div class="grid">
-      ${[['start',this._html("Start time"),'type="time"'],['brightness',this._html("Brightness (%)"),'type="number" min="1" max="100"'],['kelvin',this._html("Temperature (K)"),'type="number" min="1800" max="10000"']].map(([part,label,attrs])=>`<label class="field">${label}<input required ${attrs} data-start-key="${k}_${part}" value="${esc(a[k+'_'+part])}"></label>`).join('')}</div></fieldset>`).join('')}
-      `}
-      ${this._scheduleDesigner(a,'starter')}
-      <h3>3 · ${this._html("Transitions")}</h3>
-      <div class="grid">${field('fade_strategy')}${field('delay_ms')}${field('reverse_off')}</div>
-      <p>${this._html("Drag the endpoints to change fade duration. Both charts use seconds. Zero means instant. The preview sends no commands.")}</p>
-      ${this._fadeChart('starter')}
-      <div class="grid cols2">${slider('fade_in',this._html("Fade in"))}${slider('fade_out',this._html("Fade out"))}</div>
-      ${hint}`;
+    return start+this._schemeControls(a,'starter')+
+      `<details id="starter-preview"><summary>${this._html("Preview")}</summary><div data-starter-preview>${this._schedulePreview(a)}</div></details>`+hint;
   },
-  _starterError(a){
-    if(a.scheme_id)return '';
-    if(a.schedule_periods.length){
+  _checkSchemeFields(editor){
+    for(const field of editor.querySelectorAll('input,select')){
+      if(field.matches('[data-lux-field],[data-period-field],input[data-feedback]'))field.required=true;
+      if(!field.checkValidity()){
+        for(let parent=field.closest('details');parent;parent=parent.parentElement?.closest('details'))parent.open=true;
+        field.reportValidity();return false;
+      }
+    }
+    return true;
+  },
+  _schemeError(a){
+    const lux=a.lux_control;
+    if(lux?.sensor&&((lux.minimum??5)>(lux.maximum??100)||(lux.band??20)>=(lux.target??300)))
+      return this._t("Check the brightness range and lux deadband");
+    if(a.schedule_periods?.length){
       const names=new Set(),slots=new Set(),days=new Set();
       const error=this._t("Use unique period names and starts, select weekdays for each period and cover all seven days.");
       for(const p of a.schedule_periods){
@@ -159,7 +151,7 @@ export function guidedView(esc){return {
       }
       return days.size===7?'':error;
     }
-    if(new Set([a.day_start,a.evening_start,a.night_start]).size!==3)return this._t("Another period already starts at that time.");
+    if(new Set([a.day_start,a.evening_start,a.night_start].map(t=>String(t).slice(0,5))).size!==3)return this._t("Another period already starts at that time.");
     if(a.schedule_mode==='illuminance'){
       const {schedule_low:l,schedule_high:h,schedule_margin:m}=a;
       if(m>=1e9||[l,h].some(v=>typeof v==='number'&&v<=m)||(typeof l==='number'&&typeof h==='number'&&l+2*m>=h))
@@ -177,20 +169,20 @@ export function guidedView(esc){return {
       const {name,policy}=a;
       this._starterData=null;
       Object.assign(this._starter(),{name,policy,preset:preset.value});
-      const ex=preset.value===''?[null,85,50,10]:this._examples()[Number(preset.value)];
+      if(!preset.value){this._render();return;}
+      const ex=this._examples()[Number(preset.value)];
       ['day','evening','night'].forEach((k,i)=>this._starter()[k+'_brightness']=ex[i+1]);
       this._render();
     };
     if(policy)policy.onchange=()=>{a.policy=policy.value;};
-    const draw=()=>{
-      if(!root.getElementById('out-fade_in'))return;
-      for(const k of ['fade_in','fade_out'])root.getElementById('out-'+k).textContent=a[k]+' s';
-    };
     root.querySelectorAll('[data-start-key]').forEach(x=>x.oninput=()=>{
-      a[x.dataset.startKey]=x.type==='checkbox'?x.checked:['number','range'].includes(x.type)?Number(x.value):x.value;
-      if(['schedule_mode','scheme_id','profile_apply_mode'].includes(x.dataset.startKey))this._render();else draw();
+      a[x.dataset.startKey]=x.type==='checkbox'?x.checked:x.type==='number'?Number(x.value):x.value;
+      if(['schedule_mode','scheme_id','profile_apply_mode','set_color_temperature'].includes(x.dataset.startKey))this._render();
+      else if(x.value&&/_(brightness|kelvin)$/.test(x.dataset.startKey)){
+        const preview=root.querySelector('[data-starter-preview]');
+        if(preview)preview.innerHTML=this._schedulePreview(a);
+      }
     });
-    draw();
   },
   _setupSteps(){
     return [
@@ -244,11 +236,9 @@ export function guidedView(esc){return {
     }
     const done=['guided','normal','finish'].includes(id);
     if(id==='guided'||id==='normal'){
-      for(const field of this.shadowRoot.querySelectorAll('#setup-guide :is([data-start-key],[data-period-field],[data-lux-field])')){
-        if(field.type!=='checkbox'&&!['name','scheme_id'].includes(field.dataset.startKey))field.required=true;
-        if(!field.reportValidity())return;
-      }
-      this._error=this._starterError(this._starter());
+      if(!this._checkSchemeFields(this.shadowRoot.querySelector('#setup-guide')))return;
+      const starter=this._starter();
+      this._error=starter.scheme_id?'':this._schemeError(starter);
       if(this._error){this._render();return;}
     }
     const target=id==='open'&&['completed','skipped'].includes(s?.state)?0:i+(id==='next'?1:id==='back'?-1:0);

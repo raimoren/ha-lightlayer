@@ -251,7 +251,7 @@ class ProbeTests(IsolatedAsyncioTestCase):
 
 
 class IdentityTests(IsolatedAsyncioTestCase):
-    def test_exact_firmware_and_endpoint_without_private_ids(self):
+    async def test_exact_firmware_and_endpoint_without_private_ids(self):
         device=SimpleNamespace(manufacturer='Example',model='L',sw_version='1')
         entry=SimpleNamespace(platform='mqtt',id='private',entity_id='light.home',
                               device_id='secret',capabilities={})
@@ -264,7 +264,14 @@ class IdentityTests(IsolatedAsyncioTestCase):
              patch.object(probe_profiles.er,'async_entries_for_device',create=True,return_value=[entry]) as rows:
             key=probe_profiles.identity(None,'light.home')[1]
             self.assertEqual(len(key),64)
-            device.sw_version='2'
+            hass=FakeHA()
+            with patch.dict(Store.data,{DOMAIN+'.probe_profiles':{
+                    'secret/private':dict(model_key=key,records={'fade':{'visual':'yes'}})}}):
+                catalog=await probe_profiles.catalog_observations(hass,['light.home','light.home'])
+                self.assertEqual(catalog,[dict(vendor='Example',model='L',platform='mqtt',
+                                               firmware='1',observations={'fade':'yes'})])
+                device.sw_version='2'
+                self.assertEqual(await probe_profiles.catalog_observations(hass,['light.home']),[])
             self.assertNotEqual(probe_profiles.identity(None,'light.home')[1],key)
             rows.return_value=[entry,entry]
             self.assertIsNone(probe_profiles.identity(None,'light.home')[1])

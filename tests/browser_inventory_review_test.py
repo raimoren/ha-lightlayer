@@ -41,6 +41,14 @@ with sync_playwright() as pw:
       const original=JSON.stringify(data.entries[0].managed_lights[0]);
       window.resetReview=()=>{data.entries[0].managed_lights[0]=JSON.parse(original);data.entries[0].revision='rev';};
       panel.hass={user:{is_admin:true},states:{'light.hall':{state:'off',attributes:{friendly_name:'Hall',supported_color_modes:['brightness']}},'switch.hall':{state:'on',attributes:{}}},callWS:async(msg)=>{
+        if(msg.type.endsWith('/switch_presets')&&msg.catalog_only){
+          const local={origin:'learned',kind:'z2m_action',gesture:'native',actions:['toggle','double_click'],
+            device:{manufacturer:'SONOFF',model:'ZBMINIR2'},modes:{detach_relay:['on']}};
+          return {...lib,presets:[local,{...local,device:{manufacturer:'Local',model:'Remote'},modes:{}}],
+            converter_devices:[{vendor:'Live',model:'Unmapped',actions:['hold']}],
+            converter_catalog:{models:[...lib.converter_catalog.models,
+              {vendor:'Power',model:'Relay',relay_modes:[{kind:'detach',property:'detach_relay'}]}]}};
+        }
         if(msg.type.endsWith('/switch_presets'))return lib;
         if(msg.type.endsWith('/device_info'))return device;
         if(msg.type.endsWith('/save_zone')){window.saves.push(JSON.parse(JSON.stringify(msg)));data.entries[0].managed_lights[0]=msg.zone;data.entries[0].revision='next';return {saved:true,light_key:'hall'};}
@@ -68,11 +76,28 @@ with sync_playwright() as pw:
     open_settings(page)
     page.locator('[data-global=device-library]').click()
     page.locator('[data-action=devices-tab][data-kind=switch]').click()
+    scope=page.locator('[data-scope]')
+    listing=page.locator('[data-device-list]')
+    assert 'Hall relay' not in listing.inner_text()
+    assert 'Unmapped' not in listing.inner_text()
+    assert 'Power' not in listing.inner_text()
+    assert listing.inner_text().count('ZBMINIR2')==1
+    scope.select_option('local')
+    assert page.locator('[data-details]').count()==2
+    assert 'Remote' in listing.inner_text() and 'IKEA' not in listing.inner_text()
     page.locator('[data-device-browser] [data-device-search]').fill('sonoff')
     page.locator('[data-details]').click()
-    assert 'Hall relay' in page.locator('dialog').inner_text()
-    assert 'Hall' in page.locator('dialog p').last.inner_text()
+    assert 'Learned recipe' in page.locator('dialog').inner_text()
+    assert 'double_click' in page.locator('dialog').inner_text()
     page.keyboard.press('Escape')
+    scope.select_option('catalog')
+    assert page.locator('[data-details]').count()==1
+    page.locator('[data-action=devices-tab][data-kind=relay]').click()
+    assert 'Power' in listing.inner_text()
+    scope.select_option('local')
+    assert 'ZBMINIR2' in listing.inner_text() and 'Remote' not in listing.inner_text()
+    assert page.locator('[data-details]').count()==1
+    page.locator('[data-action=devices-tab][data-kind=switch]').click()
     page.locator('[data-global="switch-library"]').click()
     if not page.locator('#inventory-search').is_visible():
         page.locator('.tab[data-action="switch-library-tab"][data-tab="installed"]').click()

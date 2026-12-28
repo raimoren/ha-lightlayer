@@ -1,12 +1,12 @@
-import { connectionsView } from './connections-view.js?v=1.1.0rc9';
-import { guidedView } from './guided-view.js?v=1.1.0rc9';
-import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc9';
-import { panelActions } from './panel-actions.js?v=1.1.0rc9';
-import { LightLayerLocale } from './i18n.js?v=1.1.0rc9';
-import { STYLES } from './panel-styles.js?v=1.1.0rc9';
-import { catalogView } from './switch-catalog-view.js?v=1.1.0rc9';
-import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc9';
-import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc9';
+import { connectionsView } from './connections-view.js?v=1.1.0rc10';
+import { guidedView } from './guided-view.js?v=1.1.0rc10';
+import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.0rc10';
+import { panelActions } from './panel-actions.js?v=1.1.0rc10';
+import { LightLayerLocale } from './i18n.js?v=1.1.0rc10';
+import { STYLES } from './panel-styles.js?v=1.1.0rc10';
+import { catalogView } from './switch-catalog-view.js?v=1.1.0rc10';
+import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.0rc10';
+import { entityManagerView } from './entity-manager-view.js?v=1.1.0rc10';
 /* LightLayer — full-page Home Assistant editor.
  * Uses HA's authenticated WebSocket connection and normal generated-light services.
  */
@@ -737,9 +737,10 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
   }
   _converterReviewFor(id){
     if(!id)return null;
-    const rows=this._mode==='switch-library'?(this._library?.converter_reviews||[]):(this._deviceInfo?.converter_reviews||[]);
+    const catalog=['switch-library','device-library'].includes(this._mode);
+    const rows=catalog?(this._library?.converter_reviews||[]):(this._deviceInfo?.converter_reviews||[]);
     const guided=this._guidedResult?.converter_review;
-    return this._mode!=='switch-library'&&guided?.preset_id===id?guided:rows.find(r=>r.preset_id===id);
+    return !catalog&&guided?.preset_id===id?guided:rows.find(r=>r.preset_id===id);
   }
   _libraryRecipe(p,id=p.id){
     const r=this._converterReviewFor(id);

@@ -13,7 +13,7 @@ export function catalogView(esc,fold){return {
   },
   _devicePicker(kind){
     if(!this._hass?.user?.is_admin)return '';
-    return `<button type="button" class="quick-link" data-action="devices-pick" data-kind="${kind}" ${this._busy||this._learning?'disabled':''}>${this._html("Device Library")} · ${esc(this._deviceKinds()[kind])}</button>`;
+    return `<button type="button" class="quick-link" data-action="devices-pick" data-kind="${kind}" ${this._busy||this._learning?'disabled':''}>${this._html("Choose from Home Assistant")} · ${esc(this._deviceKinds()[kind])}</button>`;
   },
   _deviceDialog(title){
     const dialog=document.createElement('dialog');
@@ -39,7 +39,7 @@ export function catalogView(esc,fold){return {
       else this._act('add-'+kind,select);
     }});
   },
-  _deviceRows(kind,lib,picker){
+  _installedPickerRows(kind,picker){
     const states=this._hass.states||{},meta=this._entityMeta||{},rows=[];
     const zones=this._entries.flatMap(e=>e.managed_lights||[]);
     const virtual=new Set(this._entries.flatMap(e=>Object.values(e.light_entity_ids||{})));
@@ -53,15 +53,11 @@ export function catalogView(esc,fold){return {
       }
     }
     const add=(id,name,vendor,model,providers,caps,detail='')=>{
-      if(picker&&(!id||!picker.choices.has(id)))return;
+      if(!id||!picker.choices.has(id))return;
       const used=[...(owners.get(id)||[])],features=[...new Set(caps.filter(Boolean))];
       rows.push({id,name,vendor,model,providers:[...new Set(providers.filter(Boolean))],features,used,detail,
         search:fold([id,name,vendor,model,...providers,...features,...used].join(' '))});
     };
-    const models=picker||!lib||kind==='light'?[]:this._catalogModels();
-    const modeNames={detach:this._t("Detached relay"),partial:this._t("Partial decoupling"),smart_bulb:this._t("Smart bulb mode"),scene:this._t("Scene mode — verify relay behavior")};
-    const modes=m=>[...m.converter,...m.liveConverter].flatMap(c=>c.relay_modes||[]);
-    const gestures=m=>[...m.converter,...m.liveConverter].flatMap(c=>c.actions||[]).map(a=>this._catalogGesture(a));
     const entities=new Set([...Object.keys(states),...Object.keys(meta)]);
     const detached=new Set();
     if(kind==='relay')for(const info of this._installedDevices()){
@@ -105,55 +101,98 @@ export function catalogView(esc,fold){return {
         add(id,this._entityName(id),e.manufacturer||d.manufacturer,e.model||d.model,[e.platform],caps);
       }
     }
-    if(!picker&&kind==='light'){
+    return rows;
+  },
+  _mappingRows(kind,lib){
+    const rows=new Map();
+    const add=(vendor,model,providers,caps,detail,sources)=>{
+      const key=JSON.stringify([fold(this._catalogVendor(vendor)),fold(model)]),prev=rows.get(key);
+      const name=prev?.name||vendor+' · '+model;
+      providers=[...new Set([...(prev?.providers||[]),...providers])];
+      sources=[...new Set([...(prev?.sources||[]),...sources])];
+      const features=[...new Set([...(prev?.features||[]),...caps.filter(Boolean)])];
+      detail=[prev?.detail,detail].filter(Boolean).join('\n\n');
+      rows.set(key,{name,vendor,model,providers,features,detail,sources,
+        search:fold([name,...providers,...features,detail].join(' '))});
+    };
+    if(kind==='light'){
       for(const [vendor,model,ep,g] of lib?.models||[]){
         const fs=lib.groups[g]||[],names=fs.map(f=>f.name||f.property);
-        add('',[vendor,model,ep].filter(Boolean).join(' · '),vendor,model,['Zigbee2MQTT'],[
+        if(!fs.length)continue;
+        add(vendor,model,['Zigbee2MQTT'],[
           names.includes('state')&&this._t("On/off"),names.includes('brightness')&&this._t("Dimming"),names.includes('color_temp')&&this._t("White temperature"),
           names.some(k=>['color','color_xy','color_hs','color_rgb'].includes(k))&&this._t("Color")],
-          fs.map(f=>[f.property,f.low,f.high,f.kelvin?.join("–"),f.unit,...(f.values||[])].filter(x=>x!=null).join(' ')).join('\n'));
+          [ep,...fs.map(f=>[f.property,f.low,f.high,f.kelvin?.join("–"),f.unit,...(f.values||[])].filter(x=>x!=null).join(' '))].filter(Boolean).join('\n'),['catalog']);
       }
+      const names={warm:this._t("Warmest white"),cool:this._t("Coolest white"),fade:this._t("Native fade"),start:this._t("Turn on from OFF")};
+      const verdicts={yes:this._t("As expected"),no:this._t("Unexpected"),unknown:this._t("Unsure")};
+      for(const row of lib.observed_models||[]){
+        const {vendor,model,firmware,endpoint,platform}=row;
+        const summary=Object.entries(row.observations).map(([k,v])=>[names[k]||k.slice(4)+'%',verdicts[v]].join(' · '));
+        const title=[this._t("Local observations"),this._t("Firmware")+' '+firmware,endpoint?this._t("Endpoint")+' '+endpoint:''].filter(Boolean).join(' · ');
+        add(vendor,model,this._catalogProviders({integrations:[platform]}),[this._t("Local observations")],[title,...summary].join('\n'),['local']);
+      }
+      return [...rows.values()].sort((a,b)=>a.name.localeCompare(b.name));
     }
-    if(!picker)for(const m of models){
-      const relay=modes(m);
-      if(kind==='relay'&&!relay.length)continue;
-      const caps=kind==='relay'?relay.map(r=>modeNames[r.kind]||this._t("Relay separation setting")):
-        [...gestures(m),...m.matter.flatMap(v=>v.events||[]).map(x=>this._catalogGesture(x)),...m.recipes.map(()=>this._t("Saved recipe")),...m.liveMatter.flatMap(v=>v.endpoints.flatMap(e=>e.events)).map(x=>this._catalogGesture(x))];
-      add('',m.vendor+' · '+m.model,m.vendor,m.model,[...m.providers],caps,kind==='relay'?relay.map(r=>[r.property,...(r.detached_values||[])].join(' · ')).join('\n'):'');
+    const modeNames={detach:this._t("Detached relay"),partial:this._t("Partial decoupling"),smart_bulb:this._t("Smart bulb mode"),scene:this._t("Scene mode — verify relay behavior")};
+    const relay=kind==='relay';
+    for(const m of this._catalogModels()){
+      const modes=m.converter.flatMap(c=>c.relay_modes||[]);
+      const actions=[...m.converter.flatMap(c=>c.actions||[]),...m.matter.flatMap(v=>v.events||[])];
+      const recipes=m.recipes.filter(p=>!relay||p.modes?.detach_relay?.length||
+        p.modes?.operation_mode?.some(v=>['coupled','decoupled','control_relay'].includes(v)));
+      const bundled=relay?modes.length:actions.length;
+      if(!bundled&&!recipes.length)continue;
+      const sources=new Set(bundled?['catalog']:[]),providers=new Set();
+      if(relay?modes.length:m.converter.some(c=>c.actions?.length))providers.add('Zigbee2MQTT');
+      if(!relay&&m.matter.some(v=>v.events?.length))providers.add('Matter');
+      const caps=relay?modes.map(r=>modeNames[r.kind]||this._t("Relay separation setting")):actions.map(a=>this._catalogGesture(a));
+      const details=relay?modes.map(r=>[r.property,...(r.detached_values||[])].join(' · ')):[...new Set(actions)];
+      for(const p of recipes){
+        if(p.origin!=='community')sources.add('local');
+        if(this._libraryRecipe(p))sources.add('catalog');
+        for(const provider of this._catalogPresetProviders(p))providers.add(provider);
+        if(relay)caps.push(this._t("Relay separation setting"));
+        else caps.push(this._t("Saved recipe"),...(p.actions||[]).map(a=>this._catalogGesture(a)),this._presetGesture(p));
+        const settings=Object.entries(p.modes||{}).filter(([k])=>k!=='tasmota_config').map(([k,v])=>this._catalogModeLabel(k)+' · '+this._catalogModeValue(v));
+        details.push([this._presetOrigin(p),p.device?.firmware,this._presetTitle(p),...settings].filter(Boolean).join(' · '));
+      }
+      add(m.vendor,m.model,[...providers],caps,details.join('\n'),[...sources]);
     }
-    return rows;
+    return [...rows.values()];
   },
   async _mountDevices(box,kind,picker=null){
     if(!box||!this._hass?.user?.is_admin)return;
     const h=k=>this._html(k),key=kind==='light'?'light_library':'switch_presets';
-    let lib,warning='';
+    let lib;
     if(!picker){
       this._catalogRequests??=new Map();
-      if(!this._catalogRequests.has(key))this._catalogRequests.set(key,this._ws(key,kind==='light'?{entity_ids:[]}:{}));
+      if(!this._catalogRequests.has(key))this._catalogRequests.set(key,this._ws(key,kind==='light'?{entity_ids:[],catalog_only:true}:{catalog_only:true}));
       try{
         lib=await this._catalogRequests.get(key);
         if(!box.isConnected)return;
         if(kind!=='light')this._library=lib;
       }catch{
         this._catalogRequests.delete(key);
-        warning=h("Catalog unavailable. Showing installed devices only.");
+        box.innerHTML=`<p role="status">${h("Catalog unavailable. Refresh to try again.")}</p>`;
+        return;
       }
     }
-    const rows=this._deviceRows(kind,lib,picker);
+    const rows=picker?this._installedPickerRows(kind,picker):this._mappingRows(kind,lib);
+    const labels={catalog:this._t("Built-in mappings"),local:this._t("My mappings")};
     const filter=(field,title,values)=>`<label class="field">${h(title)}<select data-filter="${field}"><option value="">${h("All")}</option>${[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(v=>`<option>${esc(v)}</option>`).join('')}</select></label>`;
-    box.innerHTML=`${warning?`<p role="status">${warning}</p>`:''}
+    box.innerHTML=`
       <div class="grid cols2"><label class="field">${h("Search by name, manufacturer or model")}<input type="search" data-device-search></label>
-      ${picker?'':`<label class="field">${h("Show")}<select data-scope><option value="mine">${h("My devices")}</option><option value="all">${h("All supported devices")}</option></select></label>`}</div>
+      ${picker?'':`<label class="field">${h("Show")}<select data-scope><option value="all">${h("All mappings")}</option>${Object.entries(labels).map(([id,label])=>`<option value="${id}">${esc(label)}</option>`).join('')}</select></label>`}</div>
       <details class="minor-details"><summary>${h("Filters")}</summary><div class="grid cols3">
       ${filter('vendor',"Manufacturer",rows.map(r=>r.vendor))}${filter('providers',"Integration",rows.flatMap(r=>r.providers))}${filter('features',"Capability",rows.flatMap(r=>r.features))}</div></details>
-      ${kind==='relay'?`<p class="hint">${h("Switch entities are possible relay outputs. Check wiring and detached mode on the device.")}</p>`:''}
+      ${picker&&kind==='relay'?`<p class="hint">${h("Switch entities are possible relay outputs. Check wiring and detached mode on the device.")}</p>`:''}
       <p class="hint" role="status"></p><div data-device-list></div><button class="btn" data-more>${h("Show more")}</button>`;
     const q=s=>box.querySelector(s),scope=q('[data-scope]'),input=q('input'),more=q('[data-more]'),list=q('[data-device-list]');
-    if(scope&&!rows.some(r=>r.id))scope.value='all';
     let limit=40;
     const paint=()=>{
       const words=fold(input.value).split(/\s+/),filters=[...box.querySelectorAll('[data-filter]')].filter(e=>e.value);
-      const hits=rows.filter(r=>(r.id||scope?.value==='all')&&words.every(w=>r.search.includes(w))&&filters.every(e=>{
+      const hits=rows.filter(r=>(!scope||scope.value==='all'||r.sources.includes(scope.value))&&words.every(w=>r.search.includes(w))&&filters.every(e=>{
         const prop=r[e.dataset.filter];return Array.isArray(prop)?prop.includes(e.value):prop===e.value;
       }));
       q('p[role=status].hint').textContent=hits.length?this._t("Devices ({0})",{0:hits.length}):this._t("No matching devices");
@@ -162,12 +201,12 @@ export function catalogView(esc,fold){return {
       for(const row of hits.slice(0,limit)){
         const line=document.createElement('div');line.className='row device-result';
         line.innerHTML=`<div class="grow"><button class="quick-link" type="button" data-details>${esc(row.name)}</button>
-          <div class="meta">${esc([row.id,...(row.id?[row.vendor,row.model]:[]),...row.providers].filter(Boolean).join(' · '))}</div>
+          <div class="meta">${esc([row.id,...(row.id?[row.vendor,row.model]:[]),...row.providers,...(row.sources||[]).map(s=>labels[s])].filter(Boolean).join(' · '))}</div>
           ${row.features.slice(0,4).map(v=>`<span class="tag">${esc(v)}</span>`).join(' ')}</div>
           ${picker?`<button class="btn" type="button" data-choose>${h(kind==='switch'?"Inspect":"+ Add")}</button>`:''}`;
         line.querySelector('[data-details]').onclick=()=>{
           const d=this._deviceDialog(row.name);
-          d.querySelector('.import-body').innerHTML=`<p>${esc([row.id,row.vendor,row.model,...row.providers].filter(Boolean).join(' · '))}</p>
+          d.querySelector('.import-body').innerHTML=`<p>${esc([row.id,row.vendor,row.model,...row.providers,...(row.sources||[]).map(s=>labels[s])].filter(Boolean).join(' · '))}</p>
             <h3>${h("Device capabilities")}</h3><p>${esc(row.features.join(' · ')||this._t("Not reported"))}</p>
             <div style="white-space:pre-line">${esc(row.detail)}</div>
             ${row.id?`<h3>${h("Used by")}</h3><p>${esc(row.used.join(', ')||'—')}</p>`:`<p class="hint">${h("Model reference. Actual capabilities depend on the device and firmware.")}</p>`}`;

@@ -80,7 +80,7 @@ The administration overview is now an operational dashboard as well as a status 
 
 The overview uses `hass.callService('light', ...)` and the generated entity ID from the selected controller. It checks the generated entity's channel metadata, platform when available, availability, supported capabilities, and pending service requests. This is a UI guard, not a new authorization boundary. Native HA permissions and the existing admin-only editor remain unchanged. No direct physical-output service calls, new API endpoints, schema changes, or configuration writes are introduced by these controls.
 
-The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc9`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
+The household card remains a separate Lovelace card. Its existing resource can be updated to `/lightlayer_frontend/household-card.js?v=1.1.0rc10`. Both controls handle HA updates while adjusting brightness and reject a stale commit when the entity becomes unavailable. Color temperature is available through the normal HA entity dialog when reported by the generated light; full RGB control is not exposed by LightLayer's standard light entity.
 
 ### Targeted review findings
 
@@ -278,9 +278,9 @@ Drag the dotted handle beside a section heading or light name. Use arrow keys on
 
 ## Device support and timing
 
-Open **Settings → Device Library** and choose Lights, Switches or Relays. My devices shows installed candidates. All supported devices adds model references. Filter by manufacturer, integration or capability. Open a device name to see its capabilities and the managed lights using it. A switch entity can be a relay output, so check the wiring before using it. Under Switches, choose **Manage switch recipes** to learn inputs and review mappings.
+Open **Settings → Device Library** to browse mapped light, switch and relay models. For bulbs, local observations show saved test results for matching hardware and firmware. They never change the behavior of another bulb. Choose **My mappings** for local recipes or **Built-in mappings** for bundled support. A model can have both. Open its name for mapping details. Relay entries require a relay mode mapping. **Manage switch recipes** opens learning and review.
 
-In the editor or wizard, **Device Library** opens a picker for the current field. Adding an output changes the draft. Inspect a switch before linking it. **Light Library** in the output section still lets you compare the selected bulb with a catalog reference.
+In the editor or wizard, **Choose from Home Assistant** opens a picker for the current field. Adding an output changes the draft. Inspect a switch before linking it. **Light Library** in the output section still lets you compare the selected bulb with a catalog reference.
 
 Expand **Profile by bulb** in a scheme or light to check dimming and white temperature. Hover over the heading for a quick preview. An explicit device override takes precedence over reported support.
 

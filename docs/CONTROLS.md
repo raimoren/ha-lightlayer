@@ -278,9 +278,9 @@ Drag the dotted handle beside a section heading or light name. Use arrow keys on
 
 ## Device support and timing
 
-Open **Settings → Device Library** and choose Lights, Switches or Relays. My devices shows installed candidates. All supported devices adds model references. Filter by manufacturer, integration or capability. Open a device name to see its capabilities and the managed lights using it. A switch entity can be a relay output, so check the wiring before using it. Under Switches, choose **Manage switch recipes** to learn inputs and review mappings.
+Open **Settings → Device Library** to browse mapped light, switch and relay models. For bulbs, local observations show saved test results for matching hardware and firmware. They never change the behavior of another bulb. Choose **My mappings** for local recipes or **Built-in mappings** for bundled support. A model can have both. Open its name for mapping details. Relay entries require a relay mode mapping. **Manage switch recipes** opens learning and review.
 
-In the editor or wizard, **Device Library** opens a picker for the current field. Adding an output changes the draft. Inspect a switch before linking it. **Light Library** in the output section still lets you compare the selected bulb with a catalog reference.
+In the editor or wizard, **Choose from Home Assistant** opens a picker for the current field. Adding an output changes the draft. Inspect a switch before linking it. **Light Library** in the output section still lets you compare the selected bulb with a catalog reference.
 
 Expand **Profile by bulb** in a scheme or light to check dimming and white temperature. Hover over the heading for a quick preview. An explicit device override takes precedence over reported support.
 

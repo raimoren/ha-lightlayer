@@ -158,6 +158,12 @@ class LocalConverterAPITests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result['converter_model']['model'],'ZBMINIR2')
                 self.assertEqual(result['advertised_recipes'][0]['gesture'],'native')
                 self.assertEqual(result['presets'],[])
+                with patch.object(api,'read_bridge_devices',AsyncMock()) as bridge:
+                    await api.ws_switch_presets(h,c,{'id':20,'catalog_only':True})
+                    mappings=c.send_result.call_args.args[1]
+                    bridge.assert_not_awaited()
+                    self.assertEqual(set(mappings),{'presets','converter_catalog','matter_catalog','converter_reviews'})
+                    self.assertEqual(len(mappings['converter_catalog']['models']),844)
                 await api.ws_switch_presets(h,c,{'id':2})
                 library=c.send_result.call_args.args[1]
                 self.assertTrue(library['converter_bridge_available'])

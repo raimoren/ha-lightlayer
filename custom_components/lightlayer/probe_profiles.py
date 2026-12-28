@@ -143,8 +143,43 @@ class Profiles:
                     'advertised': describe_light(zone.hass.states.get(eid))}
 
 
-async def request_probe(zone, owner, msg):
-    runtime = zone.hass.data[DOMAIN]
+def _profiles(hass):
+    runtime = hass.data[DOMAIN]
     if KEY not in runtime:
-        runtime[KEY] = Profiles(zone.hass)
-    return await runtime[KEY].request(zone, owner, msg)
+        runtime[KEY] = Profiles(hass)
+    return runtime[KEY]
+
+
+async def catalog_observations(hass, outputs):
+    """Summarize saved visual checks only for matching hardware, without entity IDs."""
+    profiles = _profiles(hass)
+    async with profiles.lock:
+        data = await profiles.store.async_load() or {}
+    if not data:
+        return []
+    registry, devices = er.async_get(hass), dr.async_get(hass)
+    result = []
+    for eid in sorted(set(outputs)):
+        entry = registry.async_get(eid)
+        if not entry or not entry.device_id or f'{entry.device_id}/{entry.id}' not in data:
+            continue
+        local, key = identity(hass, eid)
+        item = data[local]
+        if not key or key != item.get('model_key'):
+            continue
+        observations = portable(key, item.get('records', {}))['observations']
+        if not observations:
+            continue
+        device = devices.async_get(entry.device_id)
+        caps = entry.capabilities or {}
+        row = dict(vendor=device.manufacturer, model=getattr(device, 'model_id', None) or device.model,
+                   firmware=device.sw_version, platform=entry.platform, observations=observations)
+        if isinstance(caps, dict) and type(caps.get('endpoint_id')) is int and 1 <= caps['endpoint_id'] <= 255:
+            row['endpoint'] = caps['endpoint_id']
+        if row not in result:
+            result.append(row)
+    return result
+
+
+async def request_probe(zone, owner, msg):
+    return await _profiles(zone.hass).request(zone, owner, msg)

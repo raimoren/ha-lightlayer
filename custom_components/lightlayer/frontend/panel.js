@@ -737,9 +737,10 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
   }
   _converterReviewFor(id){
     if(!id)return null;
-    const rows=this._mode==='switch-library'?(this._library?.converter_reviews||[]):(this._deviceInfo?.converter_reviews||[]);
+    const catalog=['switch-library','device-library'].includes(this._mode);
+    const rows=catalog?(this._library?.converter_reviews||[]):(this._deviceInfo?.converter_reviews||[]);
     const guided=this._guidedResult?.converter_review;
-    return this._mode!=='switch-library'&&guided?.preset_id===id?guided:rows.find(r=>r.preset_id===id);
+    return !catalog&&guided?.preset_id===id?guided:rows.find(r=>r.preset_id===id);
   }
   _libraryRecipe(p,id=p.id){
     const r=this._converterReviewFor(id);

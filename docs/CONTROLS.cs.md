@@ -136,9 +136,9 @@ Přetáhněte tečkovaný úchyt vedle názvu sekce nebo světla. Na úchytu fun
 
 ## Schopnosti zařízení a odezva
 
-V **Nastavení → Knihovna zařízení** vyberte světla, vypínače nebo relé. Volba Moje zařízení zobrazí dostupná zařízení v HA. Volba Všechna podporovaná zařízení přidá modely z katalogu. Filtrujte podle výrobce, integrace nebo schopností. Kliknutím na název zobrazíte podrobnosti a světla, která zařízení používají. Před použitím entity switch jako relé ověřte zapojení. Na kartě vypínačů otevřete **Spravovat předvolby vypínačů** pro učení a kontrolu přiřazení.
+V **Nastavení → Knihovna zařízení** najdete podporované modely světel, vypínačů a relé. U žárovek se v místních pozorováních zobrazí uložené výsledky testů odpovídajícího hardwaru a firmwaru. Chování ostatních žárovek tím nezměníte. Vyberte **Moje mapování** pro místní předvolby nebo **Vestavěná mapování** pro dodávané profily. Jeden model může mít obojí. Kliknutím na název zobrazíte podrobnosti. Mezi relé se zobrazí jen modely s mapováním režimu relé. Pro učení a kontrolu otevřete **Spravovat předvolby vypínačů**.
 
-V editoru i průvodci otevře **Knihovna zařízení** výběr pro konkrétní pole. Přidání výstupu změní rozpracovanou konfiguraci. Vypínač můžete před propojením prozkoumat. V sekci výstupů můžete v **Knihovně světel** porovnat vybranou žárovku s katalogem.
+V editoru i průvodci otevře **Vybrat z Home Assistantu** výběr pro konkrétní pole. Přidání výstupu změní rozpracovanou konfiguraci. Vypínač můžete před propojením prozkoumat. V sekci výstupů můžete v **Knihovně světel** porovnat vybranou žárovku s katalogem.
 
 Ve světle nebo ve schématu rozbalte **Použití profilu podle žárovek**. Náhled stmívání a teploty bílé se zobrazí také při najetí myší. Ruční nastavení schopností má přednost.
 

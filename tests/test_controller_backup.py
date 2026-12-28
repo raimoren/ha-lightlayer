@@ -26,6 +26,24 @@ class FullRestore(unittest.IsolatedAsyncioTestCase):
                         revision=_revision(data['managed_lights'], [], data['lighting_schemes']),
                         full_revision=backup.revision(data))
 
+    async def test_restore_seasonal_daylight_and_feedback(self):
+        point = dict(name='Noon',time='12:00',anchor='daylight',offset=50,
+                     brightness=70,kelvin=3500,winter={'brightness':95},summer={'kelvin':4200})
+        config = dict(schedule_periods=[point],schedule_season='auto',
+                      profile_apply_mode='continuous',lux_control=dict(sensor='sensor.desk',target=320))
+        self.payload['lighting_schemes'][0]['settings'].update(config)
+        self.payload['managed_lights'][0].update(config)
+        with patch('lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
+            await ws_import_backup(self.h,self.c,self.msg)
+        self.c.send_error.assert_not_called()
+        result = self.h.entry.options
+        for row in (result['managed_lights'][0],result['lighting_schemes'][0]['settings']):
+            self.assertEqual(row['schedule_season'],'auto')
+            self.assertEqual(row['lux_control']['target'],320)
+            for key, value in point.items():
+                self.assertEqual(row['schedule_periods'][0][key],value)
+        self.h.services.async_call.assert_not_called()
+
     async def test_preset_round_trip(self):
         from lightlayer_runtime_test.light_presets import propose
         from lightlayer_runtime_test.panel_api import _normalized_zone

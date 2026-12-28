@@ -261,6 +261,7 @@ export function scheduleChart(esc){
         ${canAdd?this._html("Select an empty spot to add a period.") :''}</p>
         ${model.solar&&!fallback?`<p class="hint">${this._html("Home Assistant solar times")} · ${esc(this._solar.days[2+(day-this._solar.weekday+7)%7].date)}</p>`:''}
         ${fallback?`<p class="hint">${model.solar?this._html("Solar calculation unavailable. Using fallback times."):this._html("These are fallback clock times. Solar and sensor rules still take priority.")}</p>`:''}
+        ${this._luxControl(model.v)}
         ${this._seasonControls(model)}
         <label class="inline"><input type="checkbox" data-enable-colors ${model.colors?'checked':''}>${this._html("Control colors")}</label>
         ${model.colors?`<p class="hint">${this._html("Select a point to choose a color. Lights without color support keep their white settings.")}</p>`:''}
@@ -414,6 +415,13 @@ export function scheduleChart(esc){
       };
       box.refresh=refresh;
       const model=this._chartModel(scope);
+      for(const field of box.querySelectorAll('[data-feedback]')){
+        field.onchange=()=>{
+          const settings=this._periodSettings(scope),key=field.dataset.feedback;
+          settings.lux_control=key==='sensor'&&!field.value?{}:{...settings.lux_control,[key]:key==='sensor'?field.value:field.valueAsNumber};
+          this._periodChanged(scope);
+        };
+      }
       const season=box.querySelector('[data-season]');
       if(season)season.onchange=()=>{
         this._periodSettings(scope).schedule_season=season.value;

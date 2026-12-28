@@ -229,3 +229,11 @@ Ručně ukončená scéna se při výpadku projektoru znovu nespustí, dokud pro
 V návrháři období můžete pro každý bod vybrat **Délka dne (%)**. Východ odpovídá 0 %, polovina dne 50 % a západ 100 %. Vodorovným přetažením měníte procento. Vnitřní body se zaokrouhlují na minutu. Zvolte datum náhledu a zkontrolujte krátký den. Upozornění porovnává pořadí se dnem od 04:00 do 20:00. Při shodném okamžiku rozhoduje poslední zadaný bod. Původní časy a posuny zůstanou zachované.
 
 **Sezónní hodnoty** sdílejí jednu osu. Zvolte ručně zimu nebo léto, případně plynulý přechod podle délky dne (do 8 hodin zima, od 16 hodin léto). V dialogu bodu upravíte obě sezóny. Prázdná pole přebírají základní hodnotu. Pokud chybí údaje o slunci, platí záložní čas a automatický režim použije základní hodnoty. Tato volba neměří osvětlenost v luxech.
+
+### Cílová osvětlenost
+
+Vyberte **Aktualizovat během svícení** a rozbalte **Cílová osvětlenost**. Zvolte senzor, který měří i světlo řízené žárovky. Při zapnutí se použije schéma. Každou minutu může regulace upravit jas rozsvícených výstupů. Ignoruje stará měření a údaje z prvních deseti sekund po úpravě. Změnu směru musí potvrdit další měření. Ruční nastavení a aktivní scény mají přednost. Odebráním senzoru regulaci vypnete. Pro kalibraci změřte za stejného okolního světla rozdíl v luxech mezi plným jasem a zhasnutým světlem. Nula kalibraci vypne.
+
+### Předvolby a scény z Home Assistantu
+
+V nové scéně zvolte rozsah a předvolbu. Projděte souhrn výstupů a upravte jednotlivé žárovky. Zachycení jednoho světla ponechá ostatní hodnoty návrhu beze změny. V části **Scény v Home Assistantu** můžete označit oblíbené položky v tomto prohlížeči a spouštět celé scény včetně scén Hue dostupných přes HA. Přímé spuštění obchází priority LightLayeru a může ovlivnit i další zařízení. Upravitelná kopie je nezávislá a načítá pouze dostupné podporované hodnoty spravovaných fyzických výstupů. Pokud jsou údaje skryté, samostatně spusťte původní scénu a poté zachyťte vybraná světla. Kopie ani náhled scénu nespouštějí.

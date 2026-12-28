@@ -158,6 +158,11 @@ with sync_playwright() as pw:
     page.locator('[data-action=named-schedule]').click()
     page.locator('[data-period-interpolation]').select_option('linear')
     page.locator('[data-start-key=profile_apply_mode]').select_option('continuous')
+    page.locator('#lux-feedback summary').click()
+    page.locator('[data-feedback=sensor]').select_option('sensor.sunlight')
+    page.locator('[data-feedback=target]').fill('450')
+    page.locator('[data-feedback=target]').press('Tab')
+    assert page.evaluate('panel._starter().lux_control.target')==450
     page.locator('[data-start-key=set_color_temperature]').uncheck()
     action('back')
     action('next')

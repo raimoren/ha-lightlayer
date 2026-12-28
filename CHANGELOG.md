@@ -2,6 +2,8 @@
 
 ## 1.1.1 (unreleased)
 
+- Regulate brightness toward a lux target while lights are on, with configurable limits and sensor freshness checks.
+- Start from twelve editable scene presets. Capture a single light, favorite and activate HA scenes or copy readable managed outputs into an independent scene.
 - Place points by daylight percentage and preview overlaps on a chosen date. Blend optional winter and summer brightness and white temperature by day length.
 - Show the same light fill under fade-in and fade-out curves as under the brightness curve.
 - Activate, stop or toggle individual LightLayer scenes in Home Assistant. Persistent scenes can expose a switch with active, waiting and idle status.

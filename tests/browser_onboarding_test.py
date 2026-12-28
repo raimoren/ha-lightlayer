@@ -141,6 +141,81 @@ with sync_playwright() as pw:
     page.locator('[data-season]').select_option('summer')
     assert '40 %' in node.get_attribute('title')
     page.locator('[data-season]').select_option('off')
+    def group(key):
+        page.locator(f'[data-week-group="{key}"]').click()
+    def weekday(index):
+        page.locator(f'[data-week-day="{index}"]').click()
+    def periods():
+        return page.evaluate('panel._starter().schedule_periods')
+    def on_day(d):
+        return [{k:v for k,v in p.items() if k!='weekdays'} for p in periods() if d in p['weekdays']]
+    before=periods()
+    monday=on_day(0)
+    weekday(2)
+    assert periods()==before
+    assert page.locator('[data-week-day][aria-pressed=true]').count()==1
+    node.press('Enter')
+    point.locator('[name=brightness]').fill('63')
+    point.locator('[type=submit]').click()
+    assert len(periods())==6 and on_day(2)[3]['brightness']==63
+    assert all(on_day(i)==monday for i in [0,1,3,4,5,6])
+    assert on_day(2)[3]['winter']=={'brightness':100}
+    page.locator('[data-copy-day]').click()
+    assert point.locator('[name=dest][value="2"]').is_disabled()
+    point.locator('[name=dest][value="5"]').check()
+    page.keyboard.press('Escape')
+    assert on_day(5)==monday
+    page.locator('[data-copy-day]').click()
+    for dest in [5,6]:
+        point.locator(f'[name=dest][value="{dest}"]').check()
+    point.locator('[type=submit]').click()
+    assert on_day(2)==on_day(5)==on_day(6) and on_day(0)==monday
+    assert on_day(5)[3]['anchor']=='daylight' and on_day(5)[3]['offset']==50
+    # Solar date is deliberately different from the weekday being edited.
+    page.evaluate('''()=>{
+      panel._liveCalendar=panel._solar;
+      const original=panel._ws;
+      panel._ws=function(type,args){
+        if(type==='preview_sun'){
+          const calendar=structuredClone(this._liveCalendar);
+          calendar.days[2].date=args.date;
+          calendar.days[2].sunrise=Date.parse(args.date+'T08:00:00Z');
+          calendar.days[2].sunset=Date.parse(args.date+'T13:00:00Z');
+          return Promise.resolve(calendar);
+        }
+        return original.call(this,type,args);
+      };
+    }''')
+    page.locator('[data-sun-date]').fill('2026-12-21')
+    assert page.locator('[data-week-day="2"]').get_attribute('aria-pressed')=='true'
+    assert '11:30' in chart('brightness').locator('[data-node="4"]').get_attribute('title')
+    page.locator('[data-sun-reset]').click()
+    assert on_day(2)==on_day(5)
+    group('end')
+    assert page.locator('[data-week-day][aria-pressed=true]').count()==2
+    field=page.locator('[data-period-field=brightness]').first
+    field.fill('37')
+    field.press('Tab')
+    assert on_day(5)[0]['brightness']==37 and on_day(6)==on_day(5)
+    assert on_day(2)[0]['brightness']==monday[0]['brightness']
+    group('work')
+    assert page.locator('[data-week-day][aria-pressed=true]').count()==5
+    assert page.locator('.ll-week [role=status]').is_visible()
+    weekday(1)
+    group('custom')
+    weekday(3)
+    page.locator('[data-point-add]').click()
+    point.locator('[name=time]').fill('13:17')
+    point.locator('[type=submit]').click()
+    assert periods()[-1]['weekdays']==[1,3]
+    weekday(3)
+    page.locator('[data-action=remove-period][data-index="%d"]'%(len(periods())-1)).click()
+    assert periods()[-1]['weekdays']==[3] and on_day(0)==monday
+    page.set_viewport_size({'width':360,'height':820})
+    assert page.locator('.ll-week-days').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+    page.set_viewport_size({'width':1360,'height':900})
+    group('all')
+    page.evaluate('(rows)=>{panel._starter().schedule_periods=rows;panel._render()}',before)
     basis=page.locator('[data-basis=starter]')
     basis.select_option('fixed')
     assert page.evaluate("panel._starter().schedule_periods.every(p=>p.anchor==='clock')")

@@ -130,7 +130,7 @@ export function guidedView(esc){return {
       <h3>2 · ${this._html("Brightness and temperature")}</h3>
       <p class="hint">${this._html("A lower Kelvin value is warmer. Bulbs use only supported settings.")}</p>
       ${this._chart('starter')}
-      ${named?'':`
+      ${named||this._dayScope(a).days.length<7?'':`
       ${this._basicOrder(a).map(k=>`<fieldset style="min-width:0;border:1px solid var(--lightlayer-line);border-radius:10px"><legend>${{day:this._html("Day"),evening:this._html("Evening"),night:this._html("Night")}[k]}</legend><div class="grid">
       ${[['start',this._html("Start time"),'type="time"'],['brightness',this._html("Brightness (%)"),'type="number" min="1" max="100"'],['kelvin',this._html("Temperature (K)"),'type="number" min="1800" max="10000"']].map(([part,label,attrs])=>`<label class="field">${label}<input required ${attrs} data-start-key="${k}_${part}" value="${esc(a[k+'_'+part])}"></label>`).join('')}</div></fieldset>`).join('')}
       `}
@@ -333,7 +333,11 @@ export function guidedView(esc){return {
     const target=button.closest('.named-schedule').querySelector('[data-effective-preview]');
     button.disabled=true;
     try{
-      const data=await this._ws('effective_day',{...(this._previewCalendar?{date:this._previewCalendar.days[2].date}:{}),entry_id:this._entryId,weekday:Number(button.dataset.day),schedule:JSON.parse(button.dataset.plan)});
+      const schedule=JSON.parse(button.dataset.plan),calendar=this._previewCalendar;
+      const day=Number(button.dataset.day),weekday=calendar?.weekday??day;
+      // Use the chosen solar date while keeping the edited weekday and its neighbours.
+      if(calendar)for(const p of schedule.schedule_periods)p.weekdays=p.weekdays.map(d=>(d+weekday-day+7)%7);
+      const data=await this._ws('effective_day',{...(calendar?{date:calendar.days[2].date}:{}),entry_id:this._entryId,weekday,schedule});
       if(!target.isConnected)return;
       const bulbs=button.dataset.bulbs==='1',x=t=>30+t/data.seconds*600;
       const label=r=>[r.name,bulbs?r.brightness+'%':'',bulbs?r.kelvin+' K':'',r.fallback?this._t("Fallback time"):''].filter(Boolean).join(' · ');

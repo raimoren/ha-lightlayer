@@ -105,15 +105,19 @@ U profilu najdete omezení jednotlivých žárovek. Ve skupině zůstávají dos
 
 ## První nastavení, scény a časování stisku
 
-Na úvodní stránce lze načíst zálohu JSON nebo spustit průvodce. Zvolte viditelnost a předvolbu místnosti. Před uložením prvního světla si můžete prohlédnout jas, teplotu bílé a přechody. Náhled neposílá povely. Oblíbené scény místností najdete v sekci Scény.
+Na úvodní stránce lze načíst zálohu JSON nebo spustit průvodce. Vyberte viditelnost entit a způsob aktualizace předvoleb vypínačů. Na další stránce vyberte uložené schéma nebo předvolbu místnosti. Volba **Vlastní** umožní upravit hodnoty předvolby, nastavit sluneční nebo časový plán, vybrat snímač osvětlení nebo vytvořit vlastní období pro různé dny. Před uložením prvního světla si můžete prohlédnout jas, teplotu bílé a přechody. Náhled neposílá povely. Oblíbené scény místností najdete v sekci Scény.
 
 Pokud je nastaven jen jednoduchý stisk, rozpoznaný dvojstisk nebo dlouhý stisk provede stejnou akci jednou. Vlastní přiřazení mají přednost. U tlačítek hlásících stisk i uvolnění vyberte aktivní hranu a práh dlouhého stisku (100–5000 ms). Dřívější uvolnění znamená krátký stisk. Nula zachová okamžitou odezvu. U zařízení hlásících pouze výsledné gesto rozhoduje o délce zařízení.
 
 V aktivitě obnovte historii a rozbalte časování stisku. Časy začínají přijetím vstupu. Porovnejte rozpoznání gesta, čekání na relé a odeslání povelu s odpovědí HA. Doba přechodu je požadovaná hodnota. HA může ohlásit zapnutí před koncem přechodu nebo nepředat údaje pro spárování odpovědi.
 
+## Kontrola konfigurace
+
+Hlášení **Akci nebo její cíl nelze určit** znamená, že z uložené konfigurace nelze vyčíst akci nebo cílovou entitu. Například šablona může použít hodnoty známé až při spuštění. Otevřete odkaz na automatizaci a podívejte se do stopy posledního běhu. Samotné hlášení nepotvrzuje konflikt.
+
 ## Scény a automatizace
 
-V sekci **Scény LightLayeru** zvolte **Nová scéna**. Vyberte světla i z různých místností. Začít můžete s předvolbou, ručně nebo zachycením aktuálních hodnot z HA. Zachycení přepíše rozpracované hodnoty vybraných světel. U více žárovek mají individuální nastavení přednost. Volba „Ponechat beze změny“ žárovku vynechá. Barvy a efekty závisejí na tom, co zařízení hlásí do HA. Náhled neodesílá povely. Starší předvolby místností můžete použít jako základ nové scény pro vybranou místnost.
+V sekci **Scény** zvolte **Nová scéna**. Vyberte světla i z různých místností. Začít můžete s předvolbou, ručně nebo zachycením aktuálních hodnot z HA. Zachycení přepíše rozpracované hodnoty vybraných světel. U více žárovek mají individuální nastavení přednost. Volba „Ponechat beze změny“ žárovku vynechá. Barvy a efekty závisejí na tom, co zařízení hlásí do HA. Náhled neodesílá povely. Starší předvolby místností můžete použít jako základ nové scény pro vybranou místnost.
 
 Příklad pro projektor
 

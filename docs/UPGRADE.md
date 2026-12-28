@@ -1,5 +1,14 @@
 # Installation migration and upgrades
 
+## Try 1.1.0 RC11
+
+1. Make a full Home Assistant backup and export LightLayer settings before upgrading. Keep the existing integration entry.
+2. Open LightLayer in Marketplace, enable **Pre-release** and choose `v1.1.0rc11`. If needed, use **⋮ → Install another version**. For manual installation, extract [the RC11 archive](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.0rc11/lightlayer_v1.1.0rc11_install.zip) and replace only `custom_components/lightlayer/`.
+3. Restart Home Assistant and refresh the browser. If you use the household card, update the resource to `/lightlayer_frontend/household-card.js?v=1.1.0rc11`.
+4. Check [known issues](RELEASE_NOTES.md#known-issues) and verify one light. To return to 1.0.1 with the old configuration, restore your pre-upgrade HA backup. Older versions may not understand new settings.
+
+For a new controller, use **Import selected** for an older schema-v4 export. **Full restore** needs a complete controller backup. [Compare restore modes](CONTROLS.md#full-restore-or-selective-import).
+
 ## Upgrade to LightLayer 1.0.1
 
 Export your LightLayer settings and make a full HA backup before upgrading. Keep your existing integration entry. In Marketplace turn off **Pre-release**, choose Update to `v1.0.1` and restart HA. For a manual installation use `lightlayer_v1.0.1_install.zip` from the [release](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1). Replace only the component folder. If you use the household card, change its resource URL to `/lightlayer_frontend/household-card.js?v=1.0.1`. Refresh the browser.
@@ -41,7 +50,7 @@ The supported path is export → remove → install → import. It preserves sch
 1. Add **LightLayer** in HA under Settings → Devices & services. Open its sidebar as an administrator. Choose the controller name recorded earlier.
 2. Open **Configuration backups** and select the v4 JSON. Before importing, confirm the preview lists the expected lights and select the options to restore lighting schemes, shared behaviors and device visibility. Use an empty LightLayer controller instead of merging into an unrelated configuration.
 3. Verify output IDs, inputs, area assignments, schemes, rules and visibility. Set the recorded home mode on the new selector. Review any rules that reference the previous generated HA entity IDs; update them before resuming automation.
-4. Use **Home Assistant entities** or HA entity settings to assign existing entity IDs to the corresponding new generated lights if those IDs are free and you want to retain external references. Alternatively choose new IDs and update every dependent automation, scene, dashboard, template and external client. Never rename a physical device to take a generated ID. Do not assume the default IDs match; do not overwrite unrelated registry entries.
+4. Use **LightLayer entities** in 1.1.0 (**Home Assistant entities** in 1.0.1) or HA entity settings to assign existing entity IDs to the corresponding new generated lights if those IDs are free and you want to retain external references. Alternatively choose new IDs and update every dependent automation, scene, dashboard, template and external client. Never rename a physical device to take a generated ID. Do not assume the default IDs match; do not overwrite unrelated registry entries.
 5. Update the household card resource/type, service calls, event listeners and custom integrations using the mapping below. Hard-refresh HA. Test ON/OFF, supported brightness, switch edges, Motion & Presence including vacancy timeout, scheme resume, and any relay supply on a noncritical light; then re-enable and test dependent automations one at a time.
 
 | Interface | Preview identifier | LightLayer |

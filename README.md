@@ -14,41 +14,41 @@
 
 [Česky — instalace a rychlý start](docs/README.cs.md).
 
-Combine smart bulbs, relays, switches and sensors into a consistent lighting control layer, configured from a single sidebar panel. Use generated `light.*` entities in your dashboards and automations instead of maintaining separate device-control automations for each physical light.
+If a wall switch controls a relay and three smart bulbs, you can give the whole fixture one name in Home Assistant. Use that light on a dashboard, set a double press to run a curtain automation and let a motion sensor turn the light on at a lower brightness at night.
 
-> **[LightLayer 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) is the latest stable release.** This community integration requires Home Assistant 2026.12.0 or later. Back up HA and start with one non-critical light. Hardware combinations vary, so test your own setup before adding more lights.
+**Home Assistant 2026.12.0 or later** · English and Czech · [Apache 2.0](LICENSE)
 
-**1.1.0 RC11** is available as a [prerelease](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc11).
-
-
-LightLayer includes Motion & Presence controls and administrator-only configuration APIs. See the [security review](docs/SECURITY_REVIEW.md) and [security policy](SECURITY.md) for the scope of testing and known limitations.
-
-![First light setup — simulated Home Assistant data](docs/screenshots/first-run.webp)
+| Choose a version | What to expect |
+| --- | --- |
+| [1.0.1 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) | Leave **Pre-release** off in Marketplace. Start here for everyday use. |
+| [1.1.0 RC11](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc11) | For testing. Enable **Pre-release** and select `v1.1.0rc11`. Review [known issues](docs/RELEASE_NOTES.md#known-issues) before upgrading. |
 
 ## What it does
 
-- A single double press can control the light, run an HA script or automation, and publish an event. [Set up a control with or without a light](docs/CONTROLS.md).
-- Preview a wake-up, check its next scheduled start and choose which effect takes priority. Optional status and effect entities let HA automations react when a wake-up finishes.
+- **Connect your hardware.** Use a conventional light on a relay, a permanently powered smart bulb or smart bulbs with a separate supply relay. Confirm the wiring yourself before linking a relay.
+- **Decide what a press does.** [Combine a light command, an automation and an event](docs/CONTROLS.md) or use a switch without a light.
+- **Choose how lights turn on.** Set brightness and white temperature, add motion and presence rules or preview a wake-up fade. Each bulb uses the settings it supports.
+- **See what happened.** Check reported states, connections and activity history before changing a rule. Home Assistant can acknowledge a command before the bulb responds.
 
-- Direct control from the LightLayer overview: ON/OFF, supported brightness, native HA more-info and live status, without opening the configuration editor. A separate area-grouped Lights list adds compact controls and selected-light bulk ON/OFF, enable/disable and removal. Communication status and recent summaries are available from the dot next to power controls.
+## Preview of 1.1.0
 
-- Managed HA lights: one or more smart bulbs, a conventional relay-controlled light, or smart bulbs with a dedicated power relay.
-- Central lighting schemes: three simple periods or up to 24 named periods with weekday selection, clock/solar starts, and optional smooth interpolation. Individual lights can use custom settings.
-- Behaviors: When, Wake up, While, Motion & Presence; native or software double taps; cancellable delayed or gradual switch-off.
-- Physical input learning for HA entity state changes, events, MQTT device triggers and Zigbee2MQTT action topics. Momentary inputs can ignore the release edge. Guided single/double-tap learning stores verified, integration-specific recipes locally. Native Matter multi-press, hold/release and wheel roles can be learned when HA exposes the corresponding events; actual BILRESA hardware acceptance is pending. Optional smart hold dimming requires observed hold and release support. The Switch library supports reusable presets, manual entries and reviewed community recipes. Link verified recipes to physical inputs with review, automatic compatible updates, or custom mapping policies. A separate Zigbee2MQTT capability index lists advertised actions and relay separation modes; capabilities are not hardware verification.
-- Power recovery for explicitly linked relays and observed state synchronization with the physical devices. Capability-aware transition previews and per-output overrides.
-- Optional verification of reported terminal output state with bounded retries, independent manual brightness/color holds, and explicit scheme resume.
-- Reviewed physical output replacement, input timing calibration, adaptive vacancy delay, and an opt-in household Lovelace card.
-- Live overview, connection map, activity history, configuration validation, configuration backups and diagnostics. Import preview distinguishes new, updated and unchanged lights. HA Area assignment is synchronized with the generated entity.
-- Generated entity renaming and reviewed dependency updates. Optional device visibility management.
+All screenshots below show **RC11 with simulated devices**. [Stable documentation](https://github.com/raimoren/ha-lightlayer/tree/v1.0.1/docs) follows the 1.0.1 interface.
 
-LightLayer does not require a separate cloud account. It does not flash relay firmware or discover physical power wiring automatically. Supported device settings can be changed only through an explicitly reviewed setup. A command acknowledged by HA does not prove that the device acted.
+![LightLayer Overview with six lights grouped into Kitchen and Living room](docs/screenshots/overview-dark.webp)
 
+[Light theme](docs/screenshots/overview.webp) · [Mobile, light](docs/screenshots/overview-mobile.webp) · [Mobile, dark](docs/screenshots/overview-dark-mobile.webp) · [Household Lovelace card](docs/screenshots/household-card.webp)
 
+| In the panel | What you can do |
+| --- | --- |
+| [Setup guide](docs/USER_GUIDE.md#first-run-in-110) | Import a backup or start from a room preset. Customize time, sun, illuminance or weekday schedules. |
+| [Lights](docs/OVERVIEW.md#lights-list) | Drag the filling bulb to change brightness. Use the power switch beside it for on and off. |
+| [Device Library](docs/CONTROLS.md#device-support-and-timing) | Compare built-in and learned mappings for lights, switches and relays. Select actual devices in the light editor. |
+| [Scenes](docs/CONTROLS.md#scenes-and-automation) | Let a projector activate Cinema, select rooms or lights and drag scenes into priority order. |
+| [Diagnostics](docs/CONTROLS.md#light-diagnostics) | Compare input, command and feedback timing. Run guided checks on a saved light. |
 
-![LightLayer lighting overview — English, simulated Home Assistant data](docs/screenshots/overview.webp)
+![Lights list showing brightness, a relay output and a blue bulb](docs/screenshots/lights.webp)
 
-[Dark theme](docs/screenshots/overview-dark.webp) · [Mobile (light)](docs/screenshots/overview-mobile.webp) · [Mobile (dark)](docs/screenshots/overview-dark-mobile.webp) · [Household Lovelace card](docs/screenshots/household-card.webp)
+LightLayer runs locally without a separate account. It cannot verify physical wiring. Review [security limitations](docs/SECURITY_REVIEW.md) before changing entity references or device settings.
 
 ## Installation
 
@@ -86,7 +86,9 @@ Marketplace downloads the separate `lightlayer.zip` package automatically. GitHu
 
 ## Configure your first light
 
-1. Select **Add light** to launch the setup wizard. Enter a familiar name and room, then choose the bulbs and/or relay outputs. The wizard guides you through optional physical inputs, lighting scheme, extra behaviors, and final review. Use **Open full editor** at any point for advanced options.
+**Using RC11?** Start with [the setup guide](docs/USER_GUIDE.md#first-run-in-110) to import settings or prepare the first scheme. If you skip it, reopen **Settings → Setup guide**.
+
+1. Select **+ New light** in Overview or **+ Add light** in Lights to launch the setup wizard. Enter a familiar name and room, then choose the bulbs and/or relay outputs. The wizard guides you through optional physical inputs, lighting scheme, extra behaviors, and final review. Use **Open full editor** at any point for advanced options.
 2. Select the real HA light/relay outputs. Never link an unrelated relay or a generated LightLayer light as an output. If a relay physically supplies a bulb, explicitly link it and verify its wiring. Configure detached/smart-bulb mode on the device itself if applicable.
 3. Choose a central scheme or Custom. For the first test use the normal default switch behavior, and optionally link a physical input. For a momentary binary sensor, select the press edge (ON or OFF), not both edges.
 4. Save. Test the generated HA entity with ON and OFF, then test the input. Disable conflicting control automations explicitly; LightLayer does not disable other automations for you. Only then consider hiding physical outputs.
@@ -111,6 +113,8 @@ LightLayer uses schema v4 configuration exports. For existing preview installs, 
 - HA and actual device reports can be delayed or inaccurate. Hardware and real HA integration testing are still required.
 
 ## Support and contributions
+
+[Join the Home Assistant Community discussion](https://community.home-assistant.io/t/lightlayer-centralized-lighting-management-for-home-assistant/1040406) to share your setup or ask a question.
 
 [Report a bug or request a feature](https://github.com/raimoren/ha-lightlayer/issues/new/choose) using GitHub’s issue forms. Include HA/LightLayer versions, a hardware model, wiring type, input kind, expected versus actual behavior and the privacy-minimized HA diagnostic report. Use the private channel agreed with a maintainer if more detailed logs are necessary. See [SECURITY.md](SECURITY.md) for security issues.
 

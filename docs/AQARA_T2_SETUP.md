@@ -4,7 +4,7 @@ This device is supported by the installed Zigbee2MQTT converter when its
 exact Aqara model, action enum and readable/writable settings match the
 documented definition. See [Zigbee2MQTT’s LLKZMK12LM documentation](https://www.zigbee2mqtt.io/devices/LLKZMK12LM.html).
 
-In Settings → Switch library → Installed switches, open the device's
+In Settings → Device Library → Switches → Manage switch recipes → Installed switches, open the device's
 review, or choose it in the light's Switch section. LightLayer reads current settings from its IEEE-matched MQTT route;
 there is no configuration write during inspection.
 

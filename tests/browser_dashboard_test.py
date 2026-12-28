@@ -274,6 +274,8 @@ with sync_playwright() as pw:
           {automation:'automation.desk',targets:[{entity:'light.bulb'}]},
           {automation:'automation.other',targets:[{entity:'switch.relay'}]}]};
         if(m.type==='lightlayer/activity')return {events:[{zone:'bed',rule:'Desk',event:'rule_triggered'},
+          ...['input_callback_received','input_received','output_dispatched','output_state_reported'].map((event,i)=>({
+            event,zone:'bed',press_id:'example',offset_ms:i*50,operation:'turn_on',state:'on',light:'light.bulb'})),
           {zone:'relay',rule:'OtherZone',event:'rule_triggered'}],zones:[]};
         return oldHass.callWS(m);
       }};
@@ -285,6 +287,12 @@ with sync_playwright() as pw:
     assert diagnostic.locator('select').input_value()=='bed'
     assert diagnostic.evaluate('e=>e.scrollWidth<=e.clientWidth+2')
     assert 'Desk' in diagnostic.text_content() and 'OtherZone' not in diagnostic.text_content()
+    trends=diagnostic.locator('[data-response-trends]')
+    trends.locator('summary').first.click()
+    assert '150 ms' in trends.inner_text()
+    trends.locator('[data-trend] summary').click()
+    assert 'Odezva HA' in trends.inner_text()
+    assert diagnostic.evaluate('e=>e.scrollWidth<=e.clientWidth+2')
     diagnostic.locator('[data-scan]').click()
     assert 'automation.desk' in diagnostic.inner_text() and 'automation.other' not in diagnostic.inner_text()
     diagnostic.locator('select').select_option('relay')

@@ -1,5 +1,74 @@
 /* A path is a display projection. Never expand one rule into an execution per action. */
 export function connectionsView(esc,fold){return {
+  _responseSamples(events){
+    // Journal order is chronological. A truncated head is not a complete press.
+    const traces=new Map(),groups=new Map();
+    for(const e of events.slice(-500)){
+      if(!e.press_id||!Number.isFinite(e.offset_ms)||e.offset_ms<0)continue;
+      const key=JSON.stringify([e.zone,e.press_id]);
+      if(e.event==='input_callback_received')traces.set(key,[]);
+      traces.get(key)?.push(e);
+    }
+    for(const trace of traces.values()){
+      const gesture=trace.find(e=>e.event==='input_received');
+      if(!gesture)continue;
+      const seen=new Set();
+      for(const sent of trace){
+        if(sent.event!=='output_dispatched'||typeof sent.light!=='string'||!sent.light.startsWith('light.')||
+           !['turn_on','turn_off'].includes(sent.operation)||seen.has(sent.light))continue;
+        seen.add(sent.light);
+        const state=sent.operation.slice(5);
+        const feedback=trace.find(e=>e.event==='output_state_reported'&&e.light===sent.light&&
+          e.state===state&&e.offset_ms>=sent.offset_ms);
+        if(!feedback||gesture.offset_ms>sent.offset_ms)continue;
+        const before=trace.filter(e=>e.offset_ms<=sent.offset_ms);
+        const start=before.find(e=>['power_recovery_started','power_waiting_for_lights'].includes(e.event));
+        const ready=before.find(e=>['power_recovery_partial','power_recovery_finished'].includes(e.event));
+        const supply=start&&ready?Math.max(0,ready.offset_ms-start.offset_ms):0;
+        const pacing=before.reduce((n,e)=>n+(e.event==='output_spacing'?Number(e.duration_ms)||0:0),0);
+        const fade=sent.transition_ms||0;
+        const key=JSON.stringify([sent.zone,sent.light,state,fade,!!start,gesture.intent||gesture.action]);
+        if(!groups.has(key))groups.set(key,{zone:sent.zone,light:sent.light,state,fade,cold:!!start,
+          gesture:gesture.intent||gesture.action,values:[]});
+        groups.get(key).values.push({
+          recognition:gesture.offset_ms,supply,pacing,
+          dispatch:Math.max(0,sent.offset_ms-gesture.offset_ms-supply-pacing),
+          feedback:feedback.offset_ms-sent.offset_ms,total:feedback.offset_ms,
+          retries:trace.filter(e=>e.light===sent.light&&['output_retry','output_reconcile_retry'].includes(e.event)).length
+        });
+      }
+    }
+    return [...groups.values()];
+  },
+  _responseTrends(events,zone){
+    const median=list=>{
+      const sorted=[...list].sort((a,b)=>a-b),mid=Math.floor(sorted.length/2);
+      return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;
+    };
+    const ms=n=>Math.round(n)+' ms';
+    const stages={recognition:this._t("Gesture recognition"),supply:this._t("Supply readiness"),
+      pacing:this._t("Output spacing"),dispatch:this._t("Other time before dispatch"),feedback:this._t("HA feedback")};
+    const cards=this._responseSamples(events).sort((a,b)=>Number(b.zone===zone)-Number(a.zone===zone))
+      .map(({zone:key,light,state,fade,cold,gesture,values})=>{
+        const times=values.map(v=>v.total),n=times.length,typical=median(times);
+        const worst=values[times.indexOf(Math.max(...times))];
+        const baseline=n>=6?median(times.slice(0,-3)):null;
+        const slow=baseline!==null&&times.slice(-3).filter(t=>t>Math.max(2*baseline,baseline+250)).length>=2;
+        const name=this._zones.find(z=>z.key===key)?.name||key;
+        return `<details class="minor-details" data-trend>
+          <summary>${esc(name)} · ${esc(light)} · ${gesture?esc(gesture)+' · ':''}${state.toUpperCase()} · ${ms(fade)}
+          ${cold?' · '+this._html("Supply recovery"):''} · ${this._html("Median")} ${ms(typical)} (n=${n})
+          ${slow?' · '+this._html("Repeated slowdown"):''}</summary>
+          <p>${this._html("Last five, oldest first")} · ${times.slice(-5).map(ms).join(' → ')}</p>
+          <p>${this._html("Slowest")} ${ms(Math.max(...times))} · ${this._html("Retries")} ${values.reduce((sum,v)=>sum+v.retries,0)}</p>
+          ${Object.entries(stages).map(([field,label])=>`<div class="row"><span class="grow">${esc(label)}</span><code>${ms(median(values.map(v=>v[field])))} / ${ms(worst[field])}</code></div>`).join('')}
+          <p>${this._html("Requested transition")} · ${ms(fade)}</p></details>`;
+      });
+    return `<details class="card" data-response-trends><summary>${this._html("Compare light response")}</summary>
+      <p class="hint">${this._html("Input to matching HA state, selected light first. Each step shows the median / time during the slowest press. A requested fade can continue after HA reports ON. Use a guided lux test to check physical light.")}</p>
+      <p class="hint">${this._html("A slowdown means at least two of the last three responses exceeded twice the earlier median and were over 250 ms above it. At least six samples are required.")}</p>
+      ${cards.join('')||this._html("No complete press and response pairs in recent activity.")}</details>`;
+  },
   _diagnose(key){
     if(!this._hass?.user?.is_admin||this._busy||this._learning||!this._zones.length||this.shadowRoot.querySelector('[data-diagnostics][open]'))return;
     const entry_id=this._entryId,dialog=document.createElement('dialog');
@@ -49,7 +118,7 @@ export function connectionsView(esc,fold){return {
         if(seq!==revision||!dialog.open||!current())return;
         const events=(data.events||[]).filter(e=>e.zone===zone.key).reverse();
         const zones=(data.zones||[]).filter(z=>z.key===zone.key);
-        results.innerHTML=this._pressTiming(events)+this._outputFeedback(zones,true)+
+        results.innerHTML=this._responseTrends(data.events||[],zone.key)+this._pressTiming(events)+this._outputFeedback(zones,true)+
           `<details class="card"><summary>${this._html("Activity history")} (${events.length})</summary>
           ${events.slice(0,30).map(e=>`<div class="live-detail">${esc(new Date(e.at).toLocaleTimeString(this._locale.language))} · ${esc(this._eventTitle(e))} ${esc(e.rule||'')}</div>`).join('')}</details>`;
       }catch{results.textContent=this._t("Could not load activity.");}

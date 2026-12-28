@@ -111,6 +111,8 @@ def plan(zone, target):
         dim, temp, _ = zone._capabilities(eid)
         value = dict(brightness=0 if mode=='off' else b, kelvin=k, fade=row['fade'],
                      no_white=mode not in ('white','profile'))
+        if mode=='profile' and profile.rgb and RGB_MODES.intersection(attrs.get('supported_color_modes') or []):
+            value['rgb_color'] = list(profile.rgb)
         if mode=='rgb' and RGB_MODES.intersection(attrs.get('supported_color_modes') or []):
             value['rgb_color'] = list(bytes.fromhex(row['rgb'][1:]))
         if mode=='effect' and row['effect'] in (attrs.get('effect_list') or []):

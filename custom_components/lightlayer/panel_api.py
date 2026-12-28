@@ -2501,7 +2501,7 @@ async def ws_save_zone(hass, connection, msg):
         if 'create_scheme' in msg:
             if msg.get('light_key') or msg.get('profile_id') != '':
                 raise ValueError('Create a scheme only for a new light with custom settings')
-            fields = (*PROFILE_FIELDS, 'schedule_periods', 'schedule_interpolation', 'set_color_temperature')
+            fields = (*PROFILE_FIELDS, 'schedule_periods', 'schedule_colors', 'schedule_interpolation', 'set_color_temperature')
             profiles = normalize_shared_profiles([*profiles, {
                 'name': msg['create_scheme'], 'targets': [values['key']],
                 'settings': {k: values[k] for k in fields if k in values},

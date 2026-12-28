@@ -37,7 +37,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULTS, DOMAIN, MODE_EVENT
-from .light_capabilities import kelvin_bounds, reported_modes, runtime_capabilities
+from .light_capabilities import COLOR_MODES_RGB, kelvin_bounds, reported_modes, runtime_capabilities
 from .insights import condition_failure, fade_duration
 from .runtime import home_mode, journal
 from .runtime_entities import notify_runtime
@@ -164,6 +164,7 @@ class SmartZone(LightEntity, RestoreEntity):
         self._manual_until = 0.0
         self._scheme_hold: dict[str, float] = {}
         self._scheme_hold_reason = None
+        self._scheme_rgb = None
         self._scheme_last_values = None
         self._schedule_cache = None
         self._lux_period = None
@@ -652,7 +653,7 @@ class SmartZone(LightEntity, RestoreEntity):
             self._needs_adopt = False
         self._profile = self._current_profile()
         p = self._schedule_values()
-        self._scheme_last_values = (p.brightness, p.kelvin if self._settings.get('set_color_temperature') else None)
+        self._scheme_last_values = (p.brightness, p.kelvin if self._settings.get('set_color_temperature') else None, p.rgb)
 
         await self._attach_inputs()
 
@@ -859,8 +860,9 @@ class SmartZone(LightEntity, RestoreEntity):
         held = self._held_scheme_attributes()
         profile = self._schedule_values()
         values = (profile.brightness if 'brightness' not in held else None,
-                  profile.kelvin if 'color' not in held and self._settings.get('set_color_temperature') else None)
-        if not targets or values == (None,None) or (not force and values == self._scheme_last_values):
+                  profile.kelvin if 'color' not in held and self._settings.get('set_color_temperature') else None,
+                  profile.rgb if 'color' not in held else None)
+        if not targets or not any(values) or (not force and values == self._scheme_last_values):
             return False
         self._scheme_last_values = values
         self._generation += 1
@@ -879,7 +881,9 @@ class SmartZone(LightEntity, RestoreEntity):
         dim, color, native = self._capabilities(eid)
         attrs = {}
         if dim and values[0] is not None: attrs['brightness_pct'] = b
-        if color and values[1] is not None:
+        if len(values) > 2 and values[2] and reported_modes(state) & COLOR_MODES_RGB:
+            attrs['rgb_color'] = list(values[2])
+        elif color and values[1] is not None:
             attrs['color_temp_kelvin'] = int(clamp(k, *kelvin_bounds(state)))
         if attrs and native: attrs['transition'] = min(10,float(self._settings['fade_in']))
         return attrs
@@ -2038,7 +2042,7 @@ class SmartZone(LightEntity, RestoreEntity):
 
     def _set_desired(self, desired_on: bool, *, brightness_pct: int | None = None,
                      kelvin: int | None = None, transition: float | None = None,
-                     apply_color_temperature: bool | None = None, scene_outputs=None,
+                     apply_color_temperature: bool | None = None, scene_outputs=None, scheme_rgb=None,
                      reason: str = 'virtual_light', avoid_startup: bool = False,
                      slow_off: bool = False, hold_off: bool = False, relative_step: bool = False, hold_step: bool = False) -> None:
         if not self.management_enabled and reason != 'virtual_light':
@@ -2078,7 +2082,12 @@ class SmartZone(LightEntity, RestoreEntity):
                 if kelvin is None: profile_k = self._kelvin
             if brightness_pct is None and 'brightness' in held: profile_b = self._brightness_pct
             if kelvin is None and 'color' in held: profile_k = self._kelvin
-        self._scheme_last_values = (profile_b if 'brightness' not in held else None, profile_k if 'color' not in held and self._settings.get('set_color_temperature') else None)
+        # A one-shot scheme carries its own RGB/white choice, independent of
+        # the assigned scheme and of the white-temperature checkbox.
+        self._scheme_rgb = scheme_rgb
+        if apply_color_temperature is None and not scene_outputs and desired_on and kelvin is None and 'color' not in held:
+            self._scheme_rgb = active.rgb
+        self._scheme_last_values = (profile_b if 'brightness' not in held else None, profile_k if 'color' not in held and self._settings.get('set_color_temperature') else None, self._scheme_rgb)
         self._brightness_pct = int(clamp(brightness_pct if brightness_pct is not None else profile_b, 1, 100))
         if apply_color_temperature is not False:
             self._kelvin = int(clamp(kelvin if kelvin is not None else profile_k, 1800, 10000))
@@ -2389,6 +2398,8 @@ class SmartZone(LightEntity, RestoreEntity):
             attrs['rgb_color'] = value['rgb_color']
         elif value.get('effect'):
             attrs['effect'] = value['effect']
+        elif not value and self._scheme_rgb and reported_modes(state) & COLOR_MODES_RGB:
+            attrs['rgb_color'] = list(self._scheme_rgb)
         elif color_temp and apply_color and not value.get('no_white'):
             attrs['color_temp_kelvin'] = int(clamp(target_k, *kelvin_bounds(state)))
         return target_b, attrs
@@ -2894,8 +2905,10 @@ class SmartZone(LightEntity, RestoreEntity):
                 return
             value = max(1, round(start + (target - start) * n / steps))
             kwargs = {'brightness_pct': value}
-            if attrs and n == 1 and 'color_temp_kelvin' in attrs:
-                kwargs['color_temp_kelvin'] = attrs['color_temp_kelvin']
+            if attrs and n == 1:
+                for key in ('color_temp_kelvin', 'rgb_color'):
+                    if key in attrs:
+                        kwargs[key] = attrs[key]
             await self._service(entity_id, 'turn_on', **kwargs)
             await asyncio.sleep(interval)
         if turn_off and generation == self._generation:

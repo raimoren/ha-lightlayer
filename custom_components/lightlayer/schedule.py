@@ -15,6 +15,19 @@ class Resolved:
     brightness: int
     kelvin: int
     note: str = ''
+    rgb: tuple[int, int, int] | None = None
+
+
+def _color(value):
+    if not isinstance(value, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', value) or value == '#000000':
+        raise ValueError('Choose a non-black RGB color. Use brightness to dim.')
+    return tuple(bytes.fromhex(value[1:]))
+
+
+def _scheduled_rgb(settings, row, key):
+    if settings.get('schedule_colors', {}).get('enabled') and row.get(key):
+        return _color(row[key])
+    return None
 
 
 def normalize_schedule(settings):
@@ -39,8 +52,20 @@ def normalize_schedule(settings):
             if slot in slots: raise ValueError('Duplicate period start on the same weekday')
             slots.add(slot); days.add(d)
         result.append(dict(name=name.strip(),category=category,anchor=anchor,time=clock,offset=offset,weekdays=sorted(weekdays),brightness=b,kelvin=k))
+        if 'rgb' in p:
+            _color(p['rgb'])
+            result[-1]['rgb'] = p['rgb']
     if periods and days!=set(range(7)): raise ValueError('Include at least one period for every weekday')
     normalized = {'schedule_periods':result,'schedule_interpolation':interpolation}
+    colors = settings.get('schedule_colors', {})
+    if not isinstance(colors, dict) or type(colors.get('enabled', False)) is not bool:
+        raise ValueError('Invalid schedule colors')
+    for key in colors:
+        if key != 'enabled':
+            if key not in ('day','evening','night'):
+                raise ValueError('Invalid color period')
+            _color(colors[key])
+    normalized['schedule_colors'] = dict(colors)
     if settings.get('schedule_mode') == 'illuminance':
         sensor = settings.get('schedule_sensor')
         if not isinstance(sensor, str) or not re.fullmatch(r'sensor\.[a-z0-9_]+', sensor):
@@ -134,7 +159,8 @@ def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=Non
                 evening = sunset.astimezone(now.tzinfo).strftime('%H:%M')
                 settings = dict(settings, evening_start=evening)
         name = lux_period or illuminance_period(settings, hass) or get_profile_name(settings,now,sun_above=sun_above)
-        return Resolved(name.title(),name,int(settings[f'{name}_brightness']),int(settings[f'{name}_kelvin']))
+        return Resolved(name.title(),name,int(settings[f'{name}_brightness']),int(settings[f'{name}_kelvin']),
+                        rgb=_scheduled_rgb(settings, settings.get('schedule_colors', {}), name))
     events = _schedule_events(periods, now, solar)
     t=now.timestamp(); past=[e for e in events if e[0]<=t]; future=[e for e in events if e[0]>t]
     if not past or not future:
@@ -142,12 +168,16 @@ def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=Non
         fallback={**settings,'schedule_periods':[]}
         return resolve_schedule(fallback,now,sun_above=sun_above)
     start,_,p,note=past[-1]; end,_,q,next_note=future[0]
+    rgb = _scheduled_rgb(settings, p, 'rgb')
     b,k=p['brightness'],p['kelvin']
     if settings.get('schedule_interpolation')=='linear':
         f=max(0,min(1,(t-start)/(end-start)))
         b=round(b+(q['brightness']-b)*f); k=round((k+(q['kelvin']-k)*f)/25)*25
+        target = _scheduled_rgb(settings, q, 'rgb')
+        if rgb and target:
+            rgb = tuple(math.floor(a+(z-a)*f+0.5) for a,z in zip(rgb,target))
         note=note or next_note
-    return Resolved(p['name'],p['category'],b,k,note)
+    return Resolved(p['name'],p['category'],b,k,note,rgb)
 
 
 def category_values(settings, category):

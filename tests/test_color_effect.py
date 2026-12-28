@@ -106,7 +106,8 @@ class Effects(IsolatedAsyncioTestCase):
         self.h.states['light.white'].state='off'
         self.z._settings['per_light']={eid:{'brightness_scale':50}}
         self.z._settings['set_color_temperature']=True
-        self.z._schedule_values=Mock(side_effect=lambda:SimpleNamespace(
+        from lightlayer_runtime_test.schedule import Resolved
+        self.z._schedule_values=Mock(side_effect=lambda:Resolved('Day','day',
             brightness=80 if clock.monotonic.return_value>=5 else 20,kelvin=2000))
         async def update(domain,operation,payload,**kwargs):
             self.assertEqual(payload['entity_id'],eid)

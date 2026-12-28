@@ -41,6 +41,7 @@ with sync_playwright() as pw:
  page.locator('[data-live-action="resume-scheme"][data-key="bed"]').click();assert page.evaluate("window.calls.some(x=>x.type.endsWith('/resume_scheme')&&x.light_key==='bed')")
  page.locator('[data-global="profiles"]').first.click();page.locator('[data-action="new-preset"]').click();page.locator('[data-action="named-schedule"]').click();assert page.locator('[data-period-field="name"]').count()==3
  days=page.locator('[data-multi=days-shared-0]')
+ page.locator('#advanced-days-shared-0 summary').click()
  days.get_by_role('combobox').click()
  days.locator('[data-ms-clear]').click()
  assert not days.locator('[data-remove]').count()
@@ -48,7 +49,7 @@ with sync_playwright() as pw:
  assert days.locator('[data-remove]').count()==7
  days.get_by_role('combobox').press('Escape')
  page.locator('[data-period-field="name"]').first.fill('Morning');page.locator('[data-period-field="name"]').first.press('Tab');page.locator('[data-period-field="anchor"]').first.select_option('sunrise');page.locator('[data-period-field="offset"]').first.fill('-30');page.locator('[data-period-field="offset"]').first.press('Tab');page.locator('[data-period-interpolation]').select_option('linear');page.locator('[data-action="add-period"]').click();assert page.locator('[data-period-field="name"]').count()==4
- page.locator('[data-period-field="name"]').last.fill('Lunch');page.locator('[data-period-field="name"]').last.press('Tab');page.locator('[data-schedule-day]').last.select_option('5');assert 'Smooth transitions' in page.locator('.named-schedule').last.inner_text();page.locator('.named-schedule').last.scroll_into_view_if_needed();page.screenshot(path=str(root/'beta2_schedule.png'))
+ page.locator('[data-period-field="name"]').last.fill('Lunch');page.locator('[data-period-field="name"]').last.press('Tab');page.locator('[data-week-day="5"]').click();assert 'Smooth transitions' in page.locator('.named-schedule').last.inner_text();page.locator('.named-schedule').last.scroll_into_view_if_needed();page.screenshot(path=str(root/'beta2_schedule.png'))
  page.locator('[data-action=effective-day]').last.click()
  preview=page.locator('[data-effective-preview]').last
  assert '07:21' in preview.inner_text() and '<b>Morning</b>' in preview.inner_text()
@@ -56,7 +57,12 @@ with sync_playwright() as pw:
  preview.locator('summary').click()
  assert 'Weekend' in preview.inner_text() and 'Not scheduled' in preview.inner_text()
  assert page.evaluate("calls.filter(c=>c.type.endsWith('/effective_day')).at(-1).weekday")==5
- page.locator('[data-action="save-shared"]').click();page.wait_for_timeout(150);saved=page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).profiles.at(-1).settings");assert saved['schedule_interpolation']=='linear' and saved['schedule_periods'][0]['offset']==-30 and len(saved['schedule_periods'])==4,saved
+ page.locator('[data-chart=shared] [data-track=brightness] [data-node="0"]').click()
+ page.locator('.ll-point-editor [name=brightness]').fill('49')
+ page.locator('.ll-point-editor [type=submit]').click()
+ page.locator('[data-action="save-shared"]').click();page.wait_for_timeout(150);saved=page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_shared')).at(-1).profiles.at(-1).settings");assert saved['schedule_interpolation']=='linear' and saved['schedule_periods'][0]['offset']==-30 and len(saved['schedule_periods'])==5,saved
+ assert saved['schedule_periods'][0]['weekdays']==[0,1,2,3,4,6]
+ assert saved['schedule_periods'][1]['weekdays']==[5] and saved['schedule_periods'][1]['brightness']==49
  page.locator('[data-global=rules]').first.click()
  page.locator('[data-action=edit-rule]').first.click()
  scope=page.locator('[data-rule-all]')

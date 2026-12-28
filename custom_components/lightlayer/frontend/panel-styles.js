@@ -1,5 +1,17 @@
 /* LightLayer panel styles, kept separate to reduce the entry module size. */
 export const STYLES = `
+.ll-week{display:grid;gap:8px;margin:0 0 16px;min-width:0}
+.ll-week .inline{flex-wrap:wrap;gap:6px}
+.ll-week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;max-width:500px}
+.ll-week .btn{min-height:36px;font-size:13px;padding:5px 9px}
+.ll-week-days .btn{min-width:0;padding:5px 0}
+.ll-week .btn[aria-pressed=true]{border-color:var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 18%,transparent);font-weight:700;box-shadow:inset 0 -2px var(--primary-color,#03a9f4)}
+.ll-week .hint{margin:0}
+.ll-copy-days{border:1px solid var(--lightlayer-line);border-radius:10px;margin:12px 0;padding:8px;min-width:0}
+.ll-copy-days>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:4px}
+.ll-copy-days label{display:flex;align-items:center;gap:4px;min-height:40px;padding:0 6px;border-radius:8px;cursor:pointer}
+.ll-copy-days label:has(:checked){background:color-mix(in srgb,var(--primary-color,#03a9f4) 18%,transparent)}
+.ll-copy-days label:has(:disabled){opacity:.5;cursor:default}
 .ll-chart:empty{display:none}
 .ll-chart,.ll-fades{margin:18px 0 22px;min-width:0}
 .ll-tracks,.ll-fades>div{position:relative;margin:0 12px;min-width:0}

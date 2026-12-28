@@ -51,6 +51,7 @@ def exercise(browser, lang, width):
     page.wait_for_function('lang=>panel._loaded&&!panel._busy&&panel._locale.language===lang',arg=lang)
     page.locator('#settings-nav').evaluate('e=>e.open=true')
     page.set_default_timeout(4000)
+    assert page.locator('[data-global=device-library] svg[aria-hidden=true]').is_visible()
     page.locator('[data-global=device-library]').click()
     assert not page.locator('dialog').count()
     page.locator('[data-device-search]').wait_for()

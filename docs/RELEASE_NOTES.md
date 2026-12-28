@@ -1,8 +1,19 @@
-## LightLayer 1.1.1 RC4
+## LightLayer 1.1.1
 
-- Switch between **Step** and **Smooth** directly above the graph in the setup guide, shared lighting schemes and individual light settings. The graph updates immediately.
-- Smooth now works with the basic day, evening and night periods, including schedules based on sunrise and sunset. Brightness, white temperature and compatible colors blend between points. Lux thresholds still switch in steps.
-- The selected mode stays in place when adding points or splitting the week into separate schedules.
+### Lighting schedules
+
+- The setup guide and lighting scheme editor now share the same schedule and transition controls. Choose **Step** or **Smooth** above the graph, including for the three basic periods.
+- Create separate schedules for workdays, weekends or any combination of days. Each day belongs to one schedule. Compare schedules on the graph, copy them, move days or merge schedules.
+- Mix fixed times, sunrise and sunset offsets and points defined as a percentage of daylight. Preview a date to check short days, overlapping points and seasonal changes. Use separate winter and summer values or blend them by day length.
+- Preview brightness, white temperature and fades with filled graphs. Enable color control to set RGB colors at individual points.
+- Adjust brightness toward a target illuminance while lights are on. Set limits and ignore stale sensor readings.
+
+### Scenes and backups
+
+- Start from twelve scene presets, capture an individual light or reuse Home Assistant scenes, including Hue scenes available in Home Assistant.
+- Activate, stop or toggle individual LightLayer scenes from Home Assistant. Persistent scenes can expose a switch with active, waiting and idle status.
+- Manual scene cancellation survives outages. Automatic held scenes can resume without repeating their start actions.
+- Full restore can remap missing rooms used only by scenes or favorites and detects conflicting room mappings.
 
 ### Known issues
 

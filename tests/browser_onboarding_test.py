@@ -47,6 +47,34 @@ with sync_playwright() as pw:
         return page.locator(f'[data-chart=starter] [data-track={key}]')
     def times(selector):
         return page.locator(selector).evaluate_all('xs=>xs.map(x=>x.value)')
+    def compare_editors():
+        # Render the same draft through the shared scheme editor and compare
+        # options, units, constraints and chart controls without mutating it.
+        actual,expected=page.evaluate("""()=>{
+          const draft=panel._starter(), old=panel._editPreset;
+          panel._editPreset=panel._sharedProfiles.push({settings:structuredClone(draft),name:'Check',targets:[]})-1;
+          try {
+            const other=document.createElement('div');
+            other.innerHTML=panel._profilesView();
+            const signature=root=>Array.from(root.querySelectorAll('input,select,button[data-action],button[data-interpolation],button[data-node],button[data-schedule-op]'),x=>[
+              x.dataset.startKey||x.dataset.presetField||x.dataset.periodField||x.dataset.interpolation||
+              x.dataset.luxField||x.dataset.feedback||x.dataset.action,x.type,x.min,x.max,x.step,x.value,
+              x.checked,x.disabled,x.getAttribute('aria-pressed'),x.options&&Array.from(x.options,o=>o.value)
+            ]);
+            const a=signature(panel.shadowRoot.querySelector('[data-scheme-controls=starter]'));
+            const b=signature(other.querySelector('[data-scheme-controls=shared]'));
+            return [a,b];
+          }finally{panel._sharedProfiles.pop();panel._editPreset=old;}
+        }""")
+        assert len(actual)>10 and actual==expected, (len(actual),len(expected),next(((x,y) for x,y in zip(actual,expected) if x!=y),None))
+    compare_editors()
+    page.locator('[data-start-key=set_color_temperature]').uncheck()
+    assert not page.locator('[data-start-key=day_kelvin]').count()
+    compare_editors()
+    page.locator('[data-start-key=set_color_temperature]').check()
+    page.locator('[data-start-key=fade_strategy]').select_option('instant')
+    assert page.locator('[data-fade-key=fade_in] button').is_disabled()
+    page.locator('[data-start-key=fade_strategy]').select_option('auto')
     basic='[data-start-key$="_start"]'
     night=page.locator('[data-start-key=night_start]')
     old=night.input_value()
@@ -264,6 +292,7 @@ with sync_playwright() as pw:
     for m in ['sun','sun_binary','illuminance']:
         mode.select_option(m)
         assert page.evaluate('panel._starter().schedule_mode')==m
+    compare_editors()
     assert not smooth.count()
     action('guided')
     assert page.locator('[data-lux-field=schedule_sensor]').is_visible()
@@ -277,16 +306,26 @@ with sync_playwright() as pw:
     page.locator('[data-feedback=target]').fill('450')
     page.locator('[data-feedback=target]').press('Tab')
     assert page.evaluate('panel._starter().lux_control.target')==450
+    page.locator('[data-feedback=band]').fill('450')
+    page.locator('[data-feedback=band]').press('Tab')
+    action('guided')
+    assert page.locator('#setup-guide').is_visible()
+    assert 'lux deadband' in page.evaluate('panel._error')
+    page.locator('[data-feedback=band]').fill('20')
+    page.locator('[data-feedback=band]').press('Tab')
     page.locator('[data-start-key=set_color_temperature]').uncheck()
     action('back')
     action('next')
     assert page.locator('[data-interpolation=linear]').get_attribute('aria-pressed')=='true'
     assert page.evaluate("panel._starter().schedule_periods[1].brightness===65")
     assert not page.locator('[data-start-key=evening_brightness]').count()
+    assert not page.locator('[data-period-field=kelvin]').count()
+    assert page.locator('#starter-preview [data-action=effective-day]').count()==1
+    compare_editors()
     # Keep the original three-period values as a fallback.
     assert page.evaluate("panel._starter().evening_brightness===65")
     before=page.locator('#starter-curve').get_attribute('d')
-    page.locator('[data-start-key=fade_in]').press('ArrowRight')
+    page.locator('[data-fade-key=fade_in] button').press('ArrowRight')
     assert page.locator('#starter-curve').get_attribute('d')!=before
     assert page.locator('#setup-guide').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
     action('guided')

@@ -65,6 +65,11 @@ def rewrite_references(data, old, new, *, device=False):
             for b in z.get('behaviors', []):
                 for k in _ENTITY_FIELDS:
                     field(b, k)
+                if 'motion_additional' in b:
+                    extra = [new if x == old else x for x in b['motion_additional']]
+                    if len(set(extra)) != len(extra) or b.get('motion_entity') in extra:
+                        raise ValueError('Renamed sensor conflicts with another presence sensor')
+                    b['motion_additional'] = extra
                 for condition in b.get('conditions', []):
                     field(condition, 'entity_id')
     for r in [r for z in zones for r in z.get('rules', [])] + result.get('shared_behaviors', []):

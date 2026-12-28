@@ -271,3 +271,7 @@ Akce `lightlayer.resume_automation` se stejným cílem a rozsahem danou pauzu uk
 ### Porovnání odezvy světel
 
 V diagnostice otevřete **Porovnání odezvy světel**. Přehled nic neovládá. Z posledních 500 událostí páruje stisky s prvním odpovídajícím hlášením HA pro každou žárovku. Rozlišuje gesto, zapnutí a vypnutí, obnovu napájení a délku přechodu. Řádek ukazuje počet měření a medián. Po rozbalení uvidíte posledních pět měření, opakované pokusy a jednotlivé kroky nejpomalejší odezvy vedle jejich mediánů. Rozestupy a přechody uvádějí požadované trvání. HA může hlásit zapnutí dřív, než žárovka svítí. Skutečné rozsvícení ověřte v průvodci se senzorem osvětlenosti.
+
+### Kombinace senzorů přítomnosti
+
+V části **Pohyb a přítomnost** vyberte až 32 binárních senzorů. U více senzorů vyberte libovolný, všechny nebo minimální počet. Pokud vyžadujete dva ze tří, dva aktivní senzory stačí i při výpadku třetího. Při jednom aktivním, jednom neaktivním a jednom chybějícím nelze rozhodnout. LightLayer v takovém případě zruší odpočet a počká na stabilní údaj. Po potvrzení prázdné místnosti začne celá prodleva znovu. Návrat ji zruší. Ruční zásahy, pauzy a limit nepřetržité přítomnosti platí dál. Ve vysvětlení světla v přehledu najdete aktivní senzory, požadovaný počet a chybějící údaje.

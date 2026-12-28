@@ -235,7 +235,8 @@ export function connectionsView(esc,fold){return {
       for(const r of z.behaviors||[]){
         const motion=r.type==='motion',id=motion?r.motion_entity:['sunrise','sunset'].includes(r.trigger)?'sun.sun':r.entity_id;
         const type=motion?this._t("Occupancy + fades"):r.type==='wake_up'?this._t("Wake up"):r.type;
-        add(z,r.name,{id,name:id?this._entityName(id):r.trigger||this._t("Choose sensor")},motion||r.type==='wake_up'?type:r.effect,r.target?[r.target]:outputs(z),type,{enabled:r.enabled!==false});
+        for(const sensor of [id,...(motion?r.motion_additional||[]:[])])
+          add(z,r.name,{id:sensor,name:sensor?this._entityName(sensor):r.trigger||this._t("Choose sensor")},motion||r.type==='wake_up'?type:r.effect,r.target?[r.target]:outputs(z),type,{enabled:r.enabled!==false});
       }
       if(z.wakeup_alarm_entity)add(z,this._t("Wake up"),{id:z.wakeup_alarm_entity,name:this._entityName(z.wakeup_alarm_entity)},this._t("Sunrise"),outputs(z),this._t("Wake up"));
       if(z.alert_sensor_entity&&z.alert_light_entity)add(z,this._t("Alert"),{id:z.alert_sensor_entity,name:this._entityName(z.alert_sensor_entity)},this._t("Warning effect"),[z.alert_light_entity],this._t("Alert"));

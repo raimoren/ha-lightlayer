@@ -42,6 +42,22 @@ class MotionModelTests(TestCase):
         self.assertEqual(saved['behaviors'][0]['motion_entity'],'binary_sensor.presence')
         saved['behaviors']=[];saved=_normalized_zone(saved,'zone')
         self.assertEqual(saved['behaviors'],[]);self.assertEqual(motion_runtime_settings(saved)['motion_entity'],'')
+    def test_multi_sensor_validation_and_rename(self):
+        from lightlayer_runtime_test.registry_sync import rewrite_references
+        secondary = 'binary_sensor.second'
+        for extra in (['binary_sensor.presence'], [secondary,secondary], ['light.a'], 'bad'):
+            with self.assertRaises(ValueError):
+                _normalized_zone(zone(behaviors=[motion(motion_additional=extra)]),'zone')
+        for n in (False, 1.5, 0, 3):
+            with self.assertRaises(ValueError):
+                _normalized_zone(zone(behaviors=[motion(motion_additional=[secondary],motion_match='minimum',motion_minimum=n)]),'zone')
+        saved=_normalized_zone(zone(behaviors=[motion(motion_additional=[secondary],motion_match='all')]),'zone')
+        self.assertEqual(saved, _normalized_zone(saved,'zone'))
+        renamed=rewrite_references(saved, secondary, 'binary_sensor.new')
+        self.assertEqual(renamed['behaviors'][0]['motion_additional'], ['binary_sensor.new'])
+        with self.assertRaises(ValueError):
+            rewrite_references(saved, secondary, 'binary_sensor.presence')
+
     def test_validation(self):
         with self.assertRaises(ValueError): _normalized_zone(zone(behaviors=[motion(),motion(id='two')]),'zone')
         with self.assertRaises(ValueError): _normalized_zone(zone(behaviors=[motion(motion_entity='')]),'zone')
@@ -64,6 +80,65 @@ class MotionRuntimeTests(IsolatedAsyncioTestCase):
         settings=_normalized_zone(zone(behaviors=[motion(**kw)]),'zone')
         z=SmartZone(h,'demo',settings);z._needs_adopt=False;z._apply_outputs=AsyncMock()
         return h,z
+    async def test_presence_threshold_with_missing_votes(self):
+        for mode,required in [('any',1),('all',3),('minimum',2)]:
+            h,z=self.make_zone(motion_additional=['binary_sensor.b','binary_sensor.c'],
+                               motion_match=mode,motion_minimum=2)
+            self.assertEqual(z._motion_required,required)
+            from itertools import product
+            for values in product(['on','off','unavailable'],repeat=3):
+                readings=dict(zip(z._motion_ids,values))
+                possible={sum(s=='on' or (s=='unavailable' and fallback) for s in values)>=required
+                          for fallback in (True,False)}
+                expected=None if len(possible)>1 else 'on' if True in possible else 'off'
+                self.assertEqual(z._presence_state(readings),expected)
+            self.assertEqual(z.extra_state_attributes['occupancy_active_sensors'],['binary_sensor.presence'])
+            self.assertEqual(z.extra_state_attributes['occupancy_missing_sensors'],z._motion_ids[1:])
+
+    async def test_multiple_sensors_reentry_hold_and_outage(self):
+        h,z=self.make_zone(motion_additional=['binary_sensor.second'])
+        a,b=z._motion_ids
+        h.states[b]=state('on')
+        z._desired_on=True
+        def change(eid,value):
+            ev=event(h.states[eid].state,value)
+            ev.data['entity_id']=eid
+            h.states[eid]=state(value)
+            z._motion_changed(ev)
+        change(a,'off')
+        self.assertIsNone(z._motion_task)
+        change(b,'off')
+        self.assertIsNotNone(z._motion_task)
+        await asyncio.sleep(0)
+        change(a,'on')
+        await asyncio.sleep(.04)
+        self.assertTrue(z._desired_on)
+        change(a,'off')
+        await asyncio.sleep(0)
+        change(b,'unavailable')
+        await asyncio.sleep(.04)
+        self.assertTrue(z._desired_on)
+        with patch('lightlayer_runtime_test.light.async_call_later') as timers:
+            change(b,'off')
+            timers.call_args.args[2](None)
+            await z._motion_task
+            self.assertFalse(z._desired_on)
+            z._manual_until=float('inf')
+            change(b,'on')
+            self.assertFalse(z._desired_on)
+
+    async def test_queued_sensor_arrivals_only_start_once(self):
+        h,z=self.make_zone(motion_additional=['binary_sensor.second'])
+        z._motion_snapshot=dict.fromkeys(z._motion_ids,'off')
+        z._apply_presence=Mock()
+        for eid in z._motion_ids:
+            h.states[eid]=state('on')
+        for eid in z._motion_ids:
+            ev=event('off','on')
+            ev.data['entity_id']=eid
+            z._motion_changed(ev)
+        z._apply_presence.assert_called_once_with('on')
+
     async def test_explanation_tracks_requests_separately_from_blocks(self):
         h,z=self.make_zone(motion_timeout=20,manual_hold_minutes=5)
         self.assertIsNone(z.extra_state_attributes['last_light_request'])

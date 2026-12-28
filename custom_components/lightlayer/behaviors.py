@@ -76,6 +76,19 @@ def normalize_behaviors(items, zone):
         if kind=='motion':
             if any(x['type']=='motion' for x in result): raise ValueError('Only one Motion & Presence behavior per zone')
             entity('motion_entity',True,('binary_sensor',)); entity('lux_entity',False,('sensor',))
+            extra = r.get('motion_additional', [])
+            if (not isinstance(extra, list) or len(extra) > 31
+                    or any(not isinstance(e, str) or not re.fullmatch(r'binary_sensor\.[a-z0-9_]+', e) for e in extra)
+                    or len(set(extra)) != len(extra) or b['motion_entity'] in extra
+                    or (extra and not b['motion_entity'])):
+                raise ValueError(f'{name}: select up to 32 distinct presence sensors')
+            if extra:
+                b['motion_additional'] = list(extra)
+                choice('motion_match', 'any', ('any', 'all', 'minimum'))
+                if b['motion_match'] == 'minimum':
+                    number('motion_minimum', 1, 1, len(extra)+1)
+                    if type(b['motion_minimum']) is not int:
+                        raise ValueError(f'{name}: use a whole number of sensors')
             choice('motion_mode','standard',('standard','presence'))
             number('motion_timeout',120,0,7200); number('motion_on_brightness',0,0,100)
             number('motion_on_transition',-1,-1,60)
@@ -142,7 +155,7 @@ def normalize_behaviors(items, zone):
                 b['conditions'].append({'entity_id':eid,'condition':mode,'empty_value':val,'threshold':threshold,'hysteresis':hysteresis})
         if enabled:
             targets={b['target']} if b.get('target') else set(zone.get('lights',[])+zone.get('relay_outputs',[]))
-            watched={b.get('motion_entity'),b.get('lux_entity'),b.get('entity_id'),*[c['entity_id'] for c in b.get('conditions',[])]}
+            watched={b.get('motion_entity'),*b.get('motion_additional', []),b.get('lux_entity'),b.get('entity_id'),*[c['entity_id'] for c in b.get('conditions',[])]}
             if targets & watched: raise ValueError(f'{name}: a trigger cannot be its own output')
         result.append(b)
     if sum(r['type']!='motion' for r in result)>40: raise ValueError('At most 40 Wake up / While rules')
@@ -177,6 +190,9 @@ def motion_runtime_settings(zone):
     rule = next((r for r in z.get('behaviors', []) if r.get('type') == 'motion'), None)
     if rule:
         z.update({k:rule.get(k,DEFAULTS[k]) for k in MOTION_FIELDS})
+        for key in ('motion_additional', 'motion_match', 'motion_minimum'):
+            if key in rule:
+                z[key] = rule[key]
         if not rule.get('enabled',True):
             z['motion_entity'] = z['lux_entity'] = ''
     return z

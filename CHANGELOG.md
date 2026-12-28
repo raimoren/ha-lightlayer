@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+- Edit individual sunrise and sunset offsets on the schedule chart and change the time basis of an existing scheme. Solar previews use the Home Assistant location and time zone.
+- Recheck vacancy after occupancy pauses and manual holds. Choose how to handle unavailable lux readings and wait for stable occupancy after sensor outages.
+- Preserve manual scene cancellation across outages. Allow optional restoration of active automatic held scenes without replaying start actions.
+
 ## 1.1.0
 
 - Edit brightness and white temperature on a shared timeline. Add points to the minute, drag them to new times and adjust fade durations directly on the charts. The fields below follow each point in time order, including across pages.

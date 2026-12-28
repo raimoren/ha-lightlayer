@@ -226,6 +226,7 @@ def ws_area_assignments(hass,connection,msg):
 @websocket_api.async_response
 async def ws_panel_data(hass, connection, msg):
     """List config entries and HA devices; no credentials or private config."""
+    from .schedule import solar_calendar
     entries = [e for e in hass.config_entries.async_entries(DOMAIN)]
     entities = er.async_get(hass)
     available_areas = sorted(ar.async_get(hass).areas.values(), key=lambda area: area.name.casefold())
@@ -309,6 +310,7 @@ async def ws_panel_data(hass, connection, msg):
         },
         'areas': [{'id': area.id, 'name': area.name} for area in available_areas],
         'defaults': PUBLIC_DEFAULTS, 'schema_version': SCHEMA_VERSION,
+        'solar_calendar': solar_calendar(hass),
         'version': VERSION, 'home_modes': list(HOME_MODES),
     })
 
@@ -3469,7 +3471,7 @@ async def ws_suspend_occupancy(hass, connection, msg):
         entry = _get_entry(hass,msg['entry_id'])
         light = next((z for z in hass.data.get(DOMAIN,{}).get(entry.entry_id,[]) if z._settings['key']==msg['light_key']),None)
         if light is None or not light._settings.get('motion_entity'): raise ValueError('No active occupancy behavior')
-        if type(msg['minutes']) is not int or not 0<=msg['minutes']<=1440: raise ValueError('Invalid suspension duration')
+        if type(msg['minutes']) is not int or not -1<=msg['minutes']<=1440: raise ValueError('Invalid suspension duration')
         light.suspend_occupancy(msg['minutes'])
         connection.send_result(msg['id'],{'minutes':msg['minutes']})
     except ValueError as exc: connection.send_error(msg['id'],'invalid_light',str(exc))

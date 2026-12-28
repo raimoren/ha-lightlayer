@@ -200,4 +200,12 @@ Ve vlastním nastavení světla, v průvodci i ve sdíleném schématu mají jas
 
 Klepnutím na bod otevřete přesné hodnoty. Klepněte na volné místo nebo na **+ Přidat bod**, zadejte čas a potvrďte. Přidání prvního bodu k pevnému plánu převede tři období na pojmenovaná období. Nový bod platí každý den. Dny můžete omezit v návrháři plánu. Seznam pod grafem se řadí podle času. Po přesunu bodu na jinou stránku se otevře jeho nová stránka. LightLayer dovoluje až 1 440 období na schéma.
 
-U pravidel podle slunce nebo osvětlení graf ukazuje záložní časy. Pojmenovaná období mají přednost před snímačem. Přechody mají vlastní společnou stupnici v sekundách. Přetažením upravíte délku rozsvícení a zhasnutí. Změny se projeví až po uložení schématu nebo světla.
+Ve vývojové verzi 1.2.0 můžete u každého bodu vybrat pevný čas, východ nebo západ slunce. Posun +1:10 znamená hodinu a deset minut po události, −0:30 půl hodiny před ní. Posun může být až tři hodiny na obě strany. Přetažením slunečního bodu změníte posun. Graf používá polohu, datum a časové pásmo HA i bez entity sun.sun. Záložní čas se použije, když událost nelze spočítat.
+
+Časový základ můžete změnit i u existujícího schématu. Převod na pevný čas uloží časy z náhledu po potvrzení schématu. Při přepnutí zpět před uložením se obnoví původní vazby. U schématu podle osvětlení graf ukazuje záložní časy. Pojmenovaná období mají přednost před snímačem. Přechody mají vlastní společnou stupnici v sekundách. Přetažením upravíte délku rozsvícení a zhasnutí. Změny se projeví až po uložení schématu nebo světla.
+
+## Přítomnost a scény ve vývoji 1.2.0
+
+Po uplynutí pauzy se nově ověří nepřítomnost a začne běžné odpočítávání do zhasnutí. Dřívější chování vrátíte volbou **Počkat na další změnu čidla**. Neznámý stav neznamená nepřítomnost. Po výpadku čidla se čeká dvě sekundy na stabilní údaj. Při chybějícím měření osvětlení lze měření ignorovat, nerozsvěcet, použít poslední platnou hodnotu s omezením stáří nebo povolit rozsvícení jen večer a v noci.
+
+Ručně ukončená scéna se při výpadku projektoru znovu nespustí, dokud projektor neoznámí jiný stav a potom znovu aktivní stav. Obnovení dříve aktivní automatické scény po restartu je volitelné pro trvale držené scény. Při obnovení se neopakuje spouštěcí automatizace.

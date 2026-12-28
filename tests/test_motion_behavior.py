@@ -99,6 +99,56 @@ class MotionRuntimeTests(IsolatedAsyncioTestCase):
         if z._active_task:
             await z._active_task
 
+    async def test_automation_pause_overlap_cleanup_and_scope(self):
+        h,z=self.make_zone()
+        _,other=self.make_zone()
+        with patch('lightlayer_runtime_test.light.async_call_later',side_effect=lambda *_:Mock()) as timers:
+            await z.async_pause_automation('both', 60)
+            first=timers.call_args_list[0].args[2]
+            scheme=timers.call_args_list[1].args[2]
+            await z.async_pause_automation('occupancy',120)
+            last=timers.call_args.args[2]
+            await z.async_pause_automation('occupancy',10)
+            self.assertEqual(timers.call_count,3)
+            first(None)
+            scheme(None)
+            self.assertEqual(z.extra_state_attributes['automation_pauses'],{'occupancy':120})
+            self.assertFalse(other.extra_state_attributes['automation_pauses'])
+            z._motion_changed(event('off','on'))
+            self.assertIsNone(z._motion_task)
+            z._stop_runtime()
+            last(None)
+            self.assertFalse(z._automation_pauses)
+            self.assertEqual(timers.call_count,3)
+
+    async def test_automation_pause_keeps_manual_holds_and_off_state(self):
+        h,z=self.make_zone()
+        z._manual_until=float('inf')
+        await z.async_pause_automation()
+        await z.async_pause_automation('scheme',5)
+        self.assertEqual(z.extra_state_attributes['automation_pauses'],{'occupancy':-1,'scheme':-1})
+        self.assertFalse(z.resume_scheme())
+        self.assertIn('scheme',z._automation_pauses)
+        await z.async_resume_automation('occupancy')
+        await z.async_resume_automation('occupancy')
+        self.assertEqual(z._manual_until,float('inf'))
+        self.assertIn('scheme',z._automation_pauses)
+        await z.async_resume_automation()
+        self.assertFalse(z._desired_on)
+        z._apply_outputs.assert_not_called()
+
+    async def test_automation_expiry_rechecks_vacancy(self):
+        h,z=self.make_zone(motion_resume='off')
+        h.states['binary_sensor.presence']=state('off')
+        z._desired_on=True
+        with patch('lightlayer_runtime_test.light.async_call_later') as timers:
+            await z.async_pause_automation('occupancy',30)
+            z._motion_changed(event('on','off'))
+            timers.call_args.args[2](None)
+            timers.call_args.args[2](None)
+            await z._active_task
+            self.assertFalse(z._desired_on)
+
     async def test_pause_resume_and_stale_vacancy(self):
         h,z=self.make_zone(motion_resume='off', manual_hold_minutes=5)
         z._desired_on=True

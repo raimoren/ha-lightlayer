@@ -1,4 +1,7 @@
 {
+  "Scheme paused by HA": "Scheme paused by HA",
+  "Occupancy paused by HA": "Occupancy paused by HA",
+  "Until resumed or reloaded": "Until resumed or reloaded",
   "Inspect a light or run tests": "Inspect a light or run tests",
   "Diagnose this light": "Diagnose this light",
   "Read-only checks": "Read-only checks",

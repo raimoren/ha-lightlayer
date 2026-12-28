@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0rc12
+
+- Edit brightness and white temperature on two charts with a shared timeline in the setup guide, shared schemes and individual lights. Drag a point sideways to change its time or vertically to change one value.
+- Add a point at an exact minute or select an existing point to edit its values. Schemes now support up to 1,440 named periods. Brightness ranges from 1% to 100%.
+- Adjust fade-in and fade-out durations by dragging the chart handles or entering seconds.
+- Updated the English and Czech guides and screenshots.
+
 ## 1.1.0rc11
 
 - Choose a room preset on the lighting scheme page of the setup wizard. Use it as shown, reuse an existing scheme or customize clock times, solar schedules, illuminance thresholds and named periods by weekday.

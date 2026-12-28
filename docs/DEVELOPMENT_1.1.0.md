@@ -1,6 +1,6 @@
 # LightLayer 1.1.0 development history
 
-The [RC11 release](RELEASE_NOTES.md) includes the setup guide, Device Library, scene priorities, guided tests, backup restore and light diagnostics. Hardware verification is ongoing. See the [user guide](USER_GUIDE.md) and [controls reference](CONTROLS.md) for the current interface. The entries below describe earlier implementation stages.
+The [RC12 release](RELEASE_NOTES.md) includes the interactive schedule editor, setup guide, Device Library, scene priorities, guided tests, backup restore and light diagnostics. Hardware verification is ongoing. See the [user guide](USER_GUIDE.md) and [controls reference](CONTROLS.md) for the current interface. The entries below describe earlier implementation stages.
 
 ## First implementation slice: #33
 

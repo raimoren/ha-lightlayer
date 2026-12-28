@@ -1,5 +1,13 @@
 # Acceptance and compatibility
 
+## LightLayer 1.1.0 RC12
+
+| Check on a test controller | Expected result |
+| --- | --- |
+| Add a fourth point at 21:15 with brightness 1%. Save and reopen. | All four periods remain. Brightness stays at 1%. |
+| Drag a point sideways, then vertically. | Time moves on both graphs. Only the selected value changes vertically. |
+| Adjust both fade handles and save. | Durations match the numeric settings after reopening. |
+
 ## LightLayer 1.1.0 RC11
 
 The [RC11 build](https://github.com/raimoren/ha-lightlayer/actions/runs/52217952888) passed automated checks. The local suite covered 663 Python tests, 29 Node suites, 21 focused Chromium workflows and a broad browser regression with simulated Home Assistant data.

@@ -1,10 +1,10 @@
 # Installation migration and upgrades
 
-## Try 1.1.0 RC11
+## Try 1.1.0 RC12
 
 1. Make a full Home Assistant backup and export LightLayer settings before upgrading. Keep the existing integration entry.
-2. Open LightLayer in Marketplace, enable **Pre-release** and choose `v1.1.0rc11`. If needed, use **⋮ → Install another version**. For manual installation, extract [the RC11 archive](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.0rc11/lightlayer_v1.1.0rc11_install.zip) and replace only `custom_components/lightlayer/`.
-3. Restart Home Assistant and refresh the browser. If you use the household card, update the resource to `/lightlayer_frontend/household-card.js?v=1.1.0rc11`.
+2. Open LightLayer in Marketplace, enable **Pre-release** and choose `v1.1.0rc12`. If needed, use **⋮ → Install another version**. For manual installation, extract [the RC12 archive](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.0rc12/lightlayer_v1.1.0rc12_install.zip) and replace only `custom_components/lightlayer/`.
+3. Restart Home Assistant and refresh the browser. If you use the household card, update the resource to `/lightlayer_frontend/household-card.js?v=1.1.0rc12`.
 4. Check [known issues](RELEASE_NOTES.md#known-issues) and verify one light. To return to 1.0.1 with the old configuration, restore your pre-upgrade HA backup. Older versions may not understand new settings.
 
 For a new controller, use **Import selected** for an older schema-v4 export. **Full restore** needs a complete controller backup. [Compare restore modes](CONTROLS.md#full-restore-or-selective-import).

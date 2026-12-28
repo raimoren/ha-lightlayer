@@ -1,5 +1,29 @@
 /* LightLayer panel styles, kept separate to reduce the entry module size. */
 export const STYLES = `
+.ll-chart:empty{display:none}
+.ll-chart,.ll-fades{margin:18px 0 22px;min-width:0}
+.ll-tracks,.ll-fades>div{position:relative;margin:0 12px;min-width:0}
+.ll-plot-label,.ll-ticks{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--secondary-text-color,#90959d);font-variant-numeric:tabular-nums}
+.ll-plot-label b{color:var(--primary-text-color);font-size:14px}
+.ll-tracks section{padding-top:10px}
+.ll-plot{position:relative;height:112px;margin:17px 0 14px;cursor:crosshair;--curve:#e8a12c;background:linear-gradient(to right,var(--lightlayer-line) 1px,transparent 1px) 0 0/25% 100%,linear-gradient(to top,var(--lightlayer-line) 1px,transparent 1px) 0 0/100% 50%;border:1px solid var(--lightlayer-line);border-radius:4px}
+.ll-plot[data-track=kelvin],.ll-fades .ll-plot{--curve:var(--primary-color,#0c979a)}
+.ll-plot svg{width:100%;height:100%;overflow:visible;display:block;pointer-events:none}
+.ll-plot path{stroke:var(--curve);stroke-width:2.5;stroke-linejoin:round;vector-effect:non-scaling-stroke;fill:none}
+.ll-plot .ll-node{position:absolute;width:24px;height:24px;min-height:0;min-width:0;border:0;padding:0;transform:translate(-50%,50%);background:transparent;cursor:grab;touch-action:none;display:grid;place-items:center}
+.ll-node:after{content:"";width:10px;height:10px;border-radius:50%;border:2px solid var(--curve);background:var(--card-background-color,#20232b)}
+.ll-node:is(:hover,:focus-visible,:active){z-index:2}
+.ll-node:is(:hover,:focus-visible,:active):after{background:var(--curve);box-shadow:0 0 0 4px color-mix(in srgb,var(--curve) 25%,transparent)}
+.ll-cursor{position:absolute;inset:30px auto 23px 0;pointer-events:none;border-left:1px dashed var(--secondary-text-color,#90959d);z-index:3}
+.ll-cursor output{position:absolute;top:-25px;left:4px;white-space:nowrap;font-size:12px;padding:4px 8px;border-radius:6px;color:var(--primary-text-color);background:var(--card-background-color,#20232b);box-shadow:0 1px 5px #0004}
+.ll-cursor.ll-left output{left:auto;right:4px}
+.ll-fades{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:16px}
+.ll-fades .ll-plot{height:74px;touch-action:none}
+.ll-point-editor{color:var(--primary-text-color);background:var(--card-background-color,#20232b);padding:22px;border:1px solid var(--lightlayer-line);border-radius:16px;width:min(420px,90vw);max-height:90dvh;overflow:auto;box-sizing:border-box}
+.ll-point-editor::backdrop{background:#0009}
+.ll-point-editor [role=alert]{color:var(--error-color,#ed7373)}
+.ll-point-editor .inline{justify-content:flex-end}
+
 .wiring-preview{margin:12px 0 0;padding:14px;border:1px solid var(--lightlayer-line);border-radius:12px;background:var(--primary-background-color,#14171c);font-size:14px;line-height:1.45}
 .wire-route{display:flex;align-items:flex-start;justify-content:space-between;max-width:530px;margin:auto;--route:var(--ll-warning-text)}
 .wiring-preview strong{display:block;text-align:center;margin-bottom:12px}

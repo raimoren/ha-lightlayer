@@ -220,9 +220,27 @@ def solar_calendar(hass, reference=None):
     return {'weekday': now.weekday(), 'zone': str(now.tzinfo), 'days': days}
 
 
+def _basic_points(settings):
+    """Project basic inputs onto the same timeline without replacing their stored fields."""
+    mode = settings.get('schedule_mode', 'fixed')
+    anchors = {'sun': {'day': 'sunrise', 'evening': 'sunset'},
+               'sun_binary': {'day': 'sunrise', 'night': 'sunset'}}.get(mode, {})
+    colors = settings.get('schedule_colors', {})
+    return [
+        dict(name=key.title(), category=key, weekdays=range(7),
+             time=settings[f'{key}_start'][:5], anchor=anchors.get(key, 'clock'), offset=0,
+             brightness=settings[f'{key}_brightness'], kelvin=settings[f'{key}_kelvin'],
+             rgb=colors.get(key))
+        for key in ('day', 'evening', 'night')
+        if mode != 'sun_binary' or key != 'evening'
+    ]
+
+
 def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=None, hass=None, lux_period=None):
     from .logic import get_profile_name
     periods=settings.get('schedule_periods') or []
+    if not periods and settings.get('schedule_interpolation') == 'linear' and settings.get('schedule_mode') != 'illuminance':
+        periods = _basic_points(settings)
     if not periods:
         if sun_above is None and settings.get('schedule_mode') in ('sun','sun_binary') and solar:
             dawn = solar('sunrise', now.date())
@@ -243,14 +261,18 @@ def resolve_schedule(settings, now, *, sun_above=None, sun_attrs=None, solar=Non
     t=now.timestamp(); past=[e for e in events if e[0]<=t]; future=[e for e in events if e[0]>t]
     if not past or not future:
         # Valid schedules cover every weekday; defensive fallback.
-        fallback={**settings,'schedule_periods':[]}
+        fallback={**settings,'schedule_periods':[], 'schedule_interpolation':'step'}
         return resolve_schedule(fallback,now,sun_above=sun_above)
     start,_,p,note=past[-1]; end,_,q,next_note=future[0]
     rgb = _scheduled_rgb(settings, p, 'rgb')
     b,k=p['brightness'],p['kelvin']
     if settings.get('schedule_interpolation')=='linear':
         f=max(0,min(1,(t-start)/(end-start)))
-        b=round(b+(q['brightness']-b)*f); k=round((k+(q['kelvin']-k)*f)/25)*25
+        # Match the chart's half-up rounding for new basic curves while
+        # preserving the established rounding of saved named periods.
+        nearest = round if settings.get('schedule_periods') else lambda value: math.floor(value + 0.5)
+        b = nearest(b + (q['brightness'] - b) * f)
+        k = nearest((k + (q['kelvin'] - k) * f) / 25) * 25
         target = _scheduled_rgb(settings, q, 'rgb')
         if rgb and target:
             rgb = tuple(math.floor(a+(z-a)*f+0.5) for a,z in zip(rgb,target))

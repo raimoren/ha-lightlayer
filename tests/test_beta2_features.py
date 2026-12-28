@@ -110,6 +110,29 @@ class ScheduleTests(unittest.TestCase):
         for rows in ([period('X','07:00',10,weekdays=[0])], [period('X','07:00',10),period('Y','07:00',20)], [period('X','27:00',10)], [period('X','07:00',101)]):
             with self.assertRaises(ValueError): self.settings(rows)
 
+    def test_basic_interpolation_survives_shared_and_local_save(self):
+        raw = dict(schedule_interpolation='linear', day_start='08:00:00', evening_start='18:00:00',
+                   day_brightness=90, evening_brightness=40, day_kelvin=4000, evening_kelvin=3000,
+                   schedule_colors={'enabled': True, 'day': '#ff0000', 'evening': '#0000ff'})
+        zone = _normalized_zone(dict(raw, name='Room', lights=['light.a']), 'z')
+        profiles = normalize_shared_profiles([dict(id='p', name='Day', targets=['z'], settings=raw)], [zone], DEFAULTS)
+        now = datetime(2026, 12, 28, 13, tzinfo=timezone.utc)
+        for settings in (zone, materialize_channels([zone], [], profiles)[0]):
+            self.assertFalse(settings['schedule_periods'])
+            smooth = resolve_schedule(settings, now)
+            self.assertEqual((smooth.brightness, smooth.kelvin, smooth.rgb), (65, 3500, (128, 0, 128)))
+            self.assertEqual(resolve_schedule(dict(settings, schedule_interpolation='step'), now).brightness, 90)
+            self.assertEqual(resolve_schedule(dict(settings, schedule_mode='illuminance'), now, lux_period='night').category, 'night')
+            self.assertEqual(resolve_schedule(settings, now.replace(hour=3)).brightness, 53)
+
+    def test_basic_solar_interpolation(self):
+        settings = dict(DEFAULTS, schedule_interpolation='linear', schedule_mode='sun_binary')
+        now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc)
+        def solar(anchor, date):
+            return datetime.combine(date, now.time()).replace(hour=8 if anchor=='sunrise' else 16, tzinfo=timezone.utc)
+        self.assertEqual(resolve_schedule(settings, now, solar=solar).brightness, 50)
+        self.assertEqual(resolve_schedule(dict(settings, schedule_mode='sun'), now, solar=solar).brightness, 65)
+
     def test_shared_schedule_roundtrip(self):
         z=_normalized_zone({'name':'Room','lights':['light.a']},'z')
         p=normalize_shared_profiles([{'id':'p','name':'Central','targets':['z'],'settings':{'schedule_periods':[period('Work','08:00',66)]}}],[z],DEFAULTS)

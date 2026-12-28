@@ -48,7 +48,10 @@ with sync_playwright() as pw:
  night.fill(previous)
  page.locator('[data-field="scheme_id"]').select_option('p_main');assert page.locator('[data-field="day_brightness"]').count()==0;page.locator('[data-action="save-zone"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_zone')).at(-1).zone.day_brightness") ==73
  page.locator('[data-field="scheme_id"]').select_option('');assert page.locator('[data-field="day_brightness"]').input_value()=='73';page.locator('[data-action="save-zone"]').click();page.wait_for_timeout(100);assert page.evaluate("window.calls.filter(x=>x.type.endsWith('/save_zone')).at(-1).profile_id")==''
+ page.locator('[data-chart=local] [data-interpolation=linear]').click()
+ assert page.locator('[data-field=day_brightness]').input_value()=='73'
  page.locator('[data-chart=local] [data-schedule-op=new]').click()
+ assert page.locator('[data-chart=local] [data-interpolation=linear]').get_attribute('aria-pressed')=='true'
  page.locator('.ll-point-editor [name=dest][value="2"]').check()
  page.locator('.ll-point-editor [type=submit]').click()
  plot=page.locator('[data-chart=local] [data-track=brightness]')
@@ -79,6 +82,12 @@ with sync_playwright() as pw:
  page.locator('.ll-point-editor [type=submit]').click()
  assert page.locator('[data-preset-field=day_brightness]').input_value()=='62'
  chart=page.locator('[data-chart=shared]')
+ smooth=chart.locator('[data-interpolation=linear]')
+ assert smooth.count()==1
+ smooth.click()
+ assert page.locator('.scheme-edit-period').count()==3
+ assert ' L' in chart.locator('[data-track=brightness] path').get_attribute('d')
+ assert 'Smooth transitions' in page.locator('[data-preset-schedule]').inner_text()
  toggle=chart.locator('[data-enable-colors]')
  band=chart.locator('[data-track=rgb]')
  assert not toggle.is_checked() and not band.count()
@@ -100,6 +109,8 @@ with sync_playwright() as pw:
  assert page.locator('[data-preset-field$="_start"][type=time]').first.input_value()=='01:00'
  night.fill(previous)
  page.locator('[data-action=named-schedule]').click()
+ assert smooth.get_attribute('aria-pressed')=='true'
+ chart.locator('[data-interpolation=step]').click()
  basis=page.locator('[data-basis=shared]')
  basis.select_option('sun')
  assert '#ec4974' in band.locator('[data-node="0"]').get_attribute('title')

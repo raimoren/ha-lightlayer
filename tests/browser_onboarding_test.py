@@ -50,6 +50,16 @@ with sync_playwright() as pw:
     basic='[data-start-key$="_start"]'
     night=page.locator('[data-start-key=night_start]')
     old=night.input_value()
+    smooth=page.locator('[data-chart=starter] [data-interpolation=linear]')
+    step=page.locator('[data-chart=starter] [data-interpolation=step]')
+    assert step.get_attribute('aria-pressed')=='true'
+    smooth.press('Enter')
+    assert smooth.get_attribute('aria-pressed')=='true'
+    assert times(basic)==sorted(times(basic)) and len(times(basic))==3
+    assert page.evaluate('panel._starter().schedule_periods.length')==0
+    assert ' L' in chart('brightness').locator('path').get_attribute('d')
+    step.click()
+    assert ' H' in chart('brightness').locator('path').get_attribute('d')
     chart('brightness').locator('[data-node="2"]').press('Enter')
     page.locator('.ll-point-editor [name=time]').fill('01:30')
     page.locator('.ll-point-editor [type=submit]').click()
@@ -254,12 +264,13 @@ with sync_playwright() as pw:
     for m in ['sun','sun_binary','illuminance']:
         mode.select_option(m)
         assert page.evaluate('panel._starter().schedule_mode')==m
+    assert not smooth.count()
     action('guided')
     assert page.locator('[data-lux-field=schedule_sensor]').is_visible()
     page.locator('[data-lux-field=schedule_sensor]').select_option('sensor.sunlight')
     mode.select_option('sun')
     page.locator('[data-action=named-schedule]').click()
-    page.locator('[data-period-interpolation]').select_option('linear')
+    page.locator('[data-interpolation=linear]').click()
     page.locator('[data-start-key=profile_apply_mode]').select_option('continuous')
     page.locator('#lux-feedback summary').click()
     page.locator('[data-feedback=sensor]').select_option('sensor.sunlight')
@@ -269,7 +280,7 @@ with sync_playwright() as pw:
     page.locator('[data-start-key=set_color_temperature]').uncheck()
     action('back')
     action('next')
-    assert page.locator('[data-period-interpolation]').input_value()=='linear'
+    assert page.locator('[data-interpolation=linear]').get_attribute('aria-pressed')=='true'
     assert page.evaluate("panel._starter().schedule_periods[1].brightness===65")
     assert not page.locator('[data-start-key=evening_brightness]').count()
     # Keep the original three-period values as a fallback.

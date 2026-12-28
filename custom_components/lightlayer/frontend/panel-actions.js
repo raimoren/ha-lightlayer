@@ -1872,21 +1872,19 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       v[x.dataset.luxField]=x.type==='number'&&x.value!==''?Number(x.value):x.value;
       this._periodChanged(scope);
     }));
-    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation')){
-        if(!v.schedule_periods?.length)v.schedule_periods=this._chartModel(scope).rows;
-        v.schedule_interpolation=x.value;
-      }else{
-        const model=this._chartModel(scope),index=Number(x.dataset.period),p={...model.rows[index]};
-        if(x.dataset.periodField==='anchor'&&p.anchor!==x.value){
+    this.shadowRoot.querySelectorAll('[data-period-field]').forEach(x=>x.addEventListener('change',()=>{
+      const scope=x.dataset.scheduleScope;
+      if(!this._periodSettings(scope))return;
+      const model=this._chartModel(scope),index=Number(x.dataset.period),p={...model.rows[index]};
+      if(x.dataset.periodField==='anchor'&&p.anchor!==x.value){
         if(x.value==='daylight'){
           const [h,m]=this._resolvedClock(p).split(':').map(Number);
           p.offset=this._dayPercent(h*60+m);
         }else if(p.anchor==='daylight')p.offset=0;
       }
       p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;
-      if(JSON.stringify(p)===JSON.stringify(model.rows[index]))return;
-      return this._writePoint(model,index,p);
-    }this._periodChanged(scope);}));
+      this._writePoint(model,index,p);
+    }));
 
     this.shadowRoot.querySelectorAll('[data-field]').forEach(x=>x.addEventListener('change',()=>{
       if(x.dataset.field==='name'&&this._zoneKey&&!this._draft.standalone)return;
@@ -2327,7 +2325,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       return;
     }
 
-    if(['named-schedule','basic-schedule','add-period','remove-period'].includes(action)){const scope=button.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;v.schedule_periods??=[];if(action==='named-schedule'){this._pointListOpen??=new WeakSet();this._pointListOpen.add(v);v.schedule_periods=['day','evening','night'].filter(p=>v.schedule_mode!=='sun_binary'||p!=='evening').map(p=>({...(v.schedule_colors?.[p]?{rgb:v.schedule_colors[p]}:{}),name:label(p),category:p,anchor:['sun','sun_binary'].includes(v.schedule_mode)&&p==='day'?'sunrise':(v.schedule_mode==='sun'&&p==='evening'||v.schedule_mode==='sun_binary'&&p==='night')?'sunset':'clock',time:String(v[p+'_start']||this._defaults[p+'_start']||'07:00').slice(0,5),offset:0,weekdays:[0,1,2,3,4,5,6],brightness:v[p+'_brightness']??85,kelvin:v[p+'_kelvin']??4000}));v.schedule_interpolation='step';}else if(action==='basic-schedule'){if(!window.confirm(this._t("Remove the named periods and return to the preserved three-period schedule?")))return;v.schedule_periods=[];v.schedule_interpolation='step';}else if(action==='add-period'){
+    if(['named-schedule','basic-schedule','add-period','remove-period'].includes(action)){const scope=button.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;v.schedule_periods??=[];if(action==='named-schedule'){this._pointListOpen??=new WeakSet();this._pointListOpen.add(v);v.schedule_periods=['day','evening','night'].filter(p=>v.schedule_mode!=='sun_binary'||p!=='evening').map(p=>({...(v.schedule_colors?.[p]?{rgb:v.schedule_colors[p]}:{}),name:label(p),category:p,anchor:['sun','sun_binary'].includes(v.schedule_mode)&&p==='day'?'sunrise':(v.schedule_mode==='sun'&&p==='evening'||v.schedule_mode==='sun_binary'&&p==='night')?'sunset':'clock',time:String(v[p+'_start']||this._defaults[p+'_start']||'07:00').slice(0,5),offset:0,weekdays:[0,1,2,3,4,5,6],brightness:v[p+'_brightness']??85,kelvin:v[p+'_kelvin']??4000}));}else if(action==='basic-schedule'){if(!window.confirm(this._t("Remove the named periods and return to the preserved three-period schedule?")))return;v.schedule_periods=[];}else if(action==='add-period'){
       const model=this._chartModel(scope),rows=model.rows;
       if(rows.length>=1440)return;
       let i=rows.length+1;

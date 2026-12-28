@@ -79,6 +79,25 @@ with sync_playwright() as pw:
     page.wait_for_function("calls.some(c=>c.type.endsWith('/room_scene')&&c.operation==='apply'&&c.scene_id==='one')")
     page.evaluate('''()=>{el._hass.states['light.a'].attributes={supported_color_modes:['rgb','color_temp'],rgb_color:[12,34,56],color_mode:'rgb',brightness:51,effect_list:['Fire']};
         el._hass.states['switch.projector']={state:'off',attributes:{}}}''')
+    page.evaluate('''()=>{
+      el._hass.states['scene.hue']={state:'unknown',attributes:{friendly_name:'Hue scene',entities:{'light.a':{state:'on',brightness:51,rgb_color:[32,64,128]}}}};
+      el._hass.states['scene.local']={state:'unknown',attributes:{controller_id:'demo',scene_id:'one'}};
+      el._render();
+    }''')
+    page.locator('#external-scenes summary').click()
+    assert page.locator('[data-scene-op=copy-ha]').count()==1
+    page.locator('[data-scene-op=star]').click()
+    assert page.evaluate("el._sceneStars().ids.has('scene.hue')")
+    before=page.evaluate('services.length')
+    page.locator('[data-scene-op=copy-ha]').click()
+    assert page.evaluate("el._sceneEdit.targets.a.outputs['light.a'].rgb")=='#204080'
+    assert page.evaluate("Object.keys(el._sceneEdit.targets)")==['a']
+    page.locator('[data-scene-op=cancel]').click()
+    assert page.evaluate('services.length')==before
+    page.evaluate("window.allowRemove=true")
+    page.locator('[data-scene-op=activate-ha]').click()
+    assert page.evaluate("services.at(-1)")==['scene','turn_on',{'entity_id':'scene.hue'}]
+    page.evaluate("window.allowRemove=false;services.pop()")
     page.locator('[data-scene-op=targeted]').click()
     page.locator('[data-scene-name]').fill('Cinema')
     field=page.locator('[data-multi=scene]')
@@ -120,12 +139,19 @@ with sync_playwright() as pw:
     assert not page.locator('[data-plan-field=priority]').count()
     page.locator('[data-plan-zone=a] [data-plan-target]').check()
     page.locator('[data-plan-zone=b] [data-plan-target]').check()
+    page.locator('[data-plan-field=preset]').select_option('party')
+    assert page.evaluate("el._sceneEdit.targets.a.outputs['light.a'].rgb")=='#da42ff'
+    assert page.evaluate("el._sceneEdit.targets.b.mode")=='on'
+    assert page.evaluate('services.length')==before
     page.locator('[data-plan-zone=b] [data-plan-field=mode]').select_option('off')
+    page.locator('[data-scene-op=capture-one][data-id=a]').click()
+    assert page.evaluate("el._sceneEdit.targets.b.mode")=='off'
     page.locator('[data-scene-op=capture]').click()
     assert page.evaluate("el._sceneEdit.targets.a.outputs['light.a'].rgb")=='#0c2238'
     page.locator('#scene-bulbs-a summary').click()
     page.locator('[data-plan-bulb] [data-plan-field=rgb]').first.fill('#2244ff')
     page.locator('#scene-automation summary').click()
+    page.locator('[data-plan-field=expose_switch]').check()
     source=page.locator('[data-plan-field=source]')
     source.fill('switch.projector')
     source.press('Tab')
@@ -134,6 +160,7 @@ with sync_playwright() as pw:
     page.locator('[data-scene-op=save]').click()
     page.wait_for_function("calls.some(c=>c.operation==='save'&&c.scene?.name==='Cinema')")
     draft=page.evaluate("calls.filter(c=>c.operation==='save').at(-1).scene")
+    assert draft['expose_switch'] is True
     assert draft['targets']['a']['outputs']['light.a']['rgb']=='#2244ff'
     assert draft['targets']['b']['mode']=='off'
     assert 'priority' not in draft and draft['scope']=='custom'

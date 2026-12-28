@@ -16,6 +16,28 @@ class LuxTests(unittest.TestCase):
         self.settings = dict(DEFAULTS, schedule_mode='illuminance', schedule_sensor='sensor.garden')
         self.noon = datetime(2026, 12, 26, 12)
 
+    def test_regulation_and_delayed_samples(self):
+        from lightlayer_runtime_test.schedule import lux_adjustment, normalize_lux_control
+        control=normalize_lux_control({'sensor':'sensor.garden','contribution':1000})
+        previous=None
+        def read(t,value,age=0,level=50):
+            nonlocal previous
+            self.sensor.state=str(value)
+            self.sensor.last_reported=datetime.fromtimestamp(t-age)
+            result,previous=lux_adjustment(control,self.sensor,t,previous,level)
+            return result
+        self.assertEqual(read(1000,0),55)
+        self.assertIsNone(read(1010,900))
+        self.assertIsNone(read(1070,900,age=65))
+        self.assertIsNone(read(1080,900))
+        self.assertEqual(read(1150,360),47)
+        self.assertIsNone(read(1220,305))
+        self.assertIsNone(read(1300,'unavailable'))
+        self.assertIsNone(read(1400,0,age=200))
+        self.assertEqual(read(1500,0,level=99),100)
+        with self.assertRaises(ValueError):
+            normalize_lux_control(dict(control,maximum=1))
+
     def test_initial_and_loss(self):
         for value, expected in [('19', 'night'), ('20', 'evening'), ('200', 'evening'),
                                 ('201', 'day'), ('unknown', 'day'), ('unavailable', 'day'),

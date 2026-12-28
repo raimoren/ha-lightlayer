@@ -200,12 +200,44 @@ Ve vlastním nastavení světla, v průvodci i ve sdíleném schématu mají jas
 
 Klepnutím na bod otevřete přesné hodnoty. Klepněte na volné místo nebo na **+ Přidat bod**, zadejte čas a potvrďte. Přidání prvního bodu k pevnému plánu převede tři období na pojmenovaná období. Nový bod platí každý den. Dny můžete omezit v návrháři plánu. Seznam pod grafem se řadí podle času. Po přesunu bodu na jinou stránku se otevře jeho nová stránka. LightLayer dovoluje až 1 440 období na schéma.
 
-Ve vývojové verzi 1.2.0 můžete u každého bodu vybrat pevný čas, východ nebo západ slunce. Posun +1:10 znamená hodinu a deset minut po události, −0:30 půl hodiny před ní. Posun může být až tři hodiny na obě strany. Přetažením slunečního bodu změníte posun. Graf používá polohu, datum a časové pásmo HA i bez entity sun.sun. Záložní čas se použije, když událost nelze spočítat.
+Výplň pod křivkou ukazuje jas a přibližný odstín bílé. Po zaškrtnutí **Řídit i barvy** se objeví barevný pás. Klikněte na bod a vyberte barvu. Zrušením volby **Barva bodu** vrátíte bod k nastavení bílé. Vypnutí celého pásu ponechá uložené barvy. Barevné žárovky použijí zvolenou barvu místo teploty bílé. Ostatní použijí podporovaná nastavení. Plynulý režim míchá barvy sousedních barevných bodů. Mezi bílou a barvou přepne v čase bodu.
+
+Od verze 1.1.1 můžete u každého bodu vybrat pevný čas, východ nebo západ slunce. Posun +1:10 znamená hodinu a deset minut po události, −0:30 půl hodiny před ní. Posun může být až tři hodiny na obě strany. Přetažením slunečního bodu změníte posun. Graf používá polohu, datum a časové pásmo HA i bez entity sun.sun. Záložní čas se použije, když událost nelze spočítat.
 
 Časový základ můžete změnit i u existujícího schématu. Převod na pevný čas uloží časy z náhledu po potvrzení schématu. Při přepnutí zpět před uložením se obnoví původní vazby. U schématu podle osvětlení graf ukazuje záložní časy. Pojmenovaná období mají přednost před snímačem. Přechody mají vlastní společnou stupnici v sekundách. Přetažením upravíte délku rozsvícení a zhasnutí. Změny se projeví až po uložení schématu nebo světla.
 
-## Přítomnost a scény ve vývoji 1.2.0
+## Ovládání jednotlivých scén z Home Assistantu
 
-Po uplynutí pauzy se nově ověří nepřítomnost a začne běžné odpočítávání do zhasnutí. Dřívější chování vrátíte volbou **Počkat na další změnu čidla**. Neznámý stav neznamená nepřítomnost. Po výpadku čidla se čeká dvě sekundy na stabilní údaj. Při chybějícím měření osvětlení lze měření ignorovat, nerozsvěcet, použít poslední platnou hodnotu s omezením stáří nebo povolit rozsvícení jen večer a v noci.
+V automatizaci vyberte jako cíl akce entitu konkrétní scény LightLayer. Akce **lightlayer.activate_scene** scénu spustí, **lightlayer.deactivate_scene** ji ukončí a **lightlayer.toggle_scene** ji přepne. Pro ukončení Kina bez přerušení Čtení použijte skutečné ID entity Kina ze své instalace.
+
+```yaml
+action: lightlayer.deactivate_scene
+target:
+  entity_id: scene.lightlayer_kino
+```
+
+V nastavení automatizace scény můžete vytvořit i vypínač. Tato volba se zobrazí u všech režimů kromě jednorázového použití. Vypínač je zapnutý, pokud scéna ovládá alespoň jedno světlo. Atribut **scene_status** rozlišuje aktivní scénu (**active**), čekající požadavek (**waiting**) a neaktivní scénu (**idle**). Vypnutí nebo přepnutí čekající scény zruší její požadavek. Opakované zapnutí neprodlouží časovač. Platí nastavené priority a způsob ukončení scény.
+
+Při úplné obnově zálohy vyberte náhradní místnosti i pro scény a oblíbené položky. Pokud by sloučení místností změnilo rozsah scény, vyberte pro každou jinou místnost. Chybějící místnost můžete nejdřív vytvořit v HA a znovu otevřít náhled.
+
+## Obnova scén
 
 Ručně ukončená scéna se při výpadku projektoru znovu nespustí, dokud projektor neoznámí jiný stav a potom znovu aktivní stav. Obnovení dříve aktivní automatické scény po restartu je volitelné pro trvale držené scény. Při obnovení se neopakuje spouštěcí automatizace.
+
+### Délka dne a roční období
+
+V návrháři období můžete pro každý bod vybrat **Délka dne (%)**. Východ odpovídá 0 %, polovina dne 50 % a západ 100 %. Vodorovným přetažením měníte procento. Vnitřní body se zaokrouhlují na minutu. Zvolte datum náhledu a zkontrolujte krátký den. Upozornění porovnává pořadí se dnem od 04:00 do 20:00. Při shodném okamžiku rozhoduje poslední zadaný bod. Původní časy a posuny zůstanou zachované.
+
+**Sezónní hodnoty** sdílejí jednu osu. Zvolte ručně zimu nebo léto, případně plynulý přechod podle délky dne (do 8 hodin zima, od 16 hodin léto). V dialogu bodu upravíte obě sezóny. Prázdná pole přebírají základní hodnotu. Pokud chybí údaje o slunci, platí záložní čas a automatický režim použije základní hodnoty. Tato volba neměří osvětlenost v luxech.
+
+### Cílová osvětlenost
+
+Vyberte **Aktualizovat během svícení** a rozbalte **Cílová osvětlenost**. Zvolte senzor, který měří i světlo řízené žárovky. Při zapnutí se použije schéma. Každou minutu může regulace upravit jas rozsvícených výstupů. Ignoruje stará měření a údaje z prvních deseti sekund po úpravě. Změnu směru musí potvrdit další měření. Ruční nastavení a aktivní scény mají přednost. Odebráním senzoru regulaci vypnete. Pro kalibraci změřte za stejného okolního světla rozdíl v luxech mezi plným jasem a zhasnutým světlem. Nula kalibraci vypne.
+
+### Předvolby a scény z Home Assistantu
+
+V nové scéně zvolte rozsah a předvolbu. Projděte souhrn výstupů a upravte jednotlivé žárovky. Zachycení jednoho světla ponechá ostatní hodnoty návrhu beze změny. V části **Scény v Home Assistantu** můžete označit oblíbené položky v tomto prohlížeči a spouštět celé scény včetně scén Hue dostupných přes HA. Přímé spuštění obchází priority LightLayeru a může ovlivnit i další zařízení. Upravitelná kopie je nezávislá a načítá pouze dostupné podporované hodnoty spravovaných fyzických výstupů. Pokud jsou údaje skryté, samostatně spusťte původní scénu a poté zachyťte vybraná světla. Kopie ani náhled scénu nespouštějí.
+
+## Přítomnost ve vývoji 1.2.0
+
+Po uplynutí pauzy se nově ověří nepřítomnost a začne běžné odpočítávání do zhasnutí. Dřívější chování vrátíte volbou **Počkat na další změnu čidla**. Neznámý stav neznamená nepřítomnost. Po výpadku čidla se čeká dvě sekundy na stabilní údaj. Při chybějícím měření osvětlení lze měření ignorovat, nerozsvěcet, použít poslední platnou hodnotu s omezením stáří nebo povolit rozsvícení jen večer a v noci.

@@ -25,7 +25,7 @@ def plan(zone, eid, sensor):
         raise ValueError('Choose an available illuminance sensor')
     current = zone._schedule_values()
     profile = zone._scheme_payload(eid, state, (current.brightness, current.kelvin
-                                               if zone._settings['set_color_temperature'] else None))
+                                               if zone._settings['set_color_temperature'] else None, current.rgb))
     profile.pop('transition', None)
     if 'brightness_pct' not in profile:
         raise ValueError('Dimming required')

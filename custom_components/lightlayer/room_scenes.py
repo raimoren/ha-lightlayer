@@ -26,7 +26,7 @@ def normalize_scene(raw, scene_id, zones=()):
         raise ValueError('Invalid favorite rooms')
     if 'targets' in raw:
         from .scene_plan import normalize
-        return dict(id=scene_id or uuid4().hex,name=name.strip(),favorites=[],roles={},
+        return dict(id=scene_id or uuid4().hex,name=name.strip(),favorites=list(dict.fromkeys(favorites)),roles={},
                     **normalize(raw,zones))
     return dict(id=scene_id or uuid4().hex, name=name.strip(), **values(raw),
                 roles={r:values(v) for r,v in roles.items()}, favorites=list(dict.fromkeys(favorites)))

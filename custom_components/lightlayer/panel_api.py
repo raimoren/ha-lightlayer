@@ -2540,8 +2540,12 @@ async def ws_save_zone(hass, connection, msg):
         overlap = output_conflicts(hass.config_entries.async_entries(DOMAIN), entry.entry_id, channels)
         if overlap:
             raise ValueError('Another controller already owns: ' + ', '.join(overlap))
-        await _write_channels(hass, entry, channels, profiles if 'profile_id' in msg else None,
-                              **({'shared_behaviors': rules} if replacements else {}))
+        extra = {'shared_behaviors': rules} if replacements else {}
+        setup = _data(entry).get('initial_setup') or {}
+        if previous is None and (len(channels) == 1 or setup.get('step') == 'summary') and (
+                setup.get('state') in ('new', 'active', 'skipped')):
+            extra['initial_setup'] = controller_backup.completed_setup(setup.get('imported', False))
+        await _write_channels(hass, entry, channels, profiles if 'profile_id' in msg else None, **extra)
         # HA owns its Area registry. Only modify the zone's virtual entity
         # after the user deliberately changes their Area selection here.
         area_applied = True
@@ -2901,6 +2905,10 @@ async def ws_import_backup(hass, connection, msg):
                 visibility_warnings.append(f'{len(ignored)} unmatched registry visibility exception(s) omitted')
             policy['overrides'] = {k:v for k,v in policy['overrides'].items() if k in allowed}
             option_updates['visibility_policy'] = policy
+        # A full backup can itself be a checkpoint taken before adding the first light.
+        if ((full and merged and (option_updates.get('initial_setup') or {}).get('state') != 'completed')
+                or (not full and raw_zones and not current)):
+            option_updates['initial_setup'] = controller_backup.completed_setup(True)
         # Keep identical lights intact. They remain selected for any explicitly
         # requested shared-section restore; a light-only no-op needs no reload.
         if full:
@@ -3687,9 +3695,11 @@ async def ws_light_library(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_initial_setup(hass, connection, msg):
-    """Store only the controller's setup cursor, independently of lighting settings."""
+    """Save setup progress without applying the proposed lighting settings."""
     try:
         entry = _get_entry(hass, msg['entry_id'])
+        if entry.entry_id in hass.data.get(DOMAIN, {}).get('pending_options_reloads', set()):
+            raise ValueError('Another configuration save is still reloading. Refresh and try again.')
         previous = _data(entry).get('initial_setup') or {}
         if previous != msg['previous'] or previous.get('version', 1) != 1:
             raise ValueError('Setup changed in another session. Refresh before continuing.')

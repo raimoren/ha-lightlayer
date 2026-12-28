@@ -21,7 +21,7 @@ On **Your first lighting scheme**, select a saved scheme if available, or choose
 
 Solar and sensor schedules use clock times if the source is missing. For more than three periods choose **Customize periods**. Set a name, weekdays, clock or solar anchor and values for each period. Cover all seven days. Pick **Smooth interpolation** for gradual changes and **Update while ON** to follow them while the light is on.
 
-The transition preview sends no commands. Set the fade duration to zero for an instant change. Give a new shared scheme a name to reuse it, or leave the name blank for a local setup. Continue to the light editor and save the light. **Finish and configure later** discards the draft.
+The transition preview sends no commands. Set the fade duration to zero for an instant change. Give a new shared scheme a name to reuse it, or leave the name blank for a local setup. **Save and resume later** keeps the scheme and switch recipe preference on this controller. Reopen **Setup guide** to continue. Both ways of adding a light also save this checkpoint, so you can retry after cancelling or a failed save. A full backup includes the checkpoint. Device selections in the unsaved light editor are temporary. Saving your first light completes setup. **Finish and configure later** discards the draft.
 
 ## Find a device
 

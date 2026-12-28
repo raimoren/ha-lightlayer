@@ -17,6 +17,8 @@ The first candidate is a single initial commit on `master`. Start `develop` at t
 | `release/<version>` | Candidate preparation from develop; fixes, tests and version updates only; merge reviewed release to master and back to develop. |
 | `hotfix/<issue-number>-<name>` | Urgent released-version fix from master; merge back into master and develop after review. |
 
+Keep `release/1.1.1` as the maintenance branch for fixes based on v1.1.1. Start fixes there, submit a PR back to it and port accepted fixes to develop separately. Keep 1.2.0 features on develop. Publish any subsequent patch with a new version and tag.
+
 Create short-lived branches only when needed. Use squash merges for feature/fix PRs, and keep the release commit synchronized between master and develop. Never rewrite shared history after the initial baseline. Protect master and develop against accidental direct updates, force pushes and deletion where the GitHub plan supports branch protections; require a pull request and successful regression/Hassfest/package checks. Public Marketplace validation is required once public. Keep release publication manual.
 
 ## Release notes

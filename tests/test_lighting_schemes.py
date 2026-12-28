@@ -64,6 +64,23 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         c.send_error.assert_called_once()
         h.services.async_call.assert_not_called()
 
+    async def test_setup_survives_failed_first_save_then_completes(self):
+        h, c = FakeHA(), Mock()
+        h.config_entries.async_reload = AsyncMock(side_effect=[False, True, True])
+        setup = dict(version=1, state='active', step='summary', imported=False,
+                     starter=dict(name='Work', scheme_id='', policy='custom', preset='custom', fade_in=2.1))
+        h.entry.data = {'managed_lights': []}
+        h.entry.options = {'initial_setup': setup}
+        msg = dict(id=1, entry_id='demo', light_key='', zone=zone(), profile_id='', revision='')
+        await ws_save_zone(h, c, msg)
+        c.send_error.assert_called_once()
+        self.assertEqual(h.entry.options['initial_setup'], setup)
+        c.reset_mock()
+        await ws_save_zone(h, c, msg)
+        c.send_error.assert_not_called()
+        self.assertEqual(h.entry.options['initial_setup']['state'], 'completed')
+        self.assertNotIn('starter', h.entry.options['initial_setup'])
+
     async def test_new_shared_scheme_with_first_light(self):
         h, c = FakeHA(), Mock()
         h.config_entries.async_reload = AsyncMock(return_value=True)

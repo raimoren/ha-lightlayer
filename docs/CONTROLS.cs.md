@@ -105,7 +105,11 @@ U profilu najdete omezení jednotlivých žárovek. Ve skupině zůstávají dos
 
 ## První nastavení, scény a časování stisku
 
-Na úvodní stránce lze načíst zálohu JSON nebo spustit průvodce. Vyberte viditelnost entit a způsob aktualizace předvoleb vypínačů. Na další stránce vyberte uložené schéma nebo předvolbu místnosti. Volba **Vlastní** umožní upravit hodnoty předvolby, nastavit sluneční nebo časový plán, vybrat snímač osvětlení nebo vytvořit vlastní období pro různé dny. Před uložením prvního světla si můžete prohlédnout jas, teplotu bílé a přechody. Náhled neposílá povely. Oblíbené scény místností najdete v sekci Scény.
+Na úvodní stránce lze načíst zálohu JSON nebo spustit průvodce. Vyberte viditelnost entit a způsob aktualizace předvoleb vypínačů. Na další stránce vyberte uložené schéma nebo předvolbu místnosti. Volba **Vlastní** umožní upravit hodnoty předvolby, nastavit sluneční nebo časový plán, vybrat snímač osvětlení nebo vytvořit vlastní období pro různé dny. Před uložením prvního světla si můžete prohlédnout jas, teplotu bílé a přechody. Náhled neposílá povely.
+
+**Uložit a pokračovat později** zachová schéma a volbu aktualizací vypínačů pro tento kontrolér. Obě možnosti přidání světla také uloží tento krok. Pokud přidání zrušíte nebo se uložení nezdaří, otevřete znovu průvodce. Úplná záloha zahrnuje uložený krok a jeho předvolby. Výběr zařízení v neuloženém světle je dočasný. Průvodce se dokončí uložením prvního světla nebo výslovným ukončením bez konfigurace.
+
+Oblíbené scény místností najdete v sekci Scény.
 
 Pokud je nastaven jen jednoduchý stisk, rozpoznaný dvojstisk nebo dlouhý stisk provede stejnou akci jednou. Vlastní přiřazení mají přednost. U tlačítek hlásících stisk i uvolnění vyberte aktivní hranu a práh dlouhého stisku (100–5000 ms). Dřívější uvolnění znamená krátký stisk. Nula zachová okamžitou odezvu. U zařízení hlásících pouze výsledné gesto rozhoduje o délce zařízení.
 

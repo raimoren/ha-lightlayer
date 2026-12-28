@@ -17,12 +17,12 @@ def references(backup):
             for field, value in item.items():
                 if field.endswith('_entity') or field in (
                     'entity_id', 'source', 'on_start', 'on_end', 'threshold', 'lux_threshold',
-                    'schedule_sensor', 'schedule_low', 'schedule_high'
+                    'sensor', 'schedule_sensor', 'schedule_low', 'schedule_high'
                 ):
                     if isinstance(value, str) and re.fullmatch(r'[a-z_]+\.[a-z0-9_]+', value):
                         yield value
                 yield from walk(value)
-    return {eid for field in ('managed_lights', 'shared_behaviors', 'lighting_schemes', 'standalone_controls', 'room_scenes', 'light_presets')
+    return {eid for field in ('managed_lights', 'shared_behaviors', 'lighting_schemes', 'standalone_controls', 'room_scenes', 'light_presets', 'initial_setup')
             for eid in walk(backup.get(field))}
 
 
@@ -48,9 +48,33 @@ def validate_cursor(progress):
             or progress.get('state') not in ('active', 'skipped', 'completed')
             or progress.get('step') not in ('welcome', 'configuration', 'visibility', 'summary')
             or type(progress.get('imported')) is not bool
-            or set(progress) != {'version', 'step', 'state', 'imported'}):
+            or set(progress) - {'starter'} != {'version', 'step', 'state', 'imported'}):
         raise ValueError('Invalid setup progress')
+    if 'starter' in progress:
+        from .const import DEFAULTS
+        from .shared_model import PROFILE_FIELDS, _valid_profiles
+        starter = progress['starter']
+        if (progress['state'] == 'completed' or not isinstance(starter, dict)
+                or starter.get('policy') not in ('review', 'custom')
+                or not isinstance(starter.get('name'), str) or len(starter['name']) > 90
+                or not isinstance(starter.get('scheme_id'), str)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{0,60}', starter['scheme_id'])
+                or not isinstance(starter.get('preset'), str)
+                or not re.fullmatch(r'custom|[0-9]{0,2}', starter['preset'])
+                or set(starter) - set(PROFILE_FIELDS) - {
+                    'name', 'scheme_id', 'policy', 'preset', 'schedule_periods',
+                    'schedule_interpolation', 'schedule_colors', 'schedule_season',
+                    'set_color_temperature', 'lux_control'}):
+            raise ValueError('Invalid first-light defaults')
+        try:
+            _valid_profiles(starter, DEFAULTS)
+        except (TypeError, AttributeError, KeyError) as exc:
+            raise ValueError('Invalid first-light scheme') from exc
     return progress
+
+
+def completed_setup(imported=False):
+    return dict(version=1, state='completed', step='summary', imported=imported)
 
 
 def extra_settings(backup, zones):

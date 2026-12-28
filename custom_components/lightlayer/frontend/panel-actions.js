@@ -1490,7 +1490,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         if(field==='area_id'||field==='favorites')return rooms.get(v)??v;
         if(field==='scope'&&v.startsWith('area:')&&rooms.get(v.slice(5)))return 'area:'+rooms.get(v.slice(5));
         if(field==='source'&&v.includes('|'))return v.split('|').map(part=>ids.get(part)??part).join('|');
-        if(field.endsWith('_entity')||['entity_id','lights','relay_outputs','source','target','on_start','on_end','cancel_event','threshold','lux_threshold','schedule_sensor','schedule_low','schedule_high'].includes(field))return ids.get(v)??v;
+        if(field.endsWith('_entity')||['entity_id','lights','relay_outputs','source','target','on_start','on_end','cancel_event','threshold','lux_threshold','sensor','schedule_sensor','schedule_low','schedule_high'].includes(field))return ids.get(v)??v;
       }
       if(!v||typeof v!=='object')return v;
       const rows=Object.entries(v).map(([k,x])=>[ids.get(k)??k,remap(x,k)]);
@@ -1513,7 +1513,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     const remap=v=>this._mappedSettings(v,ids,rooms);
     const result={...backup};
-    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets'])if(Object.hasOwn(backup,k))result[k]=remap(backup[k]);
+    for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets','initial_setup'])if(Object.hasOwn(backup,k))result[k]=remap(backup[k]);
     if(backup.visibility_entities&&backup.visibility_policy){
       const overrides={};
       for(const [oldId,setting] of Object.entries(backup.visibility_policy.overrides||{})){
@@ -1626,12 +1626,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         if(!this._backupView(p.entryId,p.backup.overview||{}))result.visibility_warnings=[...(result.visibility_warnings||[]),this._t("Overview preferences could not be restored")];
         this._entryId=p.entryId;this._mode='dashboard';
       }
-      this.shadowRoot.getElementById('import-dialog')?.close();this._importPreview=null;this._busy=false;const setup=this._mode==='setup';await this._load();if(full){this._mode=this._offerSetup()?'setup':'dashboard';}else if(setup){
-        if(!this._error&&this._entryId===p.entryId){
-          try{await this._saveCursor('visibility','active',true);}
-          catch(e){this._error=String(e.message||e);}
-        }
-      }else this._mode='controllers';
+      this.shadowRoot.getElementById('import-dialog')?.close();this._importPreview=null;this._busy=false;
+      const setup=this._mode==='setup';
+      this._starterData=null;
+      await this._load();
+      this._mode=full||setup?(this._offerSetup()?'setup':'dashboard'):'controllers';
       this._message=this._t("Imported {0} new · Updated {1} · Unchanged {8}. {2} lights total.{3}{4}{5}{6}{7}",{0:(result.created),1:(result.updated),2:(result.total),8:(result.unchanged??0),3:(result.profiles_imported?this._t(" Lighting schemes imported."):''),4:(result.rules_imported?this._t(" Shared behaviors imported."):''),5:(result.visibility_imported?this._t(" Visibility policy imported."):''),6:(result.visibility_warnings?.length?' '+result.visibility_warnings.join('; '):''),7:(result.rename_warnings?.length?' '+this._t(" HA ID rename failed for: ")+result.rename_warnings.join(', '):'')});if(restore_standalone)this._message+=' '+this._t("Standalone controls restored.");if(result.area_warnings?.length)this._message+=' '+this._t("Area assignment could not be applied for: {0}",{0:result.area_warnings.join(', ')});this._render();
     }catch(e){p.error=this._t("Import failed: {0}",{0:String(e.message||e)});p.applying=false;this._busy=false;this._updateImportPreview();this.shadowRoot.querySelector('[data-import-error]')?.scrollIntoView({block:'nearest'});}
     finally{this._busy=false;}
@@ -1989,7 +1988,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const dev=this.shadowRoot.getElementById('learn-device');if(dev)dev.addEventListener('change',()=>{if(this._busy||this._learning)return;this._error='';this._inventoryReviewDevice='';this._setupChoice=null;this._deviceId=dev.value;this._tasmotaConsole='';this._tasmotaReview=null;this._tasmotaPlan=null;this._tasmotaChoice=null;this._tasmotaAutoDevice='';this._tasmotaReadState=null;this._tasmotaReadError='';this._tasmotaNeedsRead=false;this._tasmotaCompletion=null;this._tasmotaRolloutOrigin=null;this._tasmotaRelatedErrors={};this._tasmotaWizardOpen='';if(this._recipeUpdateReview?.tasmotaReview){this._recipeUpdateRequest=null;this._recipeUpdateReview=null;}this._firmwareRetest=null;this._remoteRole='';this._deviceInfo=null;this._doubleTest=null;this._inputCalibration=[];this._guidedResult=null;this._render();if(this._deviceId)this._scan();});
     const entry=this.shadowRoot.getElementById('entry-select');if(entry)entry.addEventListener('change',()=>{
       if(!this._guardEdits()){entry.value=this._entryId;return;}
-      this._wizardStep=null;this._wizardResumeStep=null;this._entryId=entry.value;this._resetLightsSelection();this._visibilityDraft=null;this._visibilityDirty=false;this._visibilityZone='';this._mapFocus='';this._mapArea='';this._simResult=null;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._sharedDirty=false;if(this._mode==='zone'&&this._draft?.standalone)this._mode='standalone';const first=this._zones[0];this._zoneKey=first?.key||'';this._draft=this._makeDraft(first);this._dirty=false;this._recipeUpdateReview=null;this._recipeUpdateRequest=null;this._render();if(['dashboard','switch-library'].includes(this._mode))this._refreshRecipeAvailability();});
+      this._wizardStep=null;this._wizardResumeStep=null;this._starterData=null;this._newScheme='';this._tour=false;this._entryId=entry.value;this._resetLightsSelection();this._visibilityDraft=null;this._visibilityDirty=false;this._visibilityZone='';this._mapFocus='';this._mapArea='';this._simResult=null;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._sharedDirty=false;if(this._mode==='zone'&&this._draft?.standalone)this._mode='standalone';const first=this._zones[0];this._zoneKey=first?.key||'';this._draft=this._makeDraft(first);this._dirty=false;this._recipeUpdateReview=null;this._recipeUpdateRequest=null;this._render();if(['dashboard','switch-library'].includes(this._mode))this._refreshRecipeAvailability();});
   }
 ,
   // Wake-up times originate in HA, which may be in a different time zone than the browser.

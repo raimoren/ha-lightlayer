@@ -1,6 +1,6 @@
 # Matter switch library
 
-Settings → Switch library → Matter lists locally discovered Home Assistant Matter
+Settings → Device Library → Switches → Manage switch recipes → Matter lists locally discovered Home Assistant Matter
 event entities and offline model references. The integration uses Home Assistant's
 existing event entities and their advertised event_types, not the Matter server
 WebSocket. Bridged Matter devices may also be listed; these are not necessarily

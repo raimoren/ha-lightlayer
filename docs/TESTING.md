@@ -1,17 +1,17 @@
-# Beta acceptance and compatibility
+# Acceptance and compatibility
 
-**RC1:** Use [the dedicated RC1 acceptance record](RC1_ACCEPTANCE.md) for the current gate. The notes below are historical or detailed reusable procedures, not evidence that RC1 has passed live hardware checks.
+## LightLayer 1.1.0 RC11
 
+The [RC11 build](https://github.com/raimoren/ha-lightlayer/actions/runs/52217952888) passed automated checks. The local suite covered 663 Python tests, 29 Node suites, 21 focused Chromium workflows and a broad browser regression with simulated Home Assistant data.
 
-This package contains mocked Python tests and Chromium tests against simulated HA responses. These tests are valuable regressions, but they do not prove compatibility with HA internals, MQTT brokers, or physical devices. The initial compatibility target is HA 2026.12.0+. Do not claim support for previous releases without testing.
+| Check on a test controller | Expected result |
+| --- | --- |
+| Choose Office, then Custom. Set named periods, go back and return. | Values survive navigation and appear in the first saved light. |
+| Set a color bulb to 25% and 80%, then turn it off. | The fill follows reported brightness and hue. Off is grey. |
+| Find a model in Device Library and connect a physical device in the editor. | The library shows mappings and the picker shows available HA devices. |
+| Inspect an automation with a templated target. | Validation explains uncertainty without reporting a definite conflict. |
 
-## Candidate results
-
-LightLayer 1.0.0b9: 237 Python regression tests passed locally on Python 3.13, including the preview-domain setup guard and schema-v4 configuration restore. JavaScript syntax, translation catalog and package validation passed. GitHub Actions runs the complete Python suite on 3.13 and 3.14 and 11 independent Chromium workflows, including Czech, dashboard controls and light/dark desktop/mobile layouts. All three GitHub Actions jobs passed for the clean development candidate: Python 3.13, Python 3.14 and 11 Chromium workflows. The browser suite produced separate English and Czech screenshots with localized sample room names, both themes, and desktop/mobile layouts. See [Regression checks](https://github.com/raimoren/ha-lightlayer/actions/workflows/test.yml) for the actual results for each commit.
-
-These are mocked HA tests. Actual HA 2026.12, device combinations, live authorization and marketplace validation remain outstanding.
-
-LightLayer 1.0.0b10 adds the guided switch acceptance flow below. Python, browser and package results are tracked in the regression workflow; a successful simulated test is not a hardware compatibility claim.
+For a saved light, see [guided scenarios](CONTROLS.md#test-scenarios-for-110). Live checks can control real hardware. See [known issues](RELEASE_NOTES.md#known-issues) before testing presence or scenes. [RC1 acceptance](RC1_ACCEPTANCE.md) is a historical record.
 
 ## Run locally
 

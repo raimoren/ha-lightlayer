@@ -1,6 +1,6 @@
 # Tasmota learning wizard
 
-Open Settings → Switch library → Installed switches and open the review for a Tasmota
+Open Settings → Device Library → Switches → Manage switch recipes → Installed switches and open the review for a Tasmota
 device, or inspect a Tasmota device in a light's Switch section. LightLayer attempts to read the selected device
 automatically through native Tasmota MQTT discovery. It uses the MAC registered
 by HA and verifies the responding device before reading the current settings.

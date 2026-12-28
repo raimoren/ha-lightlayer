@@ -10,15 +10,40 @@
 
 [![Buy Me a Coffee — podpořte LightLayer](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://buymeacoffee.com/raimoren)
 
-LightLayer sjednocuje chytré žárovky, relé, vypínače a snímače do ovládaných světel Home Assistantu. Každé spravované světlo má jednu HA entitu. LightLayer nabízí ovládání z přehledu, stav ON/OFF, jas dle možností zařízení, světelné režimy, automatizaci pohybem/přítomností a volitelnou kartu pro domácnost. Rozhraní podporuje češtinu i angličtinu a světlý/tmavý motiv.
+Máte na stropě tři chytré žárovky a ve zdi vypínač s relé? V LightLayeru je můžete spojit do jediného světla v Home Assistantu. Jedním stiskem rozsvítíte, dvojklikem spustíte automatizaci závěsu a v noci může pohybové čidlo rozsvítit jen na pár procent.
 
-**[LightLayer 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) je nejnovější stabilní verze.** Tato komunitní integrace vyžaduje Home Assistant 2026.12.0 nebo novější. Než přidáte další světla, vyzkoušejte si ovládání jednoho z nich se svými zařízeními. Projekt používá licenci [Apache 2.0](../LICENSE). Viz [NOTICE](../NOTICE) a [informace o licencích a závislostech](LICENSING.md).
+**Home Assistant 2026.12.0 nebo novější** · čeština a angličtina · [Apache 2.0](../LICENSE) · [Licence a závislosti](LICENSING.md)
 
-**1.1.0 RC11** je dostupná jako [předběžná verze](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc11).
+| Verze | Kdy ji zvolit |
+| --- | --- |
+| [Stabilní 1.0.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) | Pro běžný provoz ponechte v Marketplace vypnuté **Pre-release**. [Návod pro 1.0.1](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1/docs/README.cs.md) |
+| [1.1.0 RC11](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc11) | K vyzkoušení novinek zapněte **Pre-release** a vyberte `v1.1.0rc11`. Předem si přečtěte [známé chyby](RELEASE_NOTES.md#known-issues). |
 
-![Přehled osvětlení — simulovaná data](screenshots/overview-cs.webp)
+## Co najdete ve verzi 1.1.0
 
-[Tmavý motiv](screenshots/overview-dark-cs.webp) · [Mobilní (světlý motiv)](screenshots/overview-mobile-cs.webp) · [Mobilní (tmavý motiv)](screenshots/overview-dark-mobile-cs.webp)
+Snímky obrazovky ukazují RC11 s ukázkovými zařízeními.
+
+![Přehled šesti světel v kuchyni a obývacím pokoji](screenshots/overview-dark-cs.webp)
+
+[Světlý motiv](screenshots/overview-cs.webp) · [Mobil ve světlém motivu](screenshots/overview-mobile-cs.webp) · [Mobil v tmavém motivu](screenshots/overview-dark-mobile-cs.webp)
+
+- **Přehled** umožňuje sbalit místnosti a přetáhnout místnosti i světla za úchyt. Prohlížeč si u každého seskupení zapamatuje rozložení.
+- **Světla** zobrazují jas výplní žárovky. Šedá znamená zhasnuto, žlutá běžné světlo. U barevného světla se zobrazí hlášený odstín. Jas rozsvíceného stmívatelného světla změníte tažením po žárovce.
+- **Scény** mohou platit pro celý byt, místnosti i vybraná světla. Přetažením určíte, která scéna má při překryvu přednost. [Příklad s projektorem](CONTROLS.cs.md)
+- **Nastavení → Entity LightLayeru** spravuje entity vytvořené integrací. Viditelnost původních fyzických zařízení se nastavuje zvlášť.
+
+## První spuštění v RC11
+
+1. V průvodci vyberte zálohu JSON nebo začněte s novým nastavením. Průvodce lze znovu otevřít přes **Nastavení → Průvodce nastavením**.
+2. Vyberte viditelnost fyzických entit a způsob aktualizace předvoleb vypínačů. Než vše vyzkoušíte, ponechte původní entity viditelné.
+3. Na stránce **První světelný profil** vyberte předvolbu místnosti. Pro úpravy zvolte **Vlastní**. Hodnoty z předvolby vám zůstanou jako výchozí. Můžete také vybrat existující sdílené schéma.
+4. Vyberte časový základ, nastavte jas a teplotu světla a vyzkoušejte náhled přechodů. Pro opakované použití vyplňte jméno nového sdíleného schématu. Dokončete přidání světla a uložte ho.
+
+![Předvolba Pracovna s hodnotami pro den, večer a noc](screenshots/setup-scheme-cs.webp)
+
+V **Nastavení → Knihovna zařízení** najdete podporované modely a vlastní mapování. Pro připojení konkrétní žárovky použijte v editoru světla **Vybrat z Home Assistantu**. Návrh napájecího relé vždy porovnejte se skutečným zapojením.
+
+![Vyhledání modelu IKEA podle jeho označení](screenshots/device-library-cs.webp)
 
 ## Instalace a aktualizace přes Marketplace
 

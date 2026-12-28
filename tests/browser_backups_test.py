@@ -38,6 +38,26 @@ with sync_playwright() as pw:
     payload = json.loads(download.path().read_text())
     assert download.suggested_filename == 'lightlayer-backup-demo1234.json'
     assert payload['controller_backup']==1 and payload['room_scenes']==[]
+    mapped=page.evaluate('''backup=>{
+      const panel=document.querySelector('lightlayer-panel');
+      panel._areas=[{id:'desk',name:'Desk'},{id:'living',name:'Living'}];
+      backup.room_scenes=[{name:'Cinema',scope:['area:old','light:office']},
+        {name:'Reading',favorites:['favorite']},{name:'Legacy',scope:'area:old'}];
+      const preview={full_revision:'1',existing_keys:[],lights:[]};
+      const root=document.createElement('div');
+      root.innerHTML=panel._restoreOptions({backup,preview});
+      const ids=[...root.querySelectorAll('[data-restore-area]')].map(e=>e.dataset.restoreArea);
+      const failures=[];
+      for(const to of ['','desk']){
+        try{panel._restoreMapped(backup,new Map(),new Map([['old','desk'],['favorite',to]]))}
+        catch(e){failures.push(e.message)}
+      }
+      const result=panel._restoreMapped(backup,new Map(),new Map([['old','desk'],['favorite','living']]));
+      return [ids,failures.length,result.room_scenes,backup.room_scenes[0].scope]
+    }''',payload)
+    assert mapped[:2]==[['old','favorite'],2]
+    assert mapped[2][0]['scope']==['area:desk','light:office'] and mapped[3]==['area:old','light:office']
+    assert mapped[2][1]['favorites']==['living'] and mapped[2][2]['scope']=='area:desk'
     assert 'initial_setup' in payload and 'overview' in payload and 'switch_presets' in payload
     assert payload['schema_version'] == 4 and payload['managed_lights'] == entry['managed_lights']
     assert payload['visibility_policy'] == entry['visibility_policy']

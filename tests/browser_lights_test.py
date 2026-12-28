@@ -126,6 +126,7 @@ with sync_playwright() as pw:
     page.locator('#scene-bulbs-a summary').click()
     page.locator('[data-plan-bulb] [data-plan-field=rgb]').first.fill('#2244ff')
     page.locator('#scene-automation summary').click()
+    page.locator('[data-plan-field=expose_switch]').check()
     source=page.locator('[data-plan-field=source]')
     source.fill('switch.projector')
     source.press('Tab')
@@ -134,6 +135,7 @@ with sync_playwright() as pw:
     page.locator('[data-scene-op=save]').click()
     page.wait_for_function("calls.some(c=>c.operation==='save'&&c.scene?.name==='Cinema')")
     draft=page.evaluate("calls.filter(c=>c.operation==='save').at(-1).scene")
+    assert draft['expose_switch'] is True
     assert draft['targets']['a']['outputs']['light.a']['rgb']=='#2244ff'
     assert draft['targets']['b']['mode']=='off'
     assert 'priority' not in draft and draft['scope']=='custom'

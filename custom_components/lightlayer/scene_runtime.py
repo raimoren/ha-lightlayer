@@ -55,6 +55,7 @@ class SceneRuntime:
         previous_scenes = self.scenes
         rows = self.entry.options.get('room_scenes', self.entry.data.get('room_scenes', []))
         self.scenes = {s['id']: s for s in rows if 'targets' in s}
+        self.pending_restore.intersection_update(self.scenes)
         changed = False
         for sid, run in self.runs.items():
             priority = self.scenes.get(sid, {}).get('priority', 50)
@@ -87,7 +88,6 @@ class SceneRuntime:
                     self.pending_restore.add(sid)
         self.initialized = True
         self._restore_ready()
-        self.notify()
 
     def _restore_ready(self):
         # Higher-priority requests first so a lower-priority scene cannot flash.
@@ -109,6 +109,7 @@ class SceneRuntime:
                 finally:
                     self.restoring = False
         self._remember()
+        self.notify()
 
     def _remember(self):
         history = journal(self.hass, self.entry.entry_id)
@@ -209,6 +210,26 @@ class SceneRuntime:
                     priority=run.scene.get('priority',50),override=run.override)
         return result
 
+    def status(self, sid):
+        if sid in self.winners.values():
+            return 'active'
+        if sid in self.runs or sid in self.pending_restore:
+            return 'waiting'
+        return 'idle'
+
+    def command(self, sid, action):
+        # The target is always a single native scene on this controller.
+        if sid not in self.scenes or runtime(self.hass, self.entry.entry_id) is not self:
+            raise ValueError('Scene no longer exists')
+        requested = self.status(sid) != 'idle'
+        if action == 'deactivate' or (action == 'toggle' and requested):
+            self.stop('ha_scene', sid)
+        elif action in ('activate', 'toggle'):
+            if not requested:
+                self.start(sid, 'ha_scene')
+        else:
+            raise ValueError('Unknown scene action')
+
     def start(self,sid,reason,*,override=False,available_only=False):
         scene = self.scenes.get(sid)
         if not scene:
@@ -275,6 +296,7 @@ class SceneRuntime:
             self.runs.clear()
         elif not self.runs.pop(sid,None):
             self._remember()
+            self.notify()
             return
         self.reconcile(previous,reason,exclude)
 

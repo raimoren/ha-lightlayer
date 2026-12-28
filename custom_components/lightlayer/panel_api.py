@@ -2828,6 +2828,9 @@ async def ws_import_backup(hass, connection, msg):
         option_updates = {}
         if full:
             option_updates.update(controller_backup.extra_settings(backup, merged))
+            for room in set(controller_backup.scene_rooms(option_updates['room_scenes'])):
+                if ar.async_get(hass).async_get_area(room) is None:
+                    raise ValueError(f'Scene room no longer exists: {room}')
             option_updates['light_presets'] = backup.get('light_presets', [])
             option_updates['scene_version'] = uuid4().hex
             if backup.get('home_mode') not in HOME_MODES:

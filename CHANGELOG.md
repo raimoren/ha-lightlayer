@@ -2,6 +2,9 @@
 
 ## 1.1.1 (unreleased)
 
+- Show the same light fill under fade-in and fade-out curves as under the brightness curve.
+- Activate, stop or toggle individual LightLayer scenes in Home Assistant. Persistent scenes can expose a switch with active, waiting and idle status.
+- Map missing rooms referenced only by scene scopes or favorites during a full restore. Conflicting scene room mappings are rejected.
 - Preview brightness and approximate white tones under the schedule curves. Enable color control to set RGB colors at individual points.
 - Edit individual sunrise and sunset offsets on the schedule chart and change the time basis of an existing scheme. Solar previews use the Home Assistant location and time zone.
 - Preserve manual scene cancellation across outages. Allow optional restoration of active automatic held scenes without replaying start actions.

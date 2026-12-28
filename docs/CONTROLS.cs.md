@@ -206,6 +206,20 @@ Od verze 1.1.1 můžete u každého bodu vybrat pevný čas, východ nebo západ
 
 Časový základ můžete změnit i u existujícího schématu. Převod na pevný čas uloží časy z náhledu po potvrzení schématu. Při přepnutí zpět před uložením se obnoví původní vazby. U schématu podle osvětlení graf ukazuje záložní časy. Pojmenovaná období mají přednost před snímačem. Přechody mají vlastní společnou stupnici v sekundách. Přetažením upravíte délku rozsvícení a zhasnutí. Změny se projeví až po uložení schématu nebo světla.
 
+## Ovládání jednotlivých scén z Home Assistantu
+
+V automatizaci vyberte jako cíl akce entitu konkrétní scény LightLayer. Akce **lightlayer.activate_scene** scénu spustí, **lightlayer.deactivate_scene** ji ukončí a **lightlayer.toggle_scene** ji přepne. Pro ukončení Kina bez přerušení Čtení použijte skutečné ID entity Kina ze své instalace.
+
+```yaml
+action: lightlayer.deactivate_scene
+target:
+  entity_id: scene.lightlayer_kino
+```
+
+V nastavení automatizace scény můžete vytvořit i vypínač. Tato volba se zobrazí u všech režimů kromě jednorázového použití. Vypínač je zapnutý, pokud scéna ovládá alespoň jedno světlo. Atribut **scene_status** rozlišuje aktivní scénu (**active**), čekající požadavek (**waiting**) a neaktivní scénu (**idle**). Vypnutí nebo přepnutí čekající scény zruší její požadavek. Opakované zapnutí neprodlouží časovač. Platí nastavené priority a způsob ukončení scény.
+
+Při úplné obnově zálohy vyberte náhradní místnosti i pro scény a oblíbené položky. Pokud by sloučení místností změnilo rozsah scény, vyberte pro každou jinou místnost. Chybějící místnost můžete nejdřív vytvořit v HA a znovu otevřít náhled.
+
 ## Obnova scén
 
 Ručně ukončená scéna se při výpadku projektoru znovu nespustí, dokud projektor neoznámí jiný stav a potom znovu aktivní stav. Obnovení dříve aktivní automatické scény po restartu je volitelné pro trvale držené scény. Při obnovení se neopakuje spouštěcí automatizace.

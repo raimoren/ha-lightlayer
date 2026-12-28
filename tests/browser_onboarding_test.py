@@ -100,11 +100,16 @@ with sync_playwright() as pw:
     assert len(times(fields))==6 and '23:58' not in times(fields)
     page.locator('[data-action=basic-schedule]').click()
     fade=page.locator('[data-fade-key=fade_out] button')
+    def fill(key):
+        return page.locator(f'[data-fade-key={key}] .ll-fill').evaluate('e=>[e.style.clipPath,getComputedStyle(e).backgroundImage]')
+    assert '40% 0' in fill('fade_in')[0] and 'linear-gradient' in fill('fade_in')[1]
     fade.press('ArrowRight')
+    assert '14% 100%' in fill('fade_out')[0]
     assert page.evaluate('panel._starter().fade_out')==0.7
     fade_plot=page.locator('[data-fade-key=fade_out]')
     fade_plot.click(position={'x':round(fade_plot.bounding_box()['width']/2),'y':35})
     assert page.evaluate('panel._starter().fade_out')==2.5
+    assert '50% 100%' in fill('fade_out')[0]
     assert page.locator('[data-start-key=fade_out]').input_value()=='2.5'
     mode=page.locator('[data-start-key=schedule_mode]')
     # Controller in Prague, browser in UTC. No sun.sun entity is supplied.

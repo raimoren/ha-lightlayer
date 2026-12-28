@@ -1,5 +1,11 @@
 /* LightLayer panel styles, kept separate to reduce the entry module size. */
 export const STYLES = `
+.ll-interpolation{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:12px 0}
+.ll-interpolation>div{display:inline-flex;max-width:100%;border:1px solid var(--lightlayer-line);border-radius:10px;overflow:hidden}
+.ll-interpolation .btn{min-height:40px;padding:6px 14px;border:0;border-radius:0;background:transparent}
+.ll-interpolation .btn[aria-pressed=true]{color:var(--primary-text-color);font-weight:700;background:color-mix(in srgb,var(--primary-color,#03a9f4) 20%,transparent);box-shadow:inset 0 -3px var(--primary-color,#03a9f4)}
+.ll-interpolation .btn:focus-visible{outline-offset:-3px}
+.ll-interpolation small{flex:1 1 270px;margin:0}
 .ll-week{display:grid;gap:8px;margin:0 0 16px;min-width:0}
 .ll-week .inline{flex-wrap:wrap;gap:6px}
 .ll-week .ll-schedule{display:grid;gap:3px;text-align:left;border-left:4px solid var(--tab-color);overflow-wrap:anywhere;white-space:normal;max-width:100%}

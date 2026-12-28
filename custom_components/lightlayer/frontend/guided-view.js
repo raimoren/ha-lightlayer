@@ -14,7 +14,7 @@ export function guidedView(esc){return {
         o.keys=keys;b.view=null;this._render();
       })}
       <p>${btn('preview',this._html("Preview view"))}</p>
-      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.0</code></p>`}
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.1rc1</code></p>`}
       ${b.view?`<section id="view-review">
         <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
         <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
@@ -74,7 +74,7 @@ export function guidedView(esc){return {
     try{
       const result=await this._ws('dashboard_view',{entry_id:b.id,operation:op,options,...(write?{dashboard,confirmed:true,preview:undo?b.receipt.view:b.view}:{})});
       if(result.registered&&!customElements.get('lightlayer-household-card')){
-        try{await import('./household-card.js?v=1.1.0');}catch{/* Export remains usable. */}
+        try{await import('./household-card.js?v=1.1.1rc1');}catch{/* Export remains usable. */}
       }
       if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
       if(write)b.view=null;
@@ -124,7 +124,7 @@ export function guidedView(esc){return {
     if(a.preset!=='custom')return start+`<p>${this._html("Use this preset as shown or choose Custom to adjust it.")}</p>`+this._schedulePreview(a)+hint;
     return `${start}
       <h3>1 · ${this._html("Schedule settings")}</h3>
-      <div class="grid">${named?'':field('schedule_mode')}${field('profile_apply_mode')}${field('set_color_temperature')}</div>
+      <div class="grid">${named?this._timeBasis(a,'starter'):field('schedule_mode')}${field('profile_apply_mode')}${field('set_color_temperature')}</div>
       ${this._luxFields(a,'starter')}
       ${!named&&a.schedule_mode.startsWith('sun')?`<p class="hint">${this._html("Clock times are also used as fallback when the sun entity is unavailable.")}</p>`:''}
       <h3>2 · ${this._html("Brightness and temperature")}</h3>
@@ -333,7 +333,7 @@ export function guidedView(esc){return {
     const target=button.closest('.named-schedule').querySelector('[data-effective-preview]');
     button.disabled=true;
     try{
-      const data=await this._ws('effective_day',{entry_id:this._entryId,weekday:Number(button.dataset.day),schedule:JSON.parse(button.dataset.plan)});
+      const data=await this._ws('effective_day',{...(this._previewCalendar?{date:this._previewCalendar.days[2].date}:{}),entry_id:this._entryId,weekday:Number(button.dataset.day),schedule:JSON.parse(button.dataset.plan)});
       if(!target.isConnected)return;
       const bulbs=button.dataset.bulbs==='1',x=t=>30+t/data.seconds*600;
       const label=r=>[r.name,bulbs?r.brightness+'%':'',bulbs?r.kelvin+' K':'',r.fallback?this._t("Fallback time"):''].filter(Boolean).join(' · ');

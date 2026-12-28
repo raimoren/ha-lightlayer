@@ -26,6 +26,15 @@ def references(backup):
             for eid in walk(backup.get(field))}
 
 
+def scene_rooms(scenes):
+    for scene in scenes:
+        yield from scene.get('favorites', [])
+        scope = scene.get('scope', 'custom')
+        for token in scope if isinstance(scope, list) else [scope]:
+            if token.startswith('area:'):
+                yield token[5:]
+
+
 def revision(data):
     # Include sections outside the light editor's optimistic concurrency token.
     return sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()

@@ -26,7 +26,9 @@ Choose **Custom** in the setup guide or light editor, or edit a shared scheme un
 
 - Select a point to enter precise values or drag it horizontally to move both tracks in time. Drag vertically to change just the selected value. The fields below the chart follow time order. Moving a point across pages opens its new page. Brightness starts at 1%. Turning off is a separate action.
 - Select an empty spot or **+ Add point** to enter a time to the minute. The first addition converts the three fixed periods into named periods. New periods apply every day. Review weekdays and categories in the schedule designer. Existing periods retain their weekdays.
-- For a three-period sensor or sun scheme the graphs show fallback times. Choose **Customize periods** for additional clock or solar points. This changes how the schedule is evaluated. Named periods take precedence over the sensor.
+- The filled area shows brightness and approximate white temperature. Enable **Control colors**, then open a point and choose a color. Clear **Point color** to return to the white settings. Turning off color control preserves the saved colors. RGB-capable bulbs use the selected color instead of Kelvin. Other bulbs use supported white settings. Smooth interpolation blends adjacent RGB points. White and RGB modes switch at the next point.
+- Starting with 1.1.1, the chart uses the date and time zone of Home Assistant. Place a point on the chart and select Clock time, Sunrise or Sunset. Enter an offset such as +1:10 or -0:30 (up to three hours either way). Dragging a solar point changes its offset. The stored clock time is used if the event cannot be calculated, for example during polar day.
+- Change **Time basis** even after adding periods. Switching to clock times freezes the preview times. Switching back in the same draft restores the anchors. For a saved clock-only scheme the editor proposes sunrise for Day and sunset for Evening. Review individual anchors and weekday assignments before saving. Illuminance schedules still show fallback times. Named periods take precedence over the illuminance sensor.
 - Choose fixed values or smooth interpolation. The graph shows the requested settings. Individual bulbs can have narrower limits.
 
 ![Fade in and fade out on a shared scale in seconds](screenshots/fade-editor.webp)
@@ -35,7 +37,7 @@ Drag a fade endpoint or change the duration below it. The two graphs share a sca
 
 ### Named periods
 
-Open Lighting schemes (or a light's Custom scheme) → Customize periods. LightLayer supports up to 1,440 named periods per scheme, each with a clock time or sunrise/sunset offset (-180 to +180 minutes), a fallback clock time, weekday checkboxes, brightness and Kelvin. Each start lasts until the next start across midnight. At least one period must start on each weekday; names and identical starts must be distinct. Actual solar timing uses HA's location/date. If unavailable, the configured clock fallback is used. The chart previews fallback times rather than calculating astronomy in the browser. Actual effective period is shown in live status. Overlapping solar/clock starts are resolved deterministically in configured order.
+Open Lighting schemes (or a light's Custom scheme) → Customize periods. LightLayer supports up to 1,440 named periods per scheme, each with a clock time or sunrise/sunset offset (-180 to +180 minutes), a fallback clock time, weekday checkboxes, brightness and Kelvin. Each start lasts until the next start across midnight. At least one period must start on each weekday; names and identical starts must be distinct. Actual solar timing uses HA's location/date. If unavailable, the configured clock fallback is used. The chart uses solar events calculated by HA even when sun.sun is missing. Actual effective period is shown in live status. Overlapping solar/clock starts are resolved deterministically in configured order.
 
 Choose fixed values or linear interpolation. Enable Update while ON for ongoing adjustment; otherwise the curve is sampled at switch-on. Each period retains a Day/Evening/Night category so existing conditions still work. An explicit Apply lighting period action selects the first matching named period in that category (or the basic value if no match). Special home modes can still be handled by Shared behaviors; there is no automatic mode-to-scheme assignment yet.
 
@@ -152,3 +154,21 @@ When Home Assistant reports a known device with an untested firmware for a learn
 ### Library recipe links (b28)
 
 Applying a verified learned or bundled recipe records its identity and revision for that physical input group. Existing lights keep their working mappings until a recipe is explicitly linked or a reviewed change is applied. Ask before updating is the default; Custom keeps the adopted mapping independent of the library. Automatic checks run when the admin overview or library is opened and only adopt an exact device/firmware, unchanged, non-destructive mapping with no explicit rule conversion. A successful update reloads the controller. Missing library entries leave the current mapping intact and can be re-linked by applying another preset. Timing and existing rule actions remain local to each light. IKEA BILRESA E2489 and E2490 are also searchable in the Zigbee2MQTT capability tab; Matter controls require native event learning.
+
+## Control one scene from Home Assistant
+
+Choose a LightLayer scene entity as the target of **lightlayer.activate_scene**, **lightlayer.deactivate_scene** or **lightlayer.toggle_scene**. The entity identifies the controller and scene. For example, to end Cinema without stopping Reading, use the actual entity ID from Home Assistant.
+
+```yaml
+action: lightlayer.deactivate_scene
+target:
+  entity_id: scene.lightlayer_cinema
+```
+
+In **Scenes → Scene automation**, enable **Expose a scene switch in Home Assistant** for any duration except Apply once. The switch is on only while the scene controls at least one light. Check the **scene_status** attribute for **active**, **waiting** or **idle**. Turning off or toggling a waiting scene cancels its request. Repeated activation preserves the current timer. A higher-priority scene can block a new request. Ending a scene respects its finish setting and other active scenes. Native scene activation and the selector remain available.
+
+During a full backup restore, map missing rooms listed with scene names, including favorite rooms. Keep mapped rooms distinct if a scene relies on them. If a replacement room is missing, create it in Home Assistant and reopen the preview.
+
+## Scene recovery
+
+Scene sources normally require a confirmed change into the selected state. An outage alone does not reset manual cancellation. A scene can also match when linked. Opt-in restoration resumes a previously active automatic **Keep active** scene after restart if its source still matches. It does not replay start automations. Timed scenes are not restored.

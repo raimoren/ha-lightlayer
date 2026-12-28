@@ -12,13 +12,27 @@ class ActivityJournal:
     def __init__(self, hass, entry_id):
         self.store = Store(hass, 1, f'{DOMAIN}.activity.{entry_id}', private=True, atomic_writes=True)
         self.events = deque(maxlen=500)
+        self.resume_scenes = {}
 
     async def load(self):
         data = await self.store.async_load() or {}
         self.events.extend(data.get('events', [])[-500:])
+        if isinstance(data.get('resume_scenes'), dict):
+            self.resume_scenes = data['resume_scenes']
 
     def snapshot(self):
-        return {'events': list(self.events)}
+        result = {'events': list(self.events)}
+        if self.resume_scenes:
+            result['resume_scenes'] = dict(self.resume_scenes)
+        return result
+
+    def remember_scenes(self, scenes):
+        if scenes != self.resume_scenes:
+            self.resume_scenes = scenes
+            try:
+                self.store.async_delay_save(self.snapshot, 1)
+            except Exception:
+                _LOGGER.warning("Unable to persist active scene state", exc_info=True)
 
     def append(self, item):
         self.events.append(item)

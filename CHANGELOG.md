@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.1rc1
+
+- Regulate brightness toward a lux target while lights are on, with configurable limits and sensor freshness checks.
+- Start from twelve editable scene presets. Capture a single light, favorite and activate HA scenes or copy readable managed outputs into an independent scene.
+- Place points by daylight percentage and preview overlaps on a chosen date. Blend optional winter and summer brightness and white temperature by day length.
+- Show the same light fill under fade-in and fade-out curves as under the brightness curve.
+- Activate, stop or toggle individual LightLayer scenes in Home Assistant. Persistent scenes can expose a switch with active, waiting and idle status.
+- Map missing rooms referenced only by scene scopes or favorites during a full restore. Conflicting scene room mappings are rejected.
+- Preview brightness and approximate white tones under the schedule curves. Enable color control to set RGB colors at individual points.
+- Edit individual sunrise and sunset offsets on the schedule chart and change the time basis of an existing scheme. Solar previews use the Home Assistant location and time zone.
+- Preserve manual scene cancellation across outages. Allow optional restoration of active automatic held scenes without replaying start actions.
+
 ## 1.1.0
 
 - Edit brightness and white temperature on a shared timeline. Add points to the minute, drag them to new times and adjust fade durations directly on the charts. The fields below follow each point in time order, including across pages.

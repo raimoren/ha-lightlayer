@@ -420,6 +420,21 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }
     this._render();
   },
+  _luxControl(v){
+    if(v.profile_apply_mode!=='continuous')return '';
+    const c=v.lux_control||{},ids=Object.keys(this._hass?.states||{}).filter(id=>id.startsWith('sensor.')&&this._hass.states[id].attributes?.device_class==='illuminance').sort();
+    if(c.sensor&&!ids.includes(c.sensor))ids.unshift(c.sensor);
+    return `<details id="lux-feedback" ${c.sensor?'open':''}><summary>${this._html("Target illuminance")}</summary>
+      <p class="hint">${this._html("Adjusts only lights already on, once per minute with fresh readings. Leave the sensor empty to disable. Set the contribution to zero if unknown.")}</p>
+      <div class="grid"><label class="field">${this._html("Illuminance sensor")}<select data-feedback="sensor"><option value="">—</option>
+      ${ids.map(id=>`<option value="${esc(id)}" ${id===c.sensor?'selected':''}>${esc(id)}</option>`).join('')}</select></label>
+      ${c.sensor?[
+        ['target',this._t("Target (lx)"),300,1,100000],['band',this._t("Deadband (±lx)"),20,0,99999],
+        ['minimum',this._t("Minimum brightness (%)"),5,1,100],['maximum',this._t("Maximum brightness (%)"),100,1,100],
+        ['step',this._t("Maximum step (%)"),5,1,25],['fresh',this._t("Maximum reading age (s)"),180,10,3600],
+        ['contribution',this._t("Light contribution at 100% (lx)"),0,0,100000]
+      ].map(([k,label,value,min,max])=>`<label class="field">${esc(label)}<input type="number" min="${min}" max="${max}" data-feedback="${k}" value="${esc(c[k]??value)}"></label>`).join(''):''}</div></details>`;
+  },
   _luxFields(v,scope){
     if(v?.schedule_mode!=='illuminance'||v.schedule_periods?.length)return '';
     const sensors=Object.keys(this._hass?.states||{}).filter(id=>id.startsWith('sensor.')&&this._hass.states[id].attributes?.device_class==='illuminance').sort();
@@ -494,6 +509,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const v=d.targets[z.key],ids=z.lights||[],area=this._areaName(this._entry.entity_areas?.[z.key]);
       return `<div class="card" data-plan-zone="${esc(z.key)}">
         <label class="zone-check"><input type="checkbox" data-plan-target ${v?'checked':''}>${d.scope==='custom'?'':this._html("Customize")+' · '}${esc(z.name)} ${area?' · '+esc(area):''}</label>
+        ${v?button('capture-one',this._t("Capture this light"),z.key):''}
         ${v?settings(v,ids):''}
         ${v&&ids.length?`<details id="scene-bulbs-${esc(z.key)}"><summary>${this._html("Individual bulbs")}</summary>
         ${ids.map(id=>`<div data-plan-bulb="${esc(id)}"><label class="zone-check"><input type="checkbox" data-plan-override ${v.outputs[id]?'checked':''}>${esc(this._entityName(id))}</label>${v.outputs[id]?settings(v.outputs[id],[id]):''}</div>`).join('')}</details>`:''}</div>`;
@@ -506,14 +522,17 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         `<div class="card" data-plan-default><b>${this._html("Default for all lights in scope")}</b>${settings(d.default,scoped.flatMap(z=>z.lights||[]))}</div>`}
 
       <div class="inline">${button('capture',this._t("Capture current state"))}
-      ${select('preset',this._t("Starting preset"),[['','—'],['cinema','Cinema'],['relax','Relax'],['reading',this._t("Reading")],['gaming','Gaming'],['night',this._t("Night")]],d.preset||'')}</div>
+      ${select('preset',this._t("Starting preset"),[['','—'],...Object.entries(this._gallery()).map(([k,[name,b,kTemp]])=>[k,name+' · '+b+'% · '+kTemp+' K'])],d.preset||'')}</div>
+      ${this._gallerySummary(d,scoped)}
       ${zones}
       <div class="grid">${field('duration_mode',this._t("Scene duration"),[['once',this._t("Apply once")],['next',this._t("Until next action")],['timer',this._t("Temporary")],['hold',this._t("Keep active")]])}
       ${d.duration_mode==='timer'?`<label class="field">${this._html("Duration (s)")}<input type="number" min="1" max="86400" data-plan-field="seconds" value="${esc(d.seconds)}"></label>`:''}
       ${d.duration_mode!=='once'?field('finish',this._t("When the scene ends"),[['restore',this._t("Restore previous state")],['profile',this._t("Current lighting profile")],['off',this._t("Turn off")],['release',this._t("Leave unchanged")]]):''}</div>
       <details id="scene-automation" ${d.source||d.on_start||d.on_end?'open':''}><summary>${this._html("Scene automation")}</summary>
+      ${d.duration_mode!=='once'?`<label class="inline"><input type="checkbox" data-plan-field="expose_switch" ${d.expose_switch?'checked':''}>${this._html("Expose a scene switch in Home Assistant")}</label>`:''}
       <p class="hint">${this._html("Start when the entity enters this state. Stop when it leaves. Unknown and unavailable states are ignored.")}</p>
-      <div class="grid">${entity('source',this._t("Follow entity"))}<label class="field">${this._html("Active state")}<input data-plan-field="match" value="${esc(d.match)}"></label>
+      <div class="grid">${entity('source',this._t("Follow entity"))}
+      ${field('source_mode',this._t("Activation"),[['edge',this._t("On entering the state")],['follow',this._t("Also match when linked")],['restore',this._t("Also restore active held scenes after restart")]])}<label class="field">${this._html("Active state")}<input data-plan-field="match" value="${esc(d.match)}"></label>
       ${entity('on_start',this._t("Automation on start"),'automation')}${entity('on_end',this._t("Automation on end"),'automation')}</div>
       <p class="hint">lightlayer_scene_changed · started / ended</p></details>`;
   },
@@ -532,6 +551,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       else next=next.filter(v=>v!=='all');
       if(!next.length){d.scope='custom';d.targets={};}
       else d.scope=next.includes('all')?'all':next;
+      if(d.preset&&d.scope!=='custom'){
+        for(const zone of this._zones)if(this._inSceneScope(zone,d.scope))d.targets[zone.key]??=this._sceneDefaults(zone);
+      }
       this._sceneResult=null;this._render();
     },{bulk:false});
     return `<div class="field">${scope}
@@ -546,25 +568,139 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(Array.isArray(scope))return scope.includes('light:'+z.key)||scope.includes('area:'+this._entry.entity_areas?.[z.key]);
     return scope==='custom'||scope==='all'||scope==='area:'+this._entry.entity_areas?.[z.key];
   },
-  _sceneDefaults(zone){
-    const [brightness,kelvin]=({cinema:[15,2200],relax:[35,2700],reading:[90,4000],gaming:[45,3500],night:[5,2000]})[this._sceneEdit.preset]||[60,3000];
-    const white=zone.lights?.some(id=>this._hass.states[id]?.attributes?.supported_color_modes?.includes('color_temp'));
-    return {mode:white?'white':'on',brightness,kelvin,fade:1,outputs:{}};
+  _gallery(){
+    // Label, brightness, white fallback and optional accent color.
+    return {
+      cinema:[this._t("Cinema"),15,2200,'#6846a8'],reading:[this._t("Reading"),90,4000],
+      relax:[this._t("Relax"),35,2700],dinner:[this._t("Dinner"),55,2700],
+      night:[this._t("Night"),5,2000],cleaning:[this._t("Cleaning"),100,5000],
+      work:[this._t("Work"),95,4500],gaming:[this._t("Gaming"),45,3500,'#367aff'],
+      evening:[this._t("Evening"),40,2400],romantic:[this._t("Romantic"),20,2100,'#ff496a'],
+      sunrise:[this._t("Sunrise"),65,2900,'#ff9147'],party:[this._t("Party"),80,4000,'#da42ff']
+    };
   },
-  _sceneCapture(d){
+  _sceneDefaults(zone){
+    const preset=Object.hasOwn(this._gallery(),this._sceneEdit.preset)?this._sceneEdit.preset:'';
+    const [,brightness,kelvin,rgb]=this._gallery()[preset]||['',60,3000];
+    const lights=zone.lights||[],outputs={};
+    const attrs=id=>this._hass.states[id]?.attributes||{};
+    const modes=id=>attrs(id).supported_color_modes||[];
+    const white=lights.some(id=>modes(id).includes('color_temp'));
+    const base={mode:white?'white':'on',brightness,kelvin,fade:1,outputs};
+    if(!preset)return base;
+    for(const id of lights){
+      const role=zone.per_light?.[id]?.role||'';
+      const accent=/accent|ambient|indirect|dekor|ambientní/i.test(role);
+      const color=rgb&&modes(id).some(m=>['rgb','rgbw','rgbww','xy','hs'].includes(m));
+      const dim=modes(id).some(m=>!['onoff','unknown'].includes(m));
+      const temp=modes(id).includes('color_temp');
+      const mode=color&&(!role||accent||!temp)?'rgb':temp?'white':'on';
+      const k=Math.max(attrs(id).min_color_temp_kelvin||1800,Math.min(attrs(id).max_color_temp_kelvin||10000,kelvin));
+      const level=accent&&['reading','work','cleaning'].includes(preset)?Math.round(brightness/2):brightness;
+      if(mode!==base.mode||level!==brightness||k!==kelvin||!dim){
+        outputs[id]={mode,brightness:dim?level:100,kelvin:k,fade:1,...(mode==='rgb'?{rgb}:{})};
+      }
+    }
+    return base;
+  },
+  _gallerySummary(d,scoped){
+    if(!Object.hasOwn(this._gallery(),d.preset))return '';
+    const rows=[];
+    for(const z of scoped){
+      const v=d.targets[z.key]||(d.scope!=='custom'?d.default:null);
+      if(!v)continue;
+      for(const id of z.lights?.length?z.lights:z.relay_outputs||[]){
+        const row=v.outputs?.[id]||v,role=z.per_light?.[id]?.role;
+        const modes=this._hass.states[id]?.attributes?.supported_color_modes||[];
+        const level=modes.some(m=>!['onoff','unknown'].includes(m))?row.brightness+'%':this._t("On/off only");
+        const value=row.mode==='rgb'?row.rgb:row.mode==='white'?row.kelvin+' K':row.mode==='on'?this._t('On'):row.mode;
+        rows.push(`<li>${esc([this._entityName(id),role,level,value].filter(Boolean).join(' · '))}</li>`);
+      }
+    }
+    return `<p class="hint">${this._html("Draft only. Color falls back to white or on/off. Check individual bulbs before saving.")}</p><ul>${rows.join('')}</ul>`;
+  },
+  _externalScenes(){
+    return Object.entries(this._hass.states).filter(([id,s])=>id.startsWith('scene.')&&
+      this._entityMeta?.[id]?.platform!=='lightlayer'&&!(s.attributes?.controller_id&&s.attributes?.scene_id));
+  },
+  _sceneStars(){
+    const key='ll.sceneStars.'+this._entryId+'.'+(this._hass.user?.id||'');
+    try{
+      const data=JSON.parse(localStorage.getItem(key)||'[]');
+      return {key,ids:new Set(Array.isArray(data)?data:[])};
+    }catch{return {key,ids:new Set(this._sessionStars?.get(key)||[])};}
+  },
+  _sceneBrowser(button){
+    const scenes=this._externalScenes();
+    if(!scenes.length)return '';
+    const {ids}=this._sceneStars();
+    scenes.sort(([a],[b])=>Number(ids.has(b))-Number(ids.has(a))||this._entityName(a).localeCompare(this._entityName(b)));
+    return `<details id="external-scenes" ${this._browseScenes?'open':''}><summary>${this._html("Scenes in Home Assistant")} · ${scenes.length}</summary>
+      <p class="hint">${this._html("Direct activation uses the entire HA scene outside LightLayer priority rules. A copy includes only known managed outputs and follows LightLayer priorities. Favorites stay in this browser.")}</p>
+      ${scenes.map(([id,state])=>`<div class="row"><div class="grow">${esc(this._entityName(id))}<div class="meta">${esc(id)}</div></div>
+        <div class="inline">${button('star',ids.has(id)?this._t("★ Favorite"):this._t("☆ Favorite"),id)}
+        ${button('copy-ha',this._t("Editable copy"),id)}
+        ${state.state==='unavailable'?this._html("Unavailable"):button('activate-ha',this._t("Activate in HA"),id)}</div></div>`).join('')}</details>`;
+  },
+  async _externalSceneAction(op,id){
+    const entry=this._entryId,state=this._externalScenes().find(([key])=>key===id)?.[1];
+    if(!state)return;
+    this._browseScenes=true;
+    if(op==='star'){
+      const {key,ids}=this._sceneStars();
+      if(ids.has(id))ids.delete(id);else ids.add(id);
+      try{localStorage.setItem(key,JSON.stringify([...ids]));}
+      catch{(this._sessionStars??=new Map()).set(key,[...ids]);}
+      return;
+    }
+    if(op==='activate-ha'){
+      if(state.state!=='unavailable'&&window.confirm(this._t("Activate the entire HA scene outside LightLayer priorities?")+' '+this._entityName(id)))
+        await this._hass.callService('scene','turn_on',{entity_id:id});
+      return;
+    }
+    const a=state.attributes||{};
+    let values=a.entities;
+    if(!values&&/^[a-zA-Z0-9_-]+$/.test(String(a.id||''))&&this._hass.callApi){
+      try{values=(await this._hass.callApi('GET','config/scene/config/'+a.id)).entities;}catch{/* External integrations may only expose activation. */}
+    }
+    if(entry!==this._entryId)return;
+    const draft={name:this._entityName(id).slice(0,60),scope:'custom',targets:{},duration_mode:'hold',
+      finish:'restore',seconds:900,source:'',match:'on',on_start:'',on_end:''};
+    const states={};
+    for(const [key,value] of Object.entries(values||{})){
+      const mode=typeof value==='string'?value:value?.state;
+      if(!['on','off'].includes(mode))continue;
+      const attrs=typeof value==='object'?{...value,...value.attributes}:{};
+      if(attrs.color_temp_kelvin)attrs.color_mode='color_temp';
+      if(!attrs.brightness&&attrs.brightness_pct)attrs.brightness=Math.round(attrs.brightness_pct*2.55);
+      states[key]={state:mode,attributes:attrs};
+    }
+    for(const zone of this._zones){
+      const ids=zone.lights?.length?zone.lights:zone.relay_outputs||[];
+      if(!ids.some(key=>states[key]))continue;
+      if(!zone.lights?.length&&ids.some(key=>states[key]?.state!==states[ids[0]]?.state))continue;
+      draft.targets[zone.key]={mode:'keep',brightness:100,kelvin:3000,fade:1,outputs:{}};
+    }
+    if(!Object.keys(draft.targets).length)throw new Error(this._t("No readable values for managed outputs. Activate the scene in HA, then capture the selected lights in a new scene."));
+    this._sceneCapture(draft,states);
+    this._sceneEdit=draft;
+    this._message=this._t("Review the copy. Only exposed on/off, brightness, white temperature, RGB and effects can be copied. Missing outputs are left unchanged.");
+  },
+  _sceneCapture(d,states=this._hass.states,selected=null){
+    d.preset='';
     for(const z of this._zones){
-      if(!this._inSceneScope(z,d.scope))continue;
+      if((selected&&z.key!==selected)||!this._inSceneScope(z,d.scope))continue;
       if(d.scope!=='custom')d.targets[z.key]??={...d.default,outputs:{}};
       const v=d.targets[z.key];
       if(!v)continue;
       for(const id of z.lights?.length?z.lights:z.relay_outputs||[]){
-        const s=this._hass.states[id],a=s?.attributes||{};
+        const s=states[id],a=s?.attributes||{};
         const value={captured:true,mode:s?.state==='off'?'off':s?.state==='on'?'on':'keep',fade:1,
-          brightness:Math.max(1,Math.round((a.brightness||255)*100/255)),kelvin:Math.max(1800,Math.min(10000,a.color_temp_kelvin||3000))};
+          brightness:Math.max(1,Math.min(100,Math.round((Number(a.brightness)||255)*100/255))),kelvin:Math.max(1800,Math.min(10000,Math.round(Number(a.color_temp_kelvin)||3000)))};
         if(value.mode==='on'){
-          if(a.effect&&a.effect_list?.includes(a.effect))Object.assign(value,{mode:'effect',effect:a.effect});
-          else if(a.color_mode==='color_temp')value.mode='white';
-          else if(a.rgb_color)Object.assign(value,{mode:'rgb',rgb:'#'+a.rgb_color.map(c=>c.toString(16).padStart(2,'0')).join('')});
+          if(a.effect&&(a.effect_list||this._hass.states[id]?.attributes?.effect_list)?.includes(a.effect))Object.assign(value,{mode:'effect',effect:a.effect});
+          else if(a.color_mode==='color_temp'&&a.color_temp_kelvin)value.mode='white';
+          else if(Array.isArray(a.rgb_color)&&a.rgb_color.length===3&&a.rgb_color.every(c=>Number.isInteger(c)&&c>=0&&c<=255))Object.assign(value,{mode:'rgb',rgb:'#'+a.rgb_color.map(c=>c.toString(16).padStart(2,'0')).join('')});
         }
         if(z.lights?.length)v.outputs[id]=value;
         else Object.assign(v,value);
@@ -575,7 +711,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const key=x.dataset.planField,z=x.closest('[data-plan-zone]')?.dataset.planZone,id=x.closest('[data-plan-bulb]')?.dataset.planBulb;
     const zone=this._zones.find(a=>a.key===z),v=d.targets[z];
     if(x.hasAttribute('data-plan-target')){
-      if(x.checked)d.targets[z]=d.scope==='custom'?this._sceneDefaults(zone):{...d.default,outputs:{}};
+      if(x.checked)d.targets[z]=d.scope==='custom'||d.preset?this._sceneDefaults(zone):{...d.default,outputs:{}};
       else delete d.targets[z];
     }else if(x.hasAttribute('data-plan-override')){
       if(x.checked){const {outputs,...base}=v;v.outputs[id]={...base};}
@@ -583,14 +719,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }else if(key){
       const row=x.closest('[data-plan-default]')?d.default:id?v.outputs[id]:v||d;
       if(row!==d)delete row.captured;
-      row[key]=x.type==='number'?x.valueAsNumber:x.value.trim();
+      row[key]=x.type==='checkbox'?x.checked:x.type==='number'?x.valueAsNumber:x.value.trim();
       if(key==='mode'&&row.mode==='rgb')row.rgb??='#7852cc';
-      if(key==='preset'){
+      if(key==='preset'&&d.preset){
         if(d.scope!=='custom')d.default=this._sceneDefaults({lights:this._zones.filter(a=>this._inSceneScope(a,d.scope)).flatMap(a=>a.lights||[])});
-        for(const a of this._zones)if(d.targets[a.key]&&this._inSceneScope(a,d.scope))d.targets[a.key]=this._sceneDefaults(a);
+        for(const a of this._zones)if((d.targets[a.key]||d.scope!=='custom')&&this._inSceneScope(a,d.scope))d.targets[a.key]=this._sceneDefaults(a);
       }
       if(key==='source'&&d.source&&d.duration_mode==='once')d.duration_mode='hold';
-      if(key==='duration_mode'&&d.duration_mode==='once')d.source='';
+      if(key==='duration_mode'&&d.duration_mode==='once'){d.source='';d.expose_switch=false;}
     }else return;
     this._sceneResult=null;
     this.shadowRoot.querySelector('[data-scene-result]')?.remove();
@@ -795,6 +931,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     return `<div class="page-title"><h1>${this._html("Scenes")}</h1></div><section class="card" data-room-scenes>
       ${!d?`<div class="inline">${button('targeted',this._t("New scene"))} ${all.filter(s=>s.targets).length>1?button('order',this._t("Scene order")):''}</div>
       <p class="hint">${this._html("New scenes start at the bottom of the list.")}</p>
+      ${this._sceneBrowser(button)}
       ${this._rankedScenes().map(s=>`<div class="row scene-row" role="group" aria-label="${esc(s.name)}"><div class="grow"><b>${esc(s.name)}</b><div class="meta">${esc(this._sceneSelections(s).map(id=>id==='all'?this._t("Entire controller"):id.startsWith('area:')?this._areaName(id.slice(5))||id:this._zones.find(z=>z.key===id.slice(6))?.name||id).join(', '))}</div></div>
         <div class="inline">${button('preview',this._t("Preview"),s.id)}${button('apply',this._t("Apply"),s.id)}
         <span data-scene-running="${esc(s.id)}" hidden><b></b> ${button('stop',this._t("Stop"),s.id)}</span>
@@ -868,6 +1005,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const op=b.dataset.sceneOp,id=b.dataset.id,entry=this._entry,scene=entry.room_scenes?.find(s=>s.id===id);
       const conflict=['available','override'].includes(op)?{operation:'apply',conflict_choice:op,blockers:Object.keys(this._sceneResult?.conflicts||{})}:{};
       this._sceneResult=null;this._message='';this._error='';
+      if(['star','activate-ha','copy-ha'].includes(op)){
+        this._busy=true;
+        try{await this._externalSceneAction(op,id);}
+        catch(error){this._error=String(error.message||error);}
+        finally{this._busy=false;this._render();}
+        return;
+      }
+      if(op==='capture-one'){this._sceneCapture(d,this._hass.states,id);this._render();return;}
       if(op==='dismiss'){this._render();return;}
       if(op==='order'){
         this._sceneOrder={version:entry.scene_version||'',items:this._rankedScenes()};
@@ -1100,6 +1245,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const temp=t.cap_temperature??(c.available?c.color_temperature:null);
       const native=t.cap_transition??(c.available?c.native_transition:null);
       const role=d.output_roles?.[t.role]||{},missing=[];
+      if(v.schedule_colors?.enabled&&c.available&&c.rgb_color===false)missing.push(this._t("Point colors will not be applied"));
       if(dim===false)missing.push(this._t("Brightness will not be applied"));
       if(v.set_color_temperature!==false){
         if(temp===false)missing.push(this._t("White temperature will not be applied"));
@@ -1281,17 +1427,31 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     }catch{if(restore)return false;}
     return saved;
   },
+  _backupRooms(backup){
+    const scenes=new Map();
+    for(const scene of backup.room_scenes||[]){
+      const scope=Array.isArray(scene.scope)?scene.scope:[scene.scope];
+      const ids=scope.filter(s=>typeof s==='string'&&s.startsWith('area:')).map(s=>s.slice(5));
+      for(const id of [...ids,...(scene.favorites||[])]){
+        if(!scenes.has(id))scenes.set(id,new Set());
+        scenes.get(id).add(scene.name);
+      }
+    }
+    const ids=new Set([...backup.managed_lights.map(z=>z.area_id).filter(Boolean),...scenes.keys()]);
+    return {ids,scenes};
+  },
   _restoreOptions(p){
     if(p.backup.controller_backup!==1||!p.preview.full_revision)return '';
     const removed=p.preview.existing_keys.filter(k=>!p.backup.managed_lights.some(z=>z.key===k));
     const warnings=[...p.preview.lights.flatMap(z=>z.warnings||[]),...(p.preview.shared_warnings||[]).flat()];
     const missing=[...new Set(warnings.filter(w=>w.kind==='missing_entity').map(w=>w.id))];
-    const roomIds=[...new Set(p.backup.managed_lights.map(z=>z.area_id).filter(id=>id&&!this._areas.some(a=>a.id===id)))];
+    const {ids,scenes}=this._backupRooms(p.backup);
+    const roomIds=[...ids].filter(id=>!this._areas.some(a=>a.id===id));
     const entities=Object.keys(this._hass?.states||{}).sort();
     return `<details class="import-options"><summary>${this._html("Full restore")}</summary>
       <p>${this._html("Replace the entire controller regardless of the selection below. Restore scenes, setup progress, home mode and this browser’s Overview. Add missing switch presets.")}</p>
       <p>${this._html("Lights removed")}: ${esc(removed.join(', ')||'—')}</p>
-      ${roomIds.map(id=>`<label class="field">${this._html("Missing room")} · ${esc(id)}<select data-restore-area="${esc(id)}"><option value="">—</option>${this._areas.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`).join('')}
+      ${roomIds.map(id=>`<label class="field">${this._html("Missing room")} · ${esc(id)}${scenes.has(id)?' · '+esc([...scenes.get(id)].join(', ')):''}<select data-restore-area="${esc(id)}"><option value="">${scenes.has(id)?this._html("Select a replacement room"):'—'}</option>${this._areas.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`).join('')}
       ${missing.map(id=>`<label class="field">${esc(id)}<select data-restore-entity="${esc(id)}"><option value="">${this._html("Keep existing ID")}</option>${entities.filter(e=>e.split('.')[0]===id.split('.')[0]).map(e=>`<option>${esc(e)}</option>`).join('')}</select></label>`).join('')}
       <button type="button" class="btn danger" data-full-restore>${this._html("Restore entire controller")}</button></details>`;
   },
@@ -1317,6 +1477,17 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     return remap(value);
   },
   _restoreMapped(backup,ids,rooms){
+    const {ids:original,scenes}=this._backupRooms(backup);
+    const mapped=new Map();
+    for(const old of original){
+      const target=rooms.get(old)??old;
+      if(scenes.has(old)&&(!target||!this._areas.some(a=>a.id===target)))
+        throw Error(this._t("Choose a room for scene references to {0}.",{0:old}));
+      if(!target)continue;
+      if(mapped.has(target)&&(scenes.has(old)||scenes.has(mapped.get(target))))
+        throw Error(this._t("Choose distinct rooms to preserve scene scope."));
+      mapped.set(target,old);
+    }
     const remap=v=>this._mappedSettings(v,ids,rooms);
     const result={...backup};
     for(const k of ['managed_lights','standalone_controls','lighting_schemes','shared_behaviors','room_scenes','light_presets'])if(Object.hasOwn(backup,k))result[k]=remap(backup[k]);
@@ -1678,7 +1849,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       v[x.dataset.luxField]=x.type==='number'&&x.value!==''?Number(x.value):x.value;
       this._periodChanged(scope);
     }));
-    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;
+    this.shadowRoot.querySelectorAll('[data-period-field],[data-period-interpolation]').forEach(x=>x.addEventListener('change',()=>{const scope=x.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;if(x.hasAttribute('data-period-interpolation'))v.schedule_interpolation=x.value;else{const p=v.schedule_periods[Number(x.dataset.period)];if(x.dataset.periodField==='anchor'&&p.anchor!==x.value){
+        if(x.value==='daylight'){
+          const [h,m]=this._resolvedClock(p).split(':').map(Number);
+          p.offset=this._dayPercent(h*60+m);
+        }else if(p.anchor==='daylight')p.offset=0;
+      }
+      p[x.dataset.periodField]=x.type==='number'?num(x.value):x.value;
       if(x.dataset.periodField==='time')this._showPeriod(v.schedule_periods,Number(x.dataset.period));
     }this._periodChanged(scope);}));
     if(!this._scheduleDayListener){this._scheduleDayListener=e=>{const x=e.target;if(x.matches('[data-schedule-day]')){this._scheduleDay=Number(x.value);this._render();}};this.shadowRoot.addEventListener('change',this._scheduleDayListener);}
@@ -2121,7 +2298,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       return;
     }
 
-    if(['named-schedule','basic-schedule','add-period','remove-period'].includes(action)){const scope=button.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;v.schedule_periods??=[];if(action==='named-schedule'){v.schedule_periods=['day','evening','night'].map(p=>({name:label(p),category:p,anchor:v.schedule_mode==='sun'&&p==='day'?'sunrise':'clock',time:String(v[p+'_start']||this._defaults[p+'_start']||'07:00').slice(0,5),offset:0,weekdays:[0,1,2,3,4,5,6],brightness:v[p+'_brightness']??85,kelvin:v[p+'_kelvin']??4000}));v.schedule_interpolation='step';}else if(action==='basic-schedule'){if(!window.confirm(this._t("Remove the named periods and return to the preserved three-period schedule?")))return;v.schedule_periods=[];v.schedule_interpolation='step';}else if(action==='add-period'){if(v.schedule_periods.length>=1440)return;let i=v.schedule_periods.length+1;while(v.schedule_periods.some(p=>p.name===this._t("Period ")+i))i++;v.schedule_periods.push({name:this._t("Period ")+i,category:'day',anchor:'clock',time:'12:00',offset:0,weekdays:[0,1,2,3,4,5,6],brightness:75,kelvin:3500});this._showPeriod(v.schedule_periods,v.schedule_periods.length-1);}else{if(v.schedule_periods.length===1){this._error=this._t("Use three periods to leave the schedule designer.");this._render();return;}v.schedule_periods.splice(Number(button.dataset.index),1);}this._periodChanged(scope);return;}
+    if(['named-schedule','basic-schedule','add-period','remove-period'].includes(action)){const scope=button.dataset.scheduleScope,v=this._periodSettings(scope);if(!v)return;v.schedule_periods??=[];if(action==='named-schedule'){v.schedule_periods=['day','evening','night'].filter(p=>v.schedule_mode!=='sun_binary'||p!=='evening').map(p=>({...(v.schedule_colors?.[p]?{rgb:v.schedule_colors[p]}:{}),name:label(p),category:p,anchor:['sun','sun_binary'].includes(v.schedule_mode)&&p==='day'?'sunrise':(v.schedule_mode==='sun'&&p==='evening'||v.schedule_mode==='sun_binary'&&p==='night')?'sunset':'clock',time:String(v[p+'_start']||this._defaults[p+'_start']||'07:00').slice(0,5),offset:0,weekdays:[0,1,2,3,4,5,6],brightness:v[p+'_brightness']??85,kelvin:v[p+'_kelvin']??4000}));v.schedule_interpolation='step';}else if(action==='basic-schedule'){if(!window.confirm(this._t("Remove the named periods and return to the preserved three-period schedule?")))return;v.schedule_periods=[];v.schedule_interpolation='step';}else if(action==='add-period'){if(v.schedule_periods.length>=1440)return;let i=v.schedule_periods.length+1;while(v.schedule_periods.some(p=>p.name===this._t("Period ")+i))i++;v.schedule_periods.push({name:this._t("Period ")+i,category:'day',anchor:'clock',time:'12:00',offset:0,weekdays:[0,1,2,3,4,5,6],brightness:75,kelvin:3500});this._showPeriod(v.schedule_periods,v.schedule_periods.length-1);}else{if(v.schedule_periods.length===1){this._error=this._t("Use three periods to leave the schedule designer.");this._render();return;}v.schedule_periods.splice(Number(button.dataset.index),1);}this._periodChanged(scope);return;}
     if(action==='replace-output'){if(this._dirty||this._sharedDirty||this._learning){this._error=this._t("Save or discard your draft before replacing an output.");this._render();return;}const old=button.dataset.old,newId=this.shadowRoot.getElementById(button.dataset.replacementPicker)?.value;if(!newId||newId===old){this._error=this._t("Choose a replacement output.");this._render();return;}const req={entry_id:this._entryId,light_key:this._zoneKey,old,new:newId,revision:this._entry.revision};try{const p=await this._ws('replace_output',req);const describe=x=>`${x.state} · ${x.color_modes.join(', ')||this._t("ON/OFF or unknown")} · ${x.transition?this._t("native transition"):this._t("no reported native transition")}`;if(!window.confirm(this._t("Replace {0} with {1}?\n\nOld: {2}\nNew: {3}\n\n{4} managed lights, {5} shared behaviors updated. The generated light ID stays unchanged. Native HA references are not rewritten. Verify the physical wiring. No device commands will be sent.",{0:(p.old),1:(p.new),2:(describe(p.before)),3:(describe(p.after)),4:(p.changed_lights),5:(p.changed_shared_behaviors)})))return;await this._ws('replace_output',{...req,apply:true});await this._load();this._message=this._t("Physical output replaced; test normal ON and OFF.");this._render();}catch(e){this._error=String(e.message||e);this._render();}return;}
     if(action==='resume-scheme'||action==='occupancy-suspend'||action==='occupancy-resume'){try{const args={entry_id:this._entryId,light_key:button.dataset.key};if(action==='resume-scheme')await this._ws('resume_scheme',args);else await this._ws('suspend_occupancy',{...args,minutes:action==='occupancy-suspend'?30:0});}catch(e){this._error=String(e.message||e);this._render();}return;}
     if(action==='apply-calibration'){const i=Number(button.dataset.index);const input=this._draft.sources[i];if(input?.kind==='entity'&&['on','off'].includes(button.dataset.edge)&&this._draft.entity_behavior!=='follow'){input.press_edge=button.dataset.edge;this._dirty=true;this._render();}return;}
@@ -2241,7 +2418,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='new-preset'){
       const sourceZone=this._zones.find(z=>z.key===this._zoneKey);
       const settings={};for(const k of ['schedule_sensor','schedule_low','schedule_high','schedule_margin','schedule_mode','profile_apply_mode','day_start','day_brightness','day_kelvin','evening_start','evening_brightness','evening_kelvin','night_start','night_brightness','night_kelvin','fade_in','fade_out','delay_ms','fade_strategy','reverse_off'])settings[k]=sourceZone?.[k]??this._defaults[k];
-      const initialZone=[];settings.schedule_periods=this._clone(sourceZone?.schedule_periods||[]);settings.schedule_interpolation=sourceZone?.schedule_interpolation||'step';settings.set_color_temperature=sourceZone?.set_color_temperature??true;
+      const initialZone=[];settings.lux_control=this._clone(sourceZone?.lux_control||{});settings.schedule_season=sourceZone?.schedule_season||"off";settings.schedule_colors=this._clone(sourceZone?.schedule_colors||{});settings.schedule_periods=this._clone(sourceZone?.schedule_periods||[]);settings.schedule_interpolation=sourceZone?.schedule_interpolation||'step';settings.set_color_temperature=sourceZone?.set_color_temperature??true;
       this._sharedProfiles.push({id:'',name:this._t("New lighting scheme"),targets:initialZone,settings});
       this._editPreset=this._sharedProfiles.length-1;this._markSharedDirty();this._render();return;}
     if(action==='edit-preset'){this._editPreset=Number(button.dataset.index);this._render();return;}

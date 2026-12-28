@@ -100,13 +100,54 @@ with sync_playwright() as pw:
     assert len(times(fields))==6 and '23:58' not in times(fields)
     page.locator('[data-action=basic-schedule]').click()
     fade=page.locator('[data-fade-key=fade_out] button')
+    def fill(key):
+        return page.locator(f'[data-fade-key={key}] .ll-fill').evaluate('e=>[e.style.clipPath,getComputedStyle(e).backgroundImage]')
+    assert '40% 0' in fill('fade_in')[0] and 'linear-gradient' in fill('fade_in')[1]
     fade.press('ArrowRight')
+    assert '14% 100%' in fill('fade_out')[0]
     assert page.evaluate('panel._starter().fade_out')==0.7
     fade_plot=page.locator('[data-fade-key=fade_out]')
     fade_plot.click(position={'x':round(fade_plot.bounding_box()['width']/2),'y':35})
     assert page.evaluate('panel._starter().fade_out')==2.5
+    assert '50% 100%' in fill('fade_out')[0]
     assert page.locator('[data-start-key=fade_out]').input_value()=='2.5'
     mode=page.locator('[data-start-key=schedule_mode]')
+    # Controller in Prague, browser in UTC. No sun.sun entity is supplied.
+    page.evaluate("""()=>{
+      panel._solar={weekday:0,zone:'Europe/Prague',days:Array.from({length:11},(_,i)=>{
+        const date=new Date(Date.UTC(2026,11,12+i)).toISOString().slice(0,10);
+        return {date,sunrise:Date.parse(date+'T06:00:00Z'),sunset:Date.parse(date+'T16:00:00Z')};
+      })};
+    }""")
+    mode.select_option('sun')
+    assert page.locator('[data-point-add]').is_visible()
+    for anchor,offset,expected in [('sunrise','+1:10','08:10'),('sunset','-0:30','16:30')]:
+        page.locator('[data-point-add]').click()
+        point.locator('[name=anchor]').select_option(anchor)
+        point.locator('[name=offset]').fill(offset)
+        point.locator('button[type=submit]').click()
+        assert not point.count()
+        assert chart('brightness').locator(f'[data-node][title*="{expected}"]').count()==1
+    assert page.evaluate('panel._starter().schedule_periods.map(p=>p.offset)')==[0,0,0,70,-30]
+    page.locator('[data-season]').select_option('auto')
+    node=chart('brightness').locator('[data-node="3"]')
+    node.press('Enter')
+    point.locator('[name=anchor]').select_option('daylight')
+    point.locator('[name=percent]').fill('50')
+    point.locator('[name=winter-brightness]').fill('100')
+    point.locator('[name=summer-brightness]').fill('40')
+    point.locator('button[type=submit]').click()
+    assert '12:00' in node.get_attribute('title') and '85 %' in node.get_attribute('title')
+    page.locator('[data-season]').select_option('summer')
+    assert '40 %' in node.get_attribute('title')
+    page.locator('[data-season]').select_option('off')
+    basis=page.locator('[data-basis=starter]')
+    basis.select_option('fixed')
+    assert page.evaluate("panel._starter().schedule_periods.every(p=>p.anchor==='clock')")
+    basis.select_option('sun')
+    assert page.evaluate('panel._starter().schedule_periods.at(-1).offset')==-30
+    page.locator('[data-action=basic-schedule]').click()
+    page.evaluate('panel._solar=null')
     for m in ['sun','sun_binary','illuminance']:
         mode.select_option(m)
         assert page.evaluate('panel._starter().schedule_mode')==m
@@ -117,6 +158,11 @@ with sync_playwright() as pw:
     page.locator('[data-action=named-schedule]').click()
     page.locator('[data-period-interpolation]').select_option('linear')
     page.locator('[data-start-key=profile_apply_mode]').select_option('continuous')
+    page.locator('#lux-feedback summary').click()
+    page.locator('[data-feedback=sensor]').select_option('sensor.sunlight')
+    page.locator('[data-feedback=target]').fill('450')
+    page.locator('[data-feedback=target]').press('Tab')
+    assert page.evaluate('panel._starter().lux_control.target')==450
     page.locator('[data-start-key=set_color_temperature]').uncheck()
     action('back')
     action('next')

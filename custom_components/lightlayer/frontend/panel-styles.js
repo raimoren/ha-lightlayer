@@ -8,7 +8,13 @@ export const STYLES = `
 .ll-tracks section{padding-top:10px}
 .ll-plot{position:relative;height:112px;margin:17px 0 14px;cursor:crosshair;--curve:#e8a12c;background:linear-gradient(to right,var(--lightlayer-line) 1px,transparent 1px) 0 0/25% 100%,linear-gradient(to top,var(--lightlayer-line) 1px,transparent 1px) 0 0/100% 50%;border:1px solid var(--lightlayer-line);border-radius:4px}
 .ll-plot[data-track=kelvin],.ll-fades .ll-plot{--curve:var(--primary-color,#0c979a)}
-.ll-plot svg{width:100%;height:100%;overflow:visible;display:block;pointer-events:none}
+.ll-plot{background-color:#171c24}
+.ll-fill{position:absolute;inset:0;pointer-events:none;border-radius:3px;opacity:.88}
+.ll-tracks .ll-plot[data-track=rgb]{height:38px;--curve:#fff}
+.ll-tracks [data-track=rgb] .ll-fill{opacity:1}
+.ll-tracks [data-track=rgb] .ll-node:after{background:#242730;box-shadow:0 0 0 1px #0008}
+.ll-point-editor input[type=color]{width:68px;height:40px;padding:3px;cursor:pointer}
+.ll-plot svg{position:relative;width:100%;height:100%;overflow:visible;display:block;pointer-events:none}
 .ll-plot path{stroke:var(--curve);stroke-width:2.5;stroke-linejoin:round;vector-effect:non-scaling-stroke;fill:none}
 .ll-plot .ll-node{position:absolute;width:24px;height:24px;min-height:0;min-width:0;border:0;padding:0;transform:translate(-50%,50%);background:transparent;cursor:grab;touch-action:none;display:grid;place-items:center}
 .ll-node:after{content:"";width:10px;height:10px;border-radius:50%;border:2px solid var(--curve);background:var(--card-background-color,#20232b)}

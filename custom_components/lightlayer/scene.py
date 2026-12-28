@@ -20,6 +20,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 async_add_entities([entities[sid]])
             elif entities[sid].name != 'LightLayer '+row['name']:
                 entities[sid].rename(row['name'])
+            elif entities[sid].hass:
+                entities[sid].async_write_ha_state()
 
     manager.listeners.add(sync)
     entry.async_on_unload(lambda:manager.listeners.discard(sync))
@@ -34,13 +36,30 @@ class LightingScene(Scene):
         self._attr_unique_id = f'{DOMAIN}_{manager.entry.entry_id}_scene_{sid}'
         self._attr_name = 'LightLayer '+name
 
+    @property
+    def extra_state_attributes(self):
+        return {'scene_status': self.manager.status(self.sid),
+                'scene_id': self.sid, 'controller_id': self.manager.entry.entry_id}
+
     def rename(self, name):
         self._attr_name = 'LightLayer '+name
         if self.hass:
             self.async_write_ha_state()
 
     async def async_activate(self, **kwargs):
+        await self.async_activate_scene()
+
+    async def async_activate_scene(self):
+        self._command('activate')
+
+    async def async_deactivate_scene(self):
+        self._command('deactivate')
+
+    async def async_toggle_scene(self):
+        self._command('toggle')
+
+    def _command(self, action):
         try:
-            self.manager.start(self.sid,'ha_scene')
+            self.manager.command(self.sid, action)
         except ValueError as exc:
             raise HomeAssistantError(str(exc)) from exc

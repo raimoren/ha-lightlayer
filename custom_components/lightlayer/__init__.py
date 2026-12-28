@@ -34,6 +34,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     from homeassistant.helpers.service import async_register_platform_entity_service
     for name,method in (('resume_scheme','async_resume_scheme'),('cancel_timed_off','async_cancel_timed_off')):
         async_register_platform_entity_service(hass,DOMAIN,name,entity_domain='light',schema={},func=method)
+    for action in ('activate_scene', 'deactivate_scene', 'toggle_scene'):
+        async_register_platform_entity_service(
+            hass, DOMAIN, action, entity_domain='scene', schema={}, func=f'async_{action}'
+        )
     try:
         await hass.http.async_register_static_paths([
             StaticPathConfig('/lightlayer_frontend', str(Path(__file__).parent / 'frontend'),

@@ -50,7 +50,7 @@ def _apply_scheme(zone, entry, scheme_id, reason):
     apply_color = scheme['settings'].get('set_color_temperature', zone._settings['set_color_temperature'])
     zone._set_desired(True, reason=reason, brightness_pct=period.brightness,
                       kelvin=period.kelvin if apply_color else None, apply_color_temperature=apply_color,
-                      transition=settings['fade_in'])
+                      transition=settings['fade_in'], scheme_rgb=period.rgb)
     return None
 
 

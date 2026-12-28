@@ -26,6 +26,24 @@ class FullRestore(unittest.IsolatedAsyncioTestCase):
                         revision=_revision(data['managed_lights'], [], data['lighting_schemes']),
                         full_revision=backup.revision(data))
 
+    async def test_restore_seasonal_daylight_and_feedback(self):
+        point = dict(name='Noon',time='12:00',anchor='daylight',offset=50,
+                     brightness=70,kelvin=3500,winter={'brightness':95},summer={'kelvin':4200})
+        config = dict(schedule_periods=[point],schedule_season='auto',
+                      profile_apply_mode='continuous',lux_control=dict(sensor='sensor.desk',target=320))
+        self.payload['lighting_schemes'][0]['settings'].update(config)
+        self.payload['managed_lights'][0].update(config)
+        with patch('lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
+            await ws_import_backup(self.h,self.c,self.msg)
+        self.c.send_error.assert_not_called()
+        result = self.h.entry.options
+        for row in (result['managed_lights'][0],result['lighting_schemes'][0]['settings']):
+            self.assertEqual(row['schedule_season'],'auto')
+            self.assertEqual(row['lux_control']['target'],320)
+            for key, value in point.items():
+                self.assertEqual(row['schedule_periods'][0][key],value)
+        self.h.services.async_call.assert_not_called()
+
     async def test_preset_round_trip(self):
         from lightlayer_runtime_test.light_presets import propose
         from lightlayer_runtime_test.panel_api import _normalized_zone
@@ -58,6 +76,25 @@ class FullRestore(unittest.IsolatedAsyncioTestCase):
         await ws_import_backup(self.h,self.c,self.msg)
         self.assertEqual(self.c.send_error.call_count,5)
         self.h.config_entries.async_reload.assert_not_called()
+
+    async def test_scene_only_rooms_and_rollback(self):
+        self.payload['room_scenes'][0].update(scope=['area:office','light:room'],favorites=['hall'])
+        self.payload['room_scenes'].append(dict(id='old',name='Old',favorites=['hall'],brightness=60,kelvin=3100))
+        registry = Mock()
+        registry.async_get_area.side_effect = lambda room: None if room == 'hall' else room
+        with patch('lightlayer_runtime_test.panel_api.ar.async_get',return_value=registry), patch(
+                'lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
+            await ws_import_backup(self.h,self.c,self.msg)
+            self.c.send_error.assert_called_once()
+            self.h.config_entries.async_reload.assert_not_called()
+            registry.async_get_area.side_effect = lambda room: room
+            self.h.config_entries.async_reload.side_effect = [False,True,True]
+            await ws_import_backup(self.h,self.c,self.msg)
+            self.assertEqual(self.h.entry.options,{})
+            await ws_import_backup(self.h,self.c,self.msg)
+        scenes = self.h.entry.options['room_scenes']
+        self.assertEqual(scenes[0]['scope'],['area:office','light:room'])
+        self.assertEqual([s['favorites'] for s in scenes],[['hall'],['hall']])
 
     def test_bad_library(self):
         with self.assertRaises(ValueError):

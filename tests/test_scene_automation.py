@@ -50,6 +50,111 @@ class TestSceneAutomation(IsolatedAsyncioTestCase):
     def calls(self, domain):
         return [c.args[2] for c in self.h.services.async_call.call_args_list if c.args[0]==domain]
 
+    async def test_individual_ha_actions(self):
+        self.layered()
+        with patch.dict(sys.modules,{'homeassistant.components.scene':NS(Scene=object),
+                                     'homeassistant.exceptions':NS(HomeAssistantError=Exception)}):
+            from lightlayer_runtime_test.scene import LightingScene
+        cinema = LightingScene(self.m,self.sid,'Cinema')
+        reading = LightingScene(self.m,self.reading,'Reading')
+        await reading.async_activate_scene()
+        await cinema.async_toggle_scene()
+        await self.settle()
+        count = len(self.calls('light'))
+        await cinema.async_activate_scene()
+        await self.settle()
+        self.assertEqual(len(self.calls('light')),count)
+        await cinema.async_deactivate_scene()
+        await cinema.async_deactivate_scene()
+        await self.settle()
+        self.assertEqual(self.m.active_ids,[self.reading])
+        self.assertEqual(cinema.extra_state_attributes['scene_status'],'idle')
+        with self.assertRaisesRegex(ValueError,'no longer exists'):
+            self.m.command('missing','deactivate')
+        self.assertEqual(self.m.active_ids,[self.reading])
+
+    async def test_waiting_switch(self):
+        self.layered(90)
+        self.m.scenes[self.sid]['expose_switch']=True
+        self.h.entry.async_on_unload=Mock()
+        entities=[]
+        with patch.dict(sys.modules,{'homeassistant.components.switch':NS(SwitchEntity=object),
+                                     'homeassistant.exceptions':NS(HomeAssistantError=Exception)}):
+            from lightlayer_runtime_test import switch
+            with patch.object(switch,'er',NS(async_get=Mock(),async_entries_for_config_entry=lambda *_:[])):
+                await switch.async_setup_entry(self.h,self.h.entry,entities.extend)
+            self.assertEqual(len(entities),1)
+            sw=entities[0]
+            sw.hass=None
+            self.m.start(self.quiet,'panel')
+            with self.assertRaisesRegex(Exception,'Higher priority'):
+                await sw.async_turn_on()
+            self.change('on')
+            self.assertFalse(sw.is_on)
+            self.assertEqual(sw.extra_state_attributes['scene_status'],'waiting')
+            await sw.async_toggle()
+            self.m.stop('panel',self.quiet)
+            self.assertEqual(sw.extra_state_attributes['scene_status'],'idle')
+            await sw.async_turn_on()
+            self.assertTrue(sw.is_on)
+            await sw.async_turn_off()
+            await self.settle()
+            self.assertFalse(sw.is_on)
+            with self.assertRaises(ValueError):
+                self.setup_scene(source='',duration_mode='once',expose_switch=True)
+
+    async def test_stop_survives_outage_and_save(self):
+        self.change('on')
+        await self.settle()
+        self.m.stop('manual', self.sid)
+        await self.settle()
+        self.change('unavailable')
+        self.m.configure()
+        self.change('on')
+        await self.settle()
+        self.assertNotIn(self.sid,self.m.runs)
+        self.assertEqual(len(self.calls('automation')),2)
+        self.change('off')
+        self.change('on')
+        await self.settle()
+        self.assertIn(self.sid,self.m.runs)
+        self.assertEqual(len(self.calls('automation')),3)
+
+    async def test_unknown_startup_is_not_a_rising_edge(self):
+        self.h.states['switch.projector'].state='unknown'
+        self.m.source_states.clear()
+        self.m.configure()
+        self.change('on')
+        self.assertFalse(self.m.runs)
+        self.change('off')
+        self.change('on')
+        await self.settle()
+        self.assertIn(self.sid,self.m.runs)
+
+    async def test_restore_only_active_source_without_replaying_hooks(self):
+        from lightlayer_runtime_test.runtime import ActivityJournal, JOURNALS
+        history=ActivityJournal(self.h,'demo')
+        self.h.data[DOMAIN][JOURNALS]={'demo':history}
+        self.setup_scene(source_mode='restore')
+        self.change('on')
+        await self.settle()
+        self.assertIn(self.sid,history.resume_scenes)
+        self.m.close()
+        self.m=SceneRuntime(self.h,self.h.entry)
+        self.addCleanup(self.m.close)
+        self.m.configure()
+        await self.settle()
+        self.assertIn(self.sid,self.m.active_ids)
+        self.assertEqual(len(self.calls('automation')),1)
+        self.m.stop('manual',self.sid)
+        await self.settle()
+        self.assertFalse(history.resume_scenes)
+        self.m.close()
+        self.m=SceneRuntime(self.h,self.h.entry)
+        self.addCleanup(self.m.close)
+        self.m.configure()
+        self.assertFalse(self.m.runs)
+
     async def test_projector_round_trip(self):
         self.h.services.async_call.assert_not_called()
         self.change('on')

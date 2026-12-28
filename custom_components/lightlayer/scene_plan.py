@@ -59,8 +59,12 @@ def normalize(raw, zones):
         result[key] = dict(setting(row), outputs={eid: setting(v) for eid, v in bulbs.items()})
     mode, end = raw.get('duration_mode','once'), raw.get('finish','restore')
     check(mode in ('once','next','timer','hold') and end in ('restore','profile','off','release'))
+    expose = raw.get('expose_switch', False)
+    check(isinstance(expose, bool) and (not expose or mode != 'once'))
     seconds = raw.get('seconds', 900)
     check(type(seconds) is int and 1 <= seconds <= 86400)
+    source_mode = raw.get('source_mode','edge')
+    check(source_mode in ('edge','follow','restore'))
     source, match = raw.get('source',''), raw.get('match','on')
     check(isinstance(source,str) and (not source or re.fullmatch('[a-z0-9_]+[.][a-z0-9_]+',source)))
     check(isinstance(match,str) and 0 < len(match.strip()) <= 255 and match not in ('unknown','unavailable'))
@@ -74,7 +78,7 @@ def normalize(raw, zones):
         hooks[field] = value
     check(raw.get('name','').strip() not in (IDLE,'unknown','unavailable'))
     return dict(targets=result, scope=scope, priority=priority, default=default, duration_mode=mode, finish=end, seconds=seconds,
-                source=source, match=match.strip(), **hooks)
+                source=source, match=match.strip(), source_mode=source_mode, expose_switch=expose, **hooks)
 
 
 def snapshot(zone, eid):
@@ -109,6 +113,8 @@ def plan(zone, target):
         dim, temp, _ = zone._capabilities(eid)
         value = dict(brightness=0 if mode=='off' else b, kelvin=k, fade=row['fade'],
                      no_white=mode not in ('white','profile'))
+        if mode=='profile' and profile.rgb and RGB_MODES.intersection(attrs.get('supported_color_modes') or []):
+            value['rgb_color'] = list(profile.rgb)
         if mode=='rgb' and RGB_MODES.intersection(attrs.get('supported_color_modes') or []):
             value['rgb_color'] = list(bytes.fromhex(row['rgb'][1:]))
         if mode=='effect' and row['effect'] in (attrs.get('effect_list') or []):

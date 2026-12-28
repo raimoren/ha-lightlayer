@@ -29,6 +29,16 @@ class ScheduleTests(unittest.TestCase):
     def settings(self, periods, interpolation='step'):
         return {**DEFAULTS,**normalize_schedule({'schedule_periods':periods,'schedule_interpolation':interpolation})}
 
+    def test_intentional_schedule_copies_survive_normalization(self):
+        rows = [period("Day", "07:00", 60, weekdays=list(range(5)), schedule_group=""),
+                period("Day (2)", "07:00", 60, weekdays=[5, 6], schedule_group="Víkend")]
+        saved = self.settings(rows)
+        self.assertEqual(normalize_schedule(saved)["schedule_periods"], saved["schedule_periods"])
+        self.assertEqual([p["schedule_group"] for p in saved["schedule_periods"]], ["", "Víkend"])
+        for bad in [1, {}, "a"*41]:
+            with self.assertRaises(ValueError):
+                self.settings([period("Day", "07:00", 60, schedule_group=bad)])
+
     def test_color_opt_in_and_midnight(self):
         rows = [period('Evening','22:00',60,rgb='#ff0000'),period('Late','02:00',10,rgb='#0000ff')]
         settings = self.settings(rows, 'linear')

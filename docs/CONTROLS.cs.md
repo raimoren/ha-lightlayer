@@ -240,11 +240,11 @@ V nové scéně zvolte rozsah a předvolbu. Projděte souhrn výstupů a upravte
 
 ### Úpravy podle dnů v týdnu
 
-Nad grafem vyberte **Každý den**, **Pracovní dny** (pondělí až pátek) nebo **Víkend**. Kliknutím na den upravíte jen ten den. Pro úterý a čtvrtek vyberte úterý, zvolte **Vlastní** a přidejte čtvrtek. Samotný výběr rozvrh nemění.
+Každý den patří právě jednomu rozvrhu. Zvolte **Přidat rozvrh**, vyberte zdroj a označte víkend, pracovní dny nebo jednotlivé dny. Kopie zachová pravidla podle slunce, barvy i sezónní hodnoty. Body aktivního rozvrhu upravíte přetažením nebo v části **Body rozvrhu** pod grafem.
 
-Společný bod se oddělí až při změně pro část dnů. Ostatním dnům zůstane původní bod. Pokud se rozvrhy liší, graf ukazuje uvedený den. Nové body platí pro celý výběr. Stávající bod změníte pouze ve vybraných dnech, které ho používají. V části **Pokročilé** pod bodem lze upravit přímo jeho přiřazení ke dnům. Každý den musí mít alespoň jeden bod.
+V nabídce **⋯** můžete rozvrh přejmenovat, duplikovat nebo přesunout dny. Pro odebrané dny vyberte cílový rozvrh. Volba **Sloučit a odstranit** nahradí aktivní rozvrh cílovým. Změny uložte ve schématu nebo světle.
 
-Tlačítkem **Kopírovat den…** nahradíte rozvrh označených dnů podle zdroje včetně pravidel podle slunce, barev a sezónních hodnot. Poté uložte schéma nebo světlo. Datum náhledu slunce nemění výběr upravovaných dnů. Interpolace, sezónní režim, řízení barev a přechody jsou společné pro celý týden. Období řízená senzorem mají společné prahy až do přepnutí na pojmenovaná období.
+Zapněte **Porovnat rozvrhy**. Legenda ukazuje den náhledu každého rozvrhu. Přetahovat lze jen body plné čáry. Po najetí myší uvidíte hodnoty ve stejném čase. Interpolace, sezónní režim, řízení barev a přechody jsou společné pro celý týden. Prahy senzorů zůstávají společné až do přepnutí na pojmenovaná období.
 
 ## Přítomnost ve vývoji 1.2.0
 

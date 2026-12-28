@@ -1,9 +1,9 @@
-## LightLayer 1.1.1 RC2
+## LightLayer 1.1.1 RC3
 
-- Choose every day, workdays, the weekend or a custom set of days above the schedule chart. Select a single day to edit it separately in the setup guide, shared schemes or individual lights.
-- Adding, moving or removing a point now affects only the selected days. Shared points split on edit, leaving other days unchanged. When schedules differ, the chart identifies the day on display.
-- Copy one day to selected days with confirmation. Copies keep solar timing, colors and seasonal values.
-- Changing the solar preview date keeps the editing selection intact. Individual weekday assignments are available under Advanced for each point.
+- The setup guide, lighting schemes and individual lights now show one tab per schedule. Each weekday belongs to one schedule. Edits apply to all days listed on the active tab.
+- Start with one schedule for the week. Copy it for weekends or selected days, rename it, move days between schedules or merge them. Copies stay independent even when their values match.
+- Compare schedules on the same charts. Dashed lines show other schedules, color strips show their colors and the pointer shows values at the same time.
+- Exact point settings are grouped in a collapsible list below the charts.
 
 ### Known issues
 

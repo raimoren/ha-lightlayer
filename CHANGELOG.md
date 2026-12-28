@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 (unreleased)
+## 1.1.1rc1
 
 - Regulate brightness toward a lux target while lights are on, with configurable limits and sensor freshness checks.
 - Start from twelve editable scene presets. Capture a single light, favorite and activate HA scenes or copy readable managed outputs into an independent scene.

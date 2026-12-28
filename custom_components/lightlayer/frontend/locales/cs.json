@@ -2612,6 +2612,7 @@
   "State restored from outputs": "Stav převzat z výstupů",
   "State synchronization & reliability": "Synchronizace stavu a spolehlivost",
   "State-based controls can toggle on genuine transitions or follow the actual physical ON/OFF position. Use the option that matches the switch behavior.": "Stavové ovladače mohou přepínat při skutečné změně nebo sledovat fyzickou polohu zapnuto/vypnuto. Použijte možnost odpovídající chování spínače.",
+  "Step": "Skokové",
   "Step 1 of 2 — Single presses": "Krok 1 ze 2 — jednotlivé stisky",
   "Step 2 of 2 — Double taps": "Krok 2 ze 2 — dvojkliky",
   "Step per event": "Krok při události",

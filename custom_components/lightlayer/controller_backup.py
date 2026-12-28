@@ -120,3 +120,30 @@ def merge_recipes(current, incoming):
     if len(recipes) > MAX_PRESETS:
         raise ValueError('Not enough space in the switch library')
     return list(recipes.values())
+
+
+def merge_library(state, backup):
+    """Merge shared preferences without replacing existing decisions or evicting entries."""
+    current, ignored, choices = state
+    incoming = backup['switch_presets']
+    recipes = merge_recipes(current, incoming)
+    matches = backup.get('ignored_matches', [])
+    decisions = backup.get('converter_choices', {})
+    if (not isinstance(matches, list) or len(matches) > MAX_PRESETS
+            or not isinstance(decisions, dict) or len(decisions) > MAX_PRESETS
+            or any(not isinstance(m, str) or not re.fullmatch('[0-9a-f]{64}', m) for m in matches)):
+        raise ValueError('Invalid switch library preferences')
+    combined = list(dict.fromkeys([*ignored, *matches]))
+    if len(combined) > MAX_PRESETS:
+        raise ValueError('Not enough space for ignored switch matches')
+    keys = {preset_key(p) for p in incoming}
+    result = dict(choices)
+    for key, choice in decisions.items():
+        if (key not in keys or not isinstance(choice, dict) or set(choice) != {'id', 'decision'}
+                or choice['decision'] not in ('adopted', 'kept') or not isinstance(choice['id'], str)
+                or not re.fullmatch('[0-9a-f]{64}', choice['id'])):
+            raise ValueError('Invalid converter decision or missing switch preset')
+        if key in choices and choices[key] != choice:
+            raise ValueError(f'Conflicting converter decision for switch preset {key}')
+        result[key] = choice
+    return recipes, combined, result

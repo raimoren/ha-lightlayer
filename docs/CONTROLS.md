@@ -272,7 +272,7 @@ If a threshold is missing or nonnumeric, the trigger or condition does not match
 
 Choose a controller backup in Configuration backups or Setup. **Import selected** keeps other lights and supports older v4 files. **Full restore** uses the entire new backup, including scenes, setup progress, Home mode and visibility. Check the lights that will be removed and reassign missing entities and rooms before confirming. Back up the current controller first.
 
-LightLayer adds missing switch recipes without replacing conflicting recipes in the installation. Overview layout is restored for the current browser and user. This does not recreate HA devices, external automations, test history, timers or active scenes. Keep a Home Assistant backup for installation-wide data.
+Full backups include saved setup defaults, switch recipes, ignored duplicate matches and converter choices. The library is shared. Conflicts block full restore but still allow selective import. Older backups leave missing preferences unchanged. Overview layout is restored for the current browser and user. This does not recreate HA devices, external automations, test history, timers or active scenes. Keep a Home Assistant backup for installation-wide data.
 
 ### Light diagnostics
 

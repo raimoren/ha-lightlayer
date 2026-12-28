@@ -1,4 +1,8 @@
 {
+  "Invalid Overview layout": "Invalid Overview layout",
+  "Duplicate room layout mapping": "Duplicate room layout mapping",
+  "Library decisions are shared across controllers. Overview layout applies only to your account in this browser. Live timers and Home Assistant devices are not restored.": "Library decisions are shared across controllers. Overview layout applies only to your account in this browser. Live timers and Home Assistant devices are not restored.",
+  "Full restore blocked. You can still import selected lights.": "Full restore blocked. You can still import selected lights.",
   "\n\nExisting lights are not modified. No light commands are sent.": "\n\nExisting lights are not modified. No light commands are sent.",
   " (+1 day)": " (+1 day)",
   " (capabilities unknown)": " (capabilities unknown)",

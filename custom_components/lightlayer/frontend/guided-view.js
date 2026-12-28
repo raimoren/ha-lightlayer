@@ -87,7 +87,11 @@ export function guidedView(esc){return {
   },
   _starter(){
     if(this._starterData?.entry!==this._entryId){
-      this._starterData={entry:this._entryId,name:'',preset:'',policy:'review',fade_in:2,fade_out:.6,
+      this._starterData={entry:this._entryId,name:'',preset:'',policy:'review',scheme_id:'',
+        schedule_mode:'fixed',schedule_periods:[],schedule_interpolation:'step',
+        schedule_sensor:'',schedule_low:20,schedule_high:200,schedule_margin:5,
+        set_color_temperature:true,profile_apply_mode:'on_turn_on',
+        fade_strategy:'auto',delay_ms:0,reverse_off:true,fade_in:2,fade_out:.6,
         day_start:'07:00',evening_start:'18:00',night_start:'22:00',
         day_brightness:85,evening_brightness:50,night_brightness:10,day_kelvin:4000,evening_kelvin:3000,night_kelvin:2200};
     }
@@ -99,44 +103,95 @@ export function guidedView(esc){return {
     const hint={zone:this._html("Each managed light decides which outputs to hide."),visible:this._html("Keep the original entities available in the HA interface."),hide:this._html("Hide original entities in HA. LightLayer still controls them. Individual exceptions are kept.")};
     return `<label class="field">${this._html("Device visibility")}${select('vis-default',[['visible',this._html("Keep all used entities visible")],['hide',this._html("Hide all used entities")],['zone',this._html("Use individual light settings (legacy)")]],v.default)}</label>
       <p class="hint">${hint[v.default]}</p>
-      <h3>${this._html("Defaults for your first light")}</h3>
-      <label class="field">${this._html("Room preset")}${select('starter-preset',[['',this._html("Standard")],...this._examples().map((r,i)=>[String(i),r[0]])],a.preset)}</label>
-      <p class="hint">${[a.day_brightness,a.evening_brightness,a.night_brightness].join('% → ')}% · ${this._html("Day, evening and night. Adjust these on the next page.")}</p>
       <label class="field">${this._html("Switch recipe updates")}${select('starter-policy',[['review',this._html("Review updates first")],['custom',this._html("Keep my mapping")]],a.policy)}</label>
       <p class="hint">${this._html("Recipes map switch events to buttons. Review changes before applying them or keep a fixed copy. Existing mappings stay unchanged.")}</p>`;
   },
   _starterScheme(){
     const a=this._starter();
-    const slider=(k,title)=>`<label class="field">${title} <output id="out-${k}">${a[k]} s</output><input type="range" min="0" max="15" step="0.1" data-start-key="${k}" value="${a[k]}"></label>`;
-    return `<p>${this._html("The scheme sets brightness and white temperature by time of day. A lower Kelvin value is warmer. Bulbs use only supported settings.")}</p>
-      <label class="field">${this._html("New shared scheme (leave blank for custom)")}<input maxlength="90" data-start-key="name" value="${esc(a.name)}"></label>
+    const slider=(k,title)=>`<label class="field">${title} <output id="out-${k}">${a[k]} s</output><input type="range" min="0" max="60" step="0.1" data-start-key="${k}" value="${a[k]}"></label>`;
+    const field=k=>this._presetField(k,a[k],true);
+    const named=a.schedule_periods.length>0;
+    const source=this._sharedProfiles.length?`<label class="field">${this._html("Lighting scheme source")}
+      <select data-start-key="scheme_id"><option value="">${this._html("New scheme")}</option>
+      ${this._sharedProfiles.map(p=>`<option value="${esc(p.id)}" ${p.id===a.scheme_id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`:'';
+    const shared=this._sharedProfiles.find(p=>p.id===a.scheme_id);
+    if(shared)return source+this._schedulePreview(shared.settings);
+    const choices=[['',this._html("Standard")],...this._examples().map((r,i)=>[String(i),r[0]]),['custom',this._html("Custom")]];
+    const start=`${source}<div class="grid cols2"><label class="field">${this._html("Room preset")}
+      <select id="starter-preset">${choices.map(([id,n])=>`<option value="${id}" ${a.preset===id?'selected':''}>${n}</option>`).join('')}</select></label>
+      <label class="field">${this._html("New shared scheme (leave blank for custom)")}<input maxlength="90" data-start-key="name" value="${esc(a.name)}"></label></div>`;
+    const hint=`<p class="hint">${this._html("These values are copied to the first light draft. Save the light to keep them. Finish later discards the draft.")}</p>`;
+    if(a.preset!=='custom')return start+`<p>${this._html("Use this preset as shown or choose Custom to adjust it.")}</p>`+this._schedulePreview(a)+hint;
+    return `${start}
+      <h3>1 · ${this._html("Schedule settings")}</h3>
+      <div class="grid">${named?'':field('schedule_mode')}${field('profile_apply_mode')}${field('set_color_temperature')}</div>
+      ${this._luxFields(a,'starter')}
+      ${!named&&a.schedule_mode.startsWith('sun')?`<p class="hint">${this._html("Clock times are also used as fallback when the sun entity is unavailable.")}</p>`:''}
+      <h3>2 · ${this._html("Brightness and temperature")}</h3>
+      <p class="hint">${this._html("A lower Kelvin value is warmer. Bulbs use only supported settings.")}</p>
+      ${named?'':`
       ${[['day',this._html("Day")],['evening',this._html("Evening")],['night',this._html("Night")]].map(([k,title])=>`<fieldset style="min-width:0;border:1px solid var(--lightlayer-line);border-radius:10px"><legend>${title}</legend><div class="grid">
       ${[['start',this._html("Start time"),'type="time"'],['brightness',this._html("Brightness (%)"),'type="number" min="1" max="100"'],['kelvin',this._html("Temperature (K)"),'type="number" min="1800" max="10000"']].map(([part,label,attrs])=>`<label class="field">${label}<input required ${attrs} data-start-key="${k}_${part}" value="${esc(a[k+'_'+part])}"></label>`).join('')}</div></fieldset>`).join('')}
+      `}
+      ${this._scheduleDesigner(a,'starter')}
+      <h3>3 · ${this._html("Transitions")}</h3>
+      <div class="grid">${field('fade_strategy')}${field('delay_ms')}${field('reverse_off')}</div>
       <p>${this._html("Fade in raises brightness after ON. Fade out lowers it before OFF. Zero means instant. The preview uses daytime brightness and never controls a bulb.")}</p>
       <svg viewBox="0 0 360 96" width="100%" role="img" aria-label="${this._html("Fade preview")}" style="max-height:160px"><path d="M10 80 H350 M10 10 H350" stroke="currentColor" opacity=".3"/><path id="starter-curve" stroke="var(--primary-color,#0c979a)" stroke-width="3" fill="none"/></svg>
       <div class="grid cols2">${slider('fade_in',this._html("Fade in"))}${slider('fade_out',this._html("Fade out"))}</div>
-      <p class="hint">${this._html("These values are copied to the first light draft. Save the light to keep them. Finish later discards the draft.")}</p>`;
+      ${hint}`;
+  },
+  _starterError(a){
+    if(a.scheme_id)return '';
+    if(a.schedule_periods.length){
+      const names=new Set(),slots=new Set(),days=new Set();
+      const error=this._t("Use unique period names and starts, select weekdays for each period and cover all seven days.");
+      for(const p of a.schedule_periods){
+        const name=p.name.trim().toLowerCase();
+        if(!name||names.has(name)||!p.weekdays.length)return error;
+        names.add(name);
+        for(const d of p.weekdays){
+          const slot=[d,p.anchor,p.anchor==='clock'?p.time:p.offset].join('/');
+          if(slots.has(slot))return error;
+          slots.add(slot);days.add(d);
+        }
+      }
+      return days.size===7?'':error;
+    }
+    if(!(a.day_start<a.evening_start&&a.evening_start<a.night_start))return this._t("Choose distinct times in day, evening and night order.");
+    if(a.schedule_mode==='illuminance'){
+      const {schedule_low:l,schedule_high:h,schedule_margin:m}=a;
+      if(m>=1e9||[l,h].some(v=>typeof v==='number'&&v<=m)||(typeof l==='number'&&typeof h==='number'&&l+2*m>=h))
+        return this._t("Use positive, increasing lux thresholds and a smaller hysteresis");
+    }
+    return '';
   },
   _bindStarter(){
     const root=this.shadowRoot;
     if(!root.querySelector('#setup-guide'))return;
     const a=this._starter(),preset=root.getElementById('starter-preset'),policy=root.getElementById('starter-policy');
     if(preset)preset.onchange=()=>{
-      a.preset=preset.value;
-      const ex=a.preset===''?[null,85,50,10]:this._examples()[Number(a.preset)];
-      ['day','evening','night'].forEach((k,i)=>a[k+'_brightness']=ex[i+1]);
+      if(preset.value==='custom'){a.preset='custom';this._render();return;}
+      if(a.preset==='custom'&&!window.confirm(this._t("Replace your custom settings with this preset?"))){preset.value=a.preset;return;}
+      const {name,policy}=a;
+      this._starterData=null;
+      Object.assign(this._starter(),{name,policy,preset:preset.value});
+      const ex=preset.value===''?[null,85,50,10]:this._examples()[Number(preset.value)];
+      ['day','evening','night'].forEach((k,i)=>this._starter()[k+'_brightness']=ex[i+1]);
       this._render();
     };
     if(policy)policy.onchange=()=>{a.policy=policy.value;};
     const draw=()=>{
       const path=root.getElementById('starter-curve');
       if(!path)return;
-      const y=80-.7*a.day_brightness;
-      path.setAttribute('d',`M10 80 L${10+10*a.fade_in} ${y} H${350-10*a.fade_out} L350 80`);
+      const y=80-.7*(a.schedule_periods.find(p=>p.category==='day')?.brightness??a.schedule_periods[0]?.brightness??a.day_brightness);
+      const scale=a.fade_strategy==='instant'?0:150/Math.max(4,a.fade_in,a.fade_out);
+      path.setAttribute('d',`M10 80 L${10+scale*a.fade_in} ${y} H${350-scale*a.fade_out} L350 80`);
       for(const k of ['fade_in','fade_out'])root.getElementById('out-'+k).textContent=a[k]+' s';
     };
     root.querySelectorAll('[data-start-key]').forEach(x=>x.oninput=()=>{
-      a[x.dataset.startKey]=['number','range'].includes(x.type)?Number(x.value):x.value;draw();
+      a[x.dataset.startKey]=x.type==='checkbox'?x.checked:['number','range'].includes(x.type)?Number(x.value):x.value;
+      if(['schedule_mode','scheme_id','profile_apply_mode'].includes(x.dataset.startKey))this._render();else draw();
     });
     draw();
   },
@@ -192,11 +247,12 @@ export function guidedView(esc){return {
     }
     const done=['guided','normal','finish'].includes(id);
     if(id==='guided'||id==='normal'){
-      for(const field of this.shadowRoot.querySelectorAll('[data-start-key]'))if(!field.reportValidity())return;
-      const a=this._starter();
-      if(!(a.day_start<a.evening_start&&a.evening_start<a.night_start)){
-        this._error=this._t("Choose distinct times in day, evening and night order.");this._render();return;
+      for(const field of this.shadowRoot.querySelectorAll('#setup-guide :is([data-start-key],[data-period-field],[data-lux-field])')){
+        if(field.type!=='checkbox'&&!['name','scheme_id'].includes(field.dataset.startKey))field.required=true;
+        if(!field.reportValidity())return;
       }
+      this._error=this._starterError(this._starter());
+      if(this._error){this._render();return;}
     }
     const target=id==='open'&&['completed','skipped'].includes(s?.state)?0:i+(id==='next'?1:id==='back'?-1:0);
     this._busy=true;
@@ -209,8 +265,9 @@ export function guidedView(esc){return {
       const {entry,preset,policy,name,...values}=this._starter();
       for(const k of ['day_start','evening_start','night_start'])values[k]+=':00';
       this._newZone(id==='guided');
-      Object.assign(this._draft,values,{schedule_mode:'fixed',schedule_periods:[]});
-      this._starterDraft=this._draft;this._starterPolicy=policy;this._newScheme=name.trim();
+      if(values.schedule_periods.length&&values.schedule_mode==='illuminance')values.schedule_mode='fixed';
+      Object.assign(this._draft,values.scheme_id?{scheme_id:values.scheme_id}:values);
+      this._starterDraft=this._draft;this._starterPolicy=policy;this._newScheme=values.scheme_id?'':name.trim();
       this._starterData=null;this._render();
     }
     else{this._render();this.shadowRoot.querySelector('#setup-guide h1')?.focus();}

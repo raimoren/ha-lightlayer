@@ -20,6 +20,41 @@ export function scheduleChart(esc){
     const date=Date.UTC(+parts.year,+parts.month-1,+parts.day);
     return (date-Date.parse(calendar.days[i].date))/60000+Number(parts.hour)*60+Number(parts.minute);
   }
+  // Approximate display whites, independent of bulb gamut and display calibration.
+  const whites=[[1800,[255,128,20]],[2700,[255,167,87]],[4000,[255,206,157]],
+    [5500,[255,237,222]],[6500,[255,254,250]],[10000,[198,218,255]]];
+  const hex=channels=>'#'+channels.map(n=>Math.round(n).toString(16).padStart(2,'0')).join('');
+  const mix=(a,b,f)=>hex(a.map((n,i)=>n+(b[i]-n)*f));
+  const channels=c=>c.slice(1).match(/../g).map(n=>parseInt(n,16));
+  const valid=c=>/^#[0-9a-f]{6}$/i.test(c)&&c!=='#000000';
+  function white(k){
+    k=clamp(Number(k)||3000,1800,10000);
+    const i=whites.findIndex(([limit])=>k<=limit);
+    if(!i)return hex(whites[0][1]);
+    const [lo,a]=whites[i-1],[hi,b]=whites[i];
+    return mix(a,b,(k-lo)/(hi-lo));
+  }
+  function paint(model,key){
+    const color=p=>key==='rgb'?(valid(p.rgb)?p.rgb:model.limits.kelvin?white(p.kelvin):'#555964'):white(p.kelvin);
+    const points=[{...model.at(0),x:0},...model.today,{...model.at(1440),x:1440}];
+    const stops=[],clip=['0% 100%'];
+    let last;
+    for(const p of points){
+      const x=p.x/14.4+'%';
+      const smooth=model.linear&&(key!=='rgb'||!!last?.rgb===!!p.rgb);
+      if(last&&!smooth)stops.push(color(last)+' '+x);
+      stops.push(color(p)+' '+x);
+      if(key!=='rgb'){
+        const [lo,hi]=model.limits[key];
+        const point=v=>x+' '+(100-clamp((v-lo)*100/(hi-lo),0,100))+'%';
+        if(last&&!model.linear)clip.push(point(last[key]));
+        clip.push(point(p[key]));
+      }
+      last=p;
+    }
+    const fill=key==='brightness'?'linear-gradient(#fff4bd,#eba43a)':('linear-gradient(to right,'+stops.join(',')+')');
+    return 'background:'+fill+(key==='rgb'?'':';clip-path:polygon('+clip.join(',')+',100% 100%)');
+  }
   function series(rows,day,linear,calendar){
     const points=[];
     for(const delta of [-2,-1,0,1,2]){
@@ -37,7 +72,8 @@ export function scheduleChart(esc){
       if(!a)return {brightness:50,kelvin:3000,category:'day'};
       if(!linear||!b||a.x===b.x)return a;
       const ratio=(t-a.x)/(b.x-a.x);
-      return {...a,brightness:Math.round(a.brightness+(b.brightness-a.brightness)*ratio),
+      return {...a,rgb:valid(a.rgb)&&valid(b.rgb)?mix(channels(a.rgb),channels(b.rgb),ratio):a.rgb,
+        brightness:Math.round(a.brightness+(b.brightness-a.brightness)*ratio),
         kelvin:25*Math.round((a.kelvin+(b.kelvin-a.kelvin)*ratio)/25)};
     }
     return {today,at};
@@ -107,7 +143,7 @@ export function scheduleChart(esc){
     _chartRows(v){
       if(v.schedule_periods?.length)return v.schedule_periods;
       const labels=[this._t("Day"),this._t("Evening"),this._t("Night")];
-      return keys.map((category,i)=>({category,name:labels[i],weekdays:[...week],anchor:'clock',offset:0,
+      return keys.map((category,i)=>({...(v.schedule_colors?.[category]?{rgb:v.schedule_colors[category]}:{}),category,name:labels[i],weekdays:[...week],anchor:'clock',offset:0,
         time:String(v[category+'_start']||['07:00','18:00','22:00'][i]).slice(0,5),
         brightness:v[category+'_brightness']??[85,50,10][i],kelvin:v[category+'_kelvin']??[4000,3000,2200][i]}));
     },
@@ -135,7 +171,8 @@ export function scheduleChart(esc){
       const solar=rows.some(p=>p.anchor!=='clock');
       const fallback=(!named&&v.schedule_mode==='illuminance')||
         rows.some(p=>p.anchor!=='clock'&&solarTime(this._solar,day,p)===null);
-      return {scope,v,rows,named,day,linear,fallback,solar,canAdd:(named||sun||!fallback)&&rows.length<1440,
+      const colors=!!v.schedule_colors?.enabled;
+      return {scope,v,rows,colors,named,day,linear,fallback,solar,canAdd:(named||sun||!fallback)&&rows.length<1440,
         limits:this._chartLimits(scope,v),...series(rows,day,linear,this._solar)};
     },
     _chartPath(model,key){
@@ -148,27 +185,32 @@ export function scheduleChart(esc){
       const {named,day,fallback,canAdd,limits,today}=model;
       const days=[this._t("Mon"),this._t("Tue"),this._t("Wed"),this._t("Thu"),this._t("Fri"),this._t("Sat"),this._t("Sun")];
       const track=(key,name,unit)=>{
-        if(!limits[key])return '';
-        const [lo,hi]=limits[key];
-        return `<section><div class="ll-plot-label"><b>${name}</b><span>${lo}–${hi} ${unit}</span></div>
+        const band=key==='rgb';
+        if(band?!model.colors:!limits[key])return '';
+        const [lo,hi]=limits[key]||[0,1];
+        return `<section><div class="ll-plot-label"><b>${name}</b><span>${band?"":lo+"–"+hi+" "+unit}</span></div>
           <div class="ll-plot" data-track="${key}">
-          <svg viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path d="${this._chartPath(model,key)}"/></svg>
+          <div class="ll-fill" style="${paint(model,key)}"></div>
+          ${band?'':`<svg viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path d="${this._chartPath(model,key)}"/></svg>`}
           ${today.map(p=>{
-            const hint=`${p.name} · ${p.time}${p.solar?' · '+(p.anchor==='sunrise'?this._t('Sunrise'):this._t('Sunset'))+' '+offsetText(p.offset):''} · ${p[key]} ${unit}`;
-            return `<button type="button" class="ll-node" data-node="${p.index}" aria-label="${esc(hint)}" title="${esc(hint)}" style="left:${p.x/14.4}%;bottom:${clamp((p[key]-lo)*100/(hi-lo),0,100)}%"></button>`;
+            const hint=`${p.name} · ${p.time}${p.solar?' · '+(p.anchor==='sunrise'?this._t('Sunrise'):this._t('Sunset'))+' '+offsetText(p.offset):''} · ${band?p.rgb||this._t('Use white settings'):p[key]} ${unit}`;
+            return `<button type="button" class="ll-node" data-node="${p.index}" aria-label="${esc(hint)}" title="${esc(hint)}" style="left:${p.x/14.4}%;bottom:${band?50:clamp((p[key]-lo)*100/(hi-lo),0,100)}%"></button>`;
           }).join('')}</div></section>`;
       };
       if(!limits.brightness&&!limits.kelvin)return '';
       return `<div class="inline"><b class="grow">${this._html("Daily schedule")}</b>
         ${named||model.solar?`<label>${this._html("Preview day")} <select data-schedule-day>${days.map((n,i)=>`<option value="${i}" ${day===i?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`:''}
         ${canAdd?`<button type="button" class="btn" data-point-add>+ ${this._html("Add point")}</button>`:''}</div>
-        <p class="hint">${this._html("Drag a point or select it to edit exact values. Both charts share the same times.")}
+        <p class="hint">${this._html("Drag a point or select it to edit exact values. All charts share the same times.")}
         ${canAdd?this._html("Select an empty spot to add a period.") :''}</p>
         ${model.solar&&!fallback?`<p class="hint">${this._html("Home Assistant solar times")} · ${esc(this._solar.days[2+(day-this._solar.weekday+7)%7].date)}</p>`:''}
         ${fallback?`<p class="hint">${model.solar?this._html("Solar calculation unavailable. Using fallback times."):this._html("These are fallback clock times. Solar and sensor rules still take priority.")}</p>`:''}
+        <label class="inline"><input type="checkbox" data-enable-colors ${model.colors?'checked':''}>${this._html("Control colors")}</label>
+        ${model.colors?`<p class="hint">${this._html("Select a point to choose a color. Lights without color support keep their white settings.")}</p>`:''}
         <div class="ll-tracks">
         ${track('brightness',this._html("Brightness"),'%')}
         ${track('kelvin',this._html("Color temperature (K)"),'K')}
+        ${track('rgb',this._html("Point color"),'')}
         <div class="ll-ticks">${[0,6,12,18,24].map(h=>`<span>${clock(h*60)}</span>`).join('')}</div>
         <div class="ll-cursor" hidden><output></output></div></div>`;
     },
@@ -197,6 +239,10 @@ export function scheduleChart(esc){
         const k=rows[index].category;
         v[k+'_start']=point.time+(scope==='starter'?'':':00');
         v[k+'_brightness']=point.brightness;v[k+'_kelvin']=point.kelvin;
+        if(model.colors){
+          if(point.rgb)v.schedule_colors[k]=point.rgb;
+          else delete v.schedule_colors[k];
+        }
       }else{
         const next=rows.slice();
         if(index<0)next.push(point);else next[index]=point;
@@ -213,7 +259,7 @@ export function scheduleChart(esc){
       let n=rows.length+1;
       while(rows.some(p=>p.name===this._t("Period ")+n))n++;
       const point=attempt??(add?{name:this._t("Period ")+n,time:clock(minute),category:initial.category,anchor:'clock',
-        offset:0,weekdays:[...week],brightness:initial.brightness,kelvin:initial.kelvin}:{...rows[index]});
+        offset:0,weekdays:[...week],...(model.colors&&initial.rgb?{rgb:initial.rgb}:{}),brightness:initial.brightness,kelvin:initial.kelvin}:{...rows[index]});
       const dialog=document.createElement('dialog');
       dialog.className='ll-point-editor';
       const number=(key,title)=>{
@@ -229,10 +275,15 @@ export function scheduleChart(esc){
         <label class="field"><span data-time-label></span><input type="time" name="time" autofocus required value="${esc(point.time)}"></label>
         ${add||named?`<label class="field">${this._html("Period name")}<input name="name" required maxlength="60" value="${esc(point.name)}"></label>`:''}
         <div class="grid cols2">${number('brightness',this._html("Brightness (%)"))}${number('kelvin',this._html("Color temperature (K)"))}</div>
+        ${model.colors?`<div class="inline">
+          <label><input type="checkbox" name="customColor" ${point.rgb?'checked':''}> ${this._html("Point color")}</label>
+          <input type="color" aria-label="${this._html("Point color")}" name="rgb" value="${valid(point.rgb)?point.rgb:white(point.kelvin)}">
+          <small>${this._html("Uncheck to use white settings.")}</small></div>`:''}
         ${add?`<p class="hint">${this._html("The new period applies every day. Adjust weekdays and the rule category in the schedule designer.")}</p>`:''}
         <p role="alert"></p><div class="inline"><button class="btn" type="button">${this._html("Cancel")}</button><button type="submit" class="btn primary">${this._html("OK")}</button></div>
       </form>`;
       const form=dialog.querySelector('form');
+      if(model.colors)form.elements.rgb.oninput=()=>{form.elements.customColor.checked=true;};
       const anchor=form.elements.namedItem('anchor'),offset=form.elements.namedItem('offset');
       const sync=()=>{
         const fixed=anchor.value==='clock';
@@ -247,6 +298,15 @@ export function scheduleChart(esc){
       form.onsubmit=e=>{
         e.preventDefault();
         const fields=new FormData(form);
+        if(model.colors){
+          if(fields.has('customColor')){
+            if(!valid(fields.get('rgb'))){
+              form.querySelector('[role=alert]').textContent=this._t("Choose a color other than black. Use brightness to dim.");
+              return;
+            }
+            point.rgb=fields.get('rgb');
+          }else delete point.rgb;
+        }
         point.anchor=anchor.value;
         const parts=/^([+-]?)([0-3]|0[0-3]):([0-5][0-9])$/.exec(offset.value.trim());
         point.offset=offset.disabled?0:parts?(parts[1]==='-'?-1:1)*(Number(parts[2])*60+Number(parts[3])):NaN;
@@ -275,6 +335,12 @@ export function scheduleChart(esc){
       };
       box.refresh=refresh;
       const model=this._chartModel(scope);
+      const toggle=box.querySelector('[data-enable-colors]');
+      if(toggle)toggle.onchange=()=>{
+        const settings=this._periodSettings(scope);
+        settings.schedule_colors={...settings.schedule_colors,enabled:toggle.checked};
+        this._periodChanged(scope);
+      };
       const add=box.querySelector('[data-point-add]');
       if(add)add.onclick=()=>{
         const used=new Set(model.today.map(p=>p.x));
@@ -284,7 +350,7 @@ export function scheduleChart(esc){
       };
       const cursor=box.querySelector('.ll-cursor');
       for(const plot of box.querySelectorAll('[data-track]')){
-        const key=plot.dataset.track,[lo,hi]=model.limits[key];
+        const key=plot.dataset.track,[lo,hi]=model.limits[key]||[0,1];
         let drag;
         const minute=e=>{
           const rect=plot.getBoundingClientRect();
@@ -307,7 +373,7 @@ export function scheduleChart(esc){
           const t=minute(e);
           if(!drag){
             const p=model.at(t);
-            const label=[clock(t),model.limits.brightness&&p.brightness+'%',model.limits.kelvin&&p.kelvin+' K'].filter(Boolean).join(' · ');
+            const label=[clock(t),model.limits.brightness&&p.brightness+'%',model.limits.kelvin&&p.kelvin+' K',model.colors&&p.rgb].filter(Boolean).join(' · ');
             show(t,(!e.target.closest('[data-node]')&&model.canAdd?'+ ':'')+label);
             return;
           }
@@ -325,18 +391,20 @@ export function scheduleChart(esc){
             x=solarTime(this._solar,model.day,point,origin.delta);
           }else point.time=clock(x);
           const step=key==='kelvin'?25:1;
-          if(Math.abs(dy)>=4)point[key]=clamp(original[key]-step*Math.round(dy*(hi-lo)/rect.height/step),lo,hi);
-          else point[key]=original[key];
+          if(key!=='rgb'&&Math.abs(dy)>=4)point[key]=clamp(original[key]-step*Math.round(dy*(hi-lo)/rect.height/step),lo,hi);
+          else if(key!=='rgb')point[key]=original[key];
           const rows=model.rows.slice();rows[i]=point;
           const updated={...model,...series(rows,model.day,model.linear,this._solar)};
           for(const row of box.querySelectorAll('[data-track]')){
-            const k=row.dataset.track,[min,max]=model.limits[k];
+            const k=row.dataset.track,[min,max]=model.limits[k]||[0,1];
+            row.querySelector('.ll-fill').style.cssText=paint(updated,k);
             const node=row.querySelector(`[data-node="${i}"]`);
             if(!node)continue;
-            node.style.left=x/14.4+'%';node.style.bottom=clamp((point[k]-min)*100/(max-min),0,100)+'%';
+            node.style.left=x/14.4+'%';if(k==='rgb')continue;
+            node.style.bottom=clamp((point[k]-min)*100/(max-min),0,100)+'%';
             row.querySelector('path').setAttribute('d',this._chartPath(updated,k));
           }
-          show(x,this._pointError(model,i,point)||`${point.time} · ${point[key]}${key==='kelvin'?' K':'%'}`);
+          show(x,this._pointError(model,i,point)||(key==='rgb'?clock(x):`${clock(x)} · ${point[key]}${key==='kelvin'?' K':'%'}`));
         };
         plot.onpointercancel=()=>{drag=null;refresh();};
         plot.onpointerup=e=>{

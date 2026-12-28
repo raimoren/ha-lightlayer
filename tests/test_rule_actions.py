@@ -450,6 +450,22 @@ class LinkedActionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.hass.entry.options, {'lighting_schemes': [preset], 'home_mode': 'sleep'})
         self.hass.bus.async_fire.assert_called_once()
 
+    async def test_scheme_rgb_override_is_limited_to_one_output_sequence(self):
+        self.hass.states['light.desk'] = SimpleNamespace(state='off', attributes={'supported_color_modes': ['rgb','color_temp']})
+        colors = dict.fromkeys(('day','evening','night'), '#4411aa')
+        settings = {'schedule_colors':dict(colors, enabled=True), 'set_color_temperature':False}
+        self.hass.entry.options = {'lighting_schemes': [{'id':'reading','settings':settings}]}
+        zone = SmartZone(self.hass, 'demo', {'key':'desk','name':'Desk','lights':['light.desk'], 'fade_in':0})
+        zone._fire_rule(normalized(SCHEME), reason='physical')
+        await asyncio.gather(*zone._rule_service_tasks)
+        await zone._active_task
+        sent = self.hass.services.async_call.await_args.args[2]
+        self.assertEqual(sent.get('rgb_color'), [68,17,170])
+        self.assertNotIn('color_temp_kelvin', sent)
+        zone._set_desired(True,kelvin=4100)
+        await zone._active_task
+        self.assertNotIn('rgb_color', self.hass.services.async_call.await_args.args[2])
+
     async def test_scheme_temperature_override_is_limited_to_one_output_sequence(self):
         self.hass.states['light.desk'] = SimpleNamespace(state='off', attributes={'supported_color_modes': ['color_temp']})
         for normal, override in [(True, False), (False, True), (False, None), (True, None)]:

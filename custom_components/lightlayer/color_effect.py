@@ -168,7 +168,7 @@ class ColorEffect:
                         await send('turn_off')
                     elif finish=='profile':
                         profile = z._schedule_values()
-                        values = (profile.brightness, profile.kelvin if z._settings.get('set_color_temperature') else None)
+                        values = (profile.brightness, profile.kelvin if z._settings.get('set_color_temperature') else None, profile.rgb)
                         await send('turn_on',**stop,**z._scheme_payload(eid,current,values))
                     elif finish=='restore':
                         await send('turn_on',**stop,**self._restore_values(initial,current,generation))

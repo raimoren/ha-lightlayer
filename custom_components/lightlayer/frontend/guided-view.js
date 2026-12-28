@@ -85,8 +85,8 @@ export function guidedView(esc){return {
     return s?.version===1&&(s.state==='active'||(s.state==='new'&&!this._zones.length&&
       !e.standalone_controls?.length&&!e.shared_behaviors?.length&&!e.lighting_schemes?.length));
   },
-  _starter(){
-    if(this._starterData?.entry!==this._entryId){
+  _starter(reset=false){
+    if(reset||this._starterData?.entry!==this._entryId){
       this._starterData={entry:this._entryId,name:'',preset:'',policy:'review',scheme_id:'',
         schedule_mode:'fixed',schedule_periods:[],schedule_interpolation:'step',
         schedule_sensor:'',schedule_low:20,schedule_high:200,schedule_margin:5,
@@ -94,6 +94,11 @@ export function guidedView(esc){return {
         fade_strategy:'auto',delay_ms:0,reverse_off:true,fade_in:2,fade_out:.6,
         day_start:'07:00',evening_start:'18:00',night_start:'22:00',
         day_brightness:this._defaults.day_brightness??85,evening_brightness:this._defaults.evening_brightness??45,night_brightness:this._defaults.night_brightness??15,day_kelvin:4000,evening_kelvin:3000,night_kelvin:2200};
+      const saved=this._entry?.initial_setup?.starter;
+      if(!reset&&saved){
+        Object.assign(this._starterData,this._clone(saved));
+        if(saved.scheme_id&&!this._sharedProfiles.some(p=>p.id===saved.scheme_id))this._starterData.scheme_id='';
+      }
     }
     return this._starterData;
   },
@@ -117,7 +122,7 @@ export function guidedView(esc){return {
     const start=`${source}<div class="grid cols2"><label class="field">${this._html("Room preset")}
       <select id="starter-preset">${choices.map(([id,n])=>`<option value="${id}" ${a.preset===id?'selected':''}>${n}</option>`).join('')}</select></label>
       <label class="field">${this._html("New shared scheme (leave blank for custom)")}<input maxlength="90" data-start-key="name" value="${esc(a.name)}"></label></div>`;
-    const hint=`<p class="hint">${this._html("These values are copied to the first light draft. Save the light to keep them. Finish later discards the draft.")}</p>`;
+    const hint=`<p class="hint">${this._html("Save and resume later keeps your scheme and switch preferences. Setup is complete when you save a light or choose Finish and configure later.")}</p>`;
     if(a.preset!=='custom')return start+`<p>${this._html("Use this preset as shown or choose Custom to adjust it.")}</p>`+this._schedulePreview(a)+hint;
     return start+this._schemeControls(a,'starter')+
       `<details id="starter-preview"><summary>${this._html("Preview")}</summary><div data-starter-preview>${this._schedulePreview(a)}</div></details>`+hint;
@@ -167,8 +172,7 @@ export function guidedView(esc){return {
       if(preset.value==='custom'){a.preset='custom';this._render();return;}
       if(a.preset==='custom'&&!window.confirm(this._t("Replace your custom settings with this preset?"))){preset.value=a.preset;return;}
       const {name,policy}=a;
-      this._starterData=null;
-      Object.assign(this._starter(),{name,policy,preset:preset.value});
+      Object.assign(this._starter(true),{name,policy,preset:preset.value});
       if(!preset.value){this._render();return;}
       const ex=this._examples()[Number(preset.value)];
       ['day','evening','night'].forEach((k,i)=>this._starter()[k+'_brightness']=ex[i+1]);
@@ -204,12 +208,16 @@ export function guidedView(esc){return {
       <h1 tabindex="-1">${step.title}</h1>${step.body()}
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px">
       ${i?btn('back',this._html("Back")):''}
-      ${step.id==='summary'?btn('guided',this._html("Add a light with guidance"),true)+btn('normal',this._html("Add light normally"))+btn('finish',this._html("Finish and configure later")):
+      ${step.id==='summary'?btn('guided',this._html("Add a light with guidance"),true)+btn('normal',this._html("Add light normally"))+btn('later',this._html("Save and resume later"))+btn('finish',this._html("Finish and configure later")):
         btn('next',step.id==='welcome'?this._html("Start setup"):this._visibilityDirty?this._html("Apply visibility and continue"):this._html("Next"),true)+btn('skip',this._html("Skip for now"))}
       </div></section>`;
   },
   async _saveCursor(step,state='active',imported=this._entry.initial_setup?.imported===true){
     const entry=this._entry,progress={version:1,step,state,imported};
+    if(state!=='completed'){
+      const {entry:owner,...starter}=this._starter();
+      progress.starter=this._clone(starter);
+    }
     await this._ws('initial_setup',{entry_id:entry.id,previous:entry.initial_setup||{},progress});
     entry.initial_setup=progress;
   },
@@ -234,23 +242,23 @@ export function guidedView(esc){return {
       }else if(!this._guardEdits())return;
       this._visibilityDraft=null;this._visibilityDirty=false;
     }
-    const done=['guided','normal','finish'].includes(id);
-    if(id==='guided'||id==='normal'){
+    const leave=['guided','normal','finish','later','skip'].includes(id);
+    if(['guided','normal','later'].includes(id)){
       if(!this._checkSchemeFields(this.shadowRoot.querySelector('#setup-guide')))return;
       const starter=this._starter();
       this._error=starter.scheme_id?'':this._schemeError(starter);
       if(this._error){this._render();return;}
     }
-    const target=id==='open'&&['completed','skipped'].includes(s?.state)?0:i+(id==='next'?1:id==='back'?-1:0);
+    const target=id==='open'&&(s?.state==='completed'||(s?.state==='skipped'&&s.step!=='summary'))?0:i+(id==='next'?1:id==='back'?-1:0);
     this._busy=true;
     try{
-      await this._saveCursor(steps[target].id,done?'completed':id==='skip'?'skipped':'active',target>0&&!!s?.imported);
+      await this._saveCursor(steps[target].id,id==='finish'?'completed':['skip','later'].includes(id)?'skipped':'active',target>0&&!!s?.imported);
     }finally{this._busy=false;}
-    if(id==='finish')this._starterData=null;
-    if(done||id==='skip')this._global('dashboard');
+    if(id==='finish'||id==='later')this._starterData=null;
+    if(leave)this._global('dashboard');
     if(id==='guided'||id==='normal'){
       const {entry,preset,policy,name,...values}=this._starter();
-      for(const k of ['day_start','evening_start','night_start'])values[k]+=':00';
+      for(const k of ['day_start','evening_start','night_start'])if(values[k].length===5)values[k]+=':00';
       this._newZone(id==='guided');
       if(values.schedule_periods.length&&values.schedule_mode==='illuminance')values.schedule_mode='fixed';
       Object.assign(this._draft,values.scheme_id?{scheme_id:values.scheme_id}:values);

@@ -328,6 +328,25 @@ with sync_playwright() as pw:
     page.locator('[data-fade-key=fade_in] button').press('ArrowRight')
     assert page.locator('#starter-curve').get_attribute('d')!=before
     assert page.locator('#setup-guide').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+    assert page.evaluate("""()=>{
+      const backup={managed_lights:[],initial_setup:{starter:{schedule_sensor:'sensor.old',lux_control:{sensor:'sensor.old'}}}};
+      const mapped=panel._restoreMapped(backup,new Map([['sensor.old','sensor.new']]),new Map());
+      const a=mapped.initial_setup.starter;
+      return a.schedule_sensor==='sensor.new'&&a.lux_control.sensor==='sensor.new';
+    }""")
+    action('later')
+    assert page.evaluate("panel._entry.initial_setup.state==='skipped'")
+    def reload_panel():
+        page.evaluate("()=>{panel._starterData=null;panel._mode='dashboard';panel._loaded=false;panel._dirty=false;return panel._load()}")
+    reload_panel()
+    assert not page.locator('#setup-guide').count()
+    page.locator('[data-global=controllers] + [data-action=setup-open]').click()
+    assert page.locator('#starter-preset').input_value()=='custom'
+    action('normal')
+    assert page.evaluate("panel._draft.fade_in===2.1&&panel._entry.initial_setup.state==='active'")
+    reload_panel()
+    assert page.locator('#starter-preset').input_value()=='custom'
+    assert page.evaluate("panel._starter().policy==='custom'&&panel._starter().fade_in===2.1")
     action('guided')
     assert page.evaluate("panel._draft.fade_in===2.1&&panel._starterPolicy==='custom'&&panel._draft.evening_brightness===65")
     assert page.evaluate("panel._draft.schedule_periods[0].anchor==='sunrise'&&panel._draft.schedule_interpolation==='linear'&&!panel._draft.set_color_temperature&&panel._draft.profile_apply_mode==='continuous'")
@@ -339,7 +358,18 @@ with sync_playwright() as pw:
     page.locator('#scheme-help summary').first.click()
     page.locator('[data-example="1"]').click()
     assert page.evaluate('panel._draft.evening_brightness')==65
-    assert page.evaluate("panel._entry.initial_setup.state==='completed'")
+    assert page.evaluate("panel._entry.initial_setup.state==='active'")
+    assert page.evaluate("""()=>{
+      const saved=panel._entry.initial_setup;
+      panel._entries.push({id:'other',managed_lights:[]});
+      panel._entryId='other';
+      const other=panel._starter();
+      panel._entryId='demo';
+      return !('entry' in saved.starter)&&other.policy==='review'&&panel._starter().policy==='custom';
+    }""")
+    reload_panel()
+    action('finish')
+    assert page.evaluate("panel._entry.initial_setup.state==='completed'&&!panel._entry.initial_setup.starter")
     assert not page.evaluate("calls.some(c=>/save_|turn_on|turn_off/.test(c.type))")
     assert not errors,errors
     browser.close()

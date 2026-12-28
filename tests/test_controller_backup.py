@@ -26,6 +26,21 @@ class FullRestore(unittest.IsolatedAsyncioTestCase):
                         revision=_revision(data['managed_lights'], [], data['lighting_schemes']),
                         full_revision=backup.revision(data))
 
+    async def test_first_light_checkpoint_round_trip(self):
+        starter = dict(policy='custom', preset='custom', name='Desk', scheme_id='',
+                       schedule_interpolation='linear', day_brightness=88, fade_out=1.5,
+                       lux_control=dict(sensor='sensor.desk'))
+        checkpoint = dict(version=1, step='summary', state='active', imported=False, starter=starter)
+        self.payload.update(managed_lights=[], lighting_schemes=[], room_scenes=[], initial_setup=checkpoint)
+        with patch('lightlayer_runtime_test.panel_api.visibility_inventory',return_value=[]):
+            await ws_import_backup(self.h,self.c,self.msg)
+        self.c.send_error.assert_not_called()
+        self.assertIn('sensor.desk', backup.references(self.payload))
+        self.assertEqual(self.h.entry.options['initial_setup'], checkpoint)
+        for invalid in [dict(lights=['light.a']),dict(day_brightness=0),dict(policy='invalid')]:
+            with self.assertRaises(ValueError):
+                backup.validate_cursor(dict(checkpoint, starter={**starter, **invalid}))
+
     async def test_restore_seasonal_daylight_and_feedback(self):
         point = dict(name='Noon',time='12:00',anchor='daylight',offset=50,
                      brightness=70,kelvin=3500,winter={'brightness':95},summer={'kelvin':4200})

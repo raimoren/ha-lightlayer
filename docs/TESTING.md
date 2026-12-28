@@ -1,5 +1,13 @@
 # Acceptance and compatibility
 
+## LightLayer 1.1.0
+
+| Check | Expected result |
+| --- | --- |
+| Skip setup on an empty controller. | Setup guide opens alongside the backup shortcut in Overview. |
+| Drag a point past another, then edit its time across a page boundary. | The fields follow chronological order and the moved period keeps its values. |
+| Move Night to 01:30 in a basic schedule. | Night appears first and keeps its category. |
+
 ## LightLayer 1.1.0 RC12
 
 | Check on a test controller | Expected result |

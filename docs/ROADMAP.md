@@ -1,10 +1,9 @@
 # LightLayer roadmap
 
-**1.0.1** is stable. **1.1.0 RC12** is available for hardware feedback. See [open issues](https://github.com/raimoren/ha-lightlayer/issues) for the current queue and [release notes](RELEASE_NOTES.md) for outstanding bugs. The table tracks acceptance criteria, including work already in the preview.
+**1.1.0** is stable. See [open issues](https://github.com/raimoren/ha-lightlayer/issues) for the current queue and [release notes](RELEASE_NOTES.md) for outstanding bugs. The table tracks acceptance criteria, including work already released.
 
 | Priority | Area | Acceptance criterion |
 | --- | --- | --- |
-| Priority | Proposal | Acceptance criterion |
 | P0 | Real HA lifecycle and hardware test matrix | Fresh install, migration, unload/reload, removal, hidden-output restore, physical gestures and supply recovery on at least two independent HA installations |
 | P0 | Verify output state and bounded retry | Distinguish command accepted from observed convergence; cancel retries on new user actions; configurable cap, backoff, transition-aware grace time; never cycle power automatically |
 | P0 | Explicit manual override and resume | Per-light status, hold until next switch / timeout / manual resume; manual brightness/color not overwritten; honor scene targets; no false turn-on |

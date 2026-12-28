@@ -18,10 +18,7 @@ If a wall switch controls a relay and three smart bulbs, you can give the whole 
 
 **Home Assistant 2026.12.0 or later** · English and Czech · [Apache 2.0](LICENSE)
 
-| Choose a version | What to expect |
-| --- | --- |
-| [1.0.1 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.0.1) | Leave **Pre-release** off in Marketplace. Start here for everyday use. |
-| [1.1.0 RC12](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0rc12) | [Interactive schedule and fade charts](docs/FEATURES.md#interactive-schedule-editor-rc12). Enable **Pre-release** and select `v1.1.0rc12`. Review [known issues](docs/RELEASE_NOTES.md#known-issues) before upgrading. |
+**[LightLayer 1.1.0 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.0)** · [Interactive schedule editor](docs/FEATURES.md#interactive-schedule-editor) · [Known issues](docs/RELEASE_NOTES.md#known-issues)
 
 ## What it does
 
@@ -30,9 +27,9 @@ If a wall switch controls a relay and three smart bulbs, you can give the whole 
 - **Choose how lights turn on.** Set brightness and white temperature, add motion and presence rules or preview a wake-up fade. Each bulb uses the settings it supports.
 - **See what happened.** Check reported states, connections and activity history before changing a rule. Home Assistant can acknowledge a command before the bulb responds.
 
-## Preview of 1.1.0
+## LightLayer 1.1.0
 
-All screenshots below show **RC11 with simulated devices**. [Stable documentation](https://github.com/raimoren/ha-lightlayer/tree/v1.0.1/docs) follows the 1.0.1 interface.
+All screenshots below show **RC11 with simulated devices**. [Previous documentation](https://github.com/raimoren/ha-lightlayer/tree/v1.0.1/docs) follows the 1.0.1 interface.
 
 ![LightLayer Overview with six lights grouped into Kitchen and Living room](docs/screenshots/overview-dark.webp)
 
@@ -74,11 +71,9 @@ Open LightLayer in the sidebar as an administrator. A new controller starts empt
 
 If the latest version still shows a short commit ID or you see a 404, choose **Refresh information** in the Marketplace repository menu. See the [upgrade guide](docs/UPGRADE.md).
 
-**New in 1.0.1.** Try the [live wake-up test](docs/USER_GUIDE.md#test-a-saved-wake-up-on-real-lights), [timed switch-off after an HA action](docs/CONTROLS.md#start-a-timer-after-an-ha-action), improved bulb feedback and first-command lighting profiles. See the [upgrade and rollback guide](docs/UPGRADE.md).
-
 ### Manual installation
 
-Download [lightlayer_v1.0.1_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.1/lightlayer_v1.0.1_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.0.1/lightlayer_v1.0.1_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
+Download [lightlayer_v1.1.0_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.0/lightlayer_v1.1.0_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.0/lightlayer_v1.1.0_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
 
 Marketplace downloads the separate `lightlayer.zip` package automatically. GitHub counts downloads of each release asset, including updates and retries. The integration sends no installation telemetry. See the [build instructions](docs/PUBLISHING.md#local-build).
 
@@ -86,7 +81,7 @@ Marketplace downloads the separate `lightlayer.zip` package automatically. GitHu
 
 ## Configure your first light
 
-**Using RC12?** Start with [the setup guide](docs/USER_GUIDE.md#first-run-in-110) to import settings or prepare the first scheme. If you skip it, reopen **Settings → Setup guide**.
+Start with [the setup guide](docs/USER_GUIDE.md#first-run-in-110) to import settings or prepare the first scheme. If you skip it, reopen **Settings → Setup guide**.
 
 1. Select **+ New light** in Overview or **+ Add light** in Lights to launch the setup wizard. Enter a familiar name and room, then choose the bulbs and/or relay outputs. The wizard guides you through optional physical inputs, lighting scheme, extra behaviors, and final review. Use **Open full editor** at any point for advanced options.
 2. Select the real HA light/relay outputs. Never link an unrelated relay or a generated LightLayer light as an output. If a relay physically supplies a bulb, explicitly link it and verify its wiring. Configure detached/smart-bulb mode on the device itself if applicable.

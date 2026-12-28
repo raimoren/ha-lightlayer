@@ -1,10 +1,10 @@
 # User guide
 
-[Stable guide for 1.0.1](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1/docs/USER_GUIDE.md) · [Česky](README.cs.md)
+[Previous guide for 1.0.1](https://github.com/raimoren/ha-lightlayer/blob/v1.0.1/docs/USER_GUIDE.md) · [Česky](README.cs.md)
 
 ## First run in 1.1.0
 
-Open **Settings → Setup guide**. You can import a JSON backup on the welcome page or start a fresh setup. Choose whether original device entities should remain visible in HA and how to handle switch recipe updates. Keep the originals visible while checking your wiring.
+Choose **Setup guide** beside **Configuration backups** on an empty Overview or open **Settings → Setup guide**. You can import a JSON backup on the welcome page or start a fresh setup. Choose whether original device entities should remain visible in HA and how to handle switch recipe updates. Keep the originals visible while checking your wiring.
 
 ![Welcome page with backup import and setup choices](screenshots/first-run.webp)
 
@@ -14,7 +14,7 @@ On **Your first lighting scheme**, select a saved scheme if available, or choose
 
 | Choose a time basis | How the light picks a profile |
 | --- | --- |
-| Fixed clock times | Day, Evening and Night start at your chosen times. Night continues through midnight. |
+| Fixed clock times | Day, Evening and Night start at your chosen times. The last period continues through midnight until the next start. |
 | Sunrise / sunset + evening | Use the sun state for daytime and the configured evening and night boundaries after sunset. |
 | Sun above horizon | Use Day above the horizon and Night below it. |
 | Illuminance sensor | Use a lux sensor, two thresholds and a margin to avoid rapid changes. [Threshold examples](CONTROLS.md#illuminance-schedules) |

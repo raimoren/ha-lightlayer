@@ -1,8 +1,4 @@
-"""Conservative administrator-only entity refactoring, with reviewed plans.
-
-Never modify core .storage files or arbitrary strings/templates. YAML edits use
-scalar source positions, preserving comments and HA custom tags.
-"""
+"""Rename LightLayer entities and report external references read-only."""
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +11,6 @@ import os
 from pathlib import Path
 import re
 import stat
-import tempfile
 import time
 from uuid import uuid4
 
@@ -52,90 +47,18 @@ def _contains(value, eid):
     return re.search(r'(?<![A-Za-z0-9_])'+re.escape(eid)+r'(?![A-Za-z0-9_])',value) is not None
 
 
-def _reference(value, old, new, field):
-    if field in REF:
-        if value == old:
-            return new
-        # HA accepts comma-separated entity_id lists.
-        if field == 'entity_id' and ',' in value and all(ID.fullmatch(x.strip()) for x in value.split(',')):
-            return ','.join(re.sub(r'^\s*'+re.escape(old)+r'\s*$', lambda m:m.group(0).replace(old,new), x) for x in value.split(','))
-    if field in ('action','service','perform_action') and old.startswith('script.') and value == old:
-        return new
-    return value
-
-
-def yaml_plan(text, old, new, *, category, scene_uid=None, name=None):
-    """Return changed text and locations, never execute a YAML constructor."""
-    edits, manual = [], []
-    if old not in text and scene_uid is None:
-        return text, edits, manual
-    try:
-        if any(isinstance(t,(AliasToken,AnchorToken)) for t in yaml.scan(text, Loader=yaml.SafeLoader)):
-            return text, [], [{'location':'file','reason':'YAML anchors/aliases require manual review'}] if old in text or scene_uid else []
-        root = yaml.compose(text, Loader=yaml.SafeLoader)
-    except (yaml.YAMLError, RecursionError):
-        return text, [], [{'location':'file','reason':'YAML cannot be safely parsed'}] if old in text or scene_uid else []
-    patches = []
-    def loc(node): return f'line {node.start_mark.line+1}'
-    def change(node,value,kind='reference'):
-        if node.tag != 'tag:yaml.org,2002:str' or node.style in ('|','>'):
-            manual.append({'location':loc(node),'reason':'Tagged or multiline scalar'});return
-        if value == node.value:return
-        # Quoted string is valid YAML even for Unicode and punctuation; leave comments intact.
-        raw = json.dumps(value,ensure_ascii=False) if node.style or kind=='scene name' else value
-        patches.append((node.start_mark.index,node.end_mark.index,raw))
-        edits.append({'location':loc(node),'kind':kind})
-    def walk(node,field='',blocked=False,depth=0,scene_action=False):
-        if depth>80:raise ValueError('YAML nesting too deep')
-        if isinstance(node,MappingNode):
-            keys = [k.value for k,v in node.value if isinstance(k,ScalarNode)]
-            if len(keys)!=len(set(keys)):raise ValueError('Duplicate YAML keys')
-            scene_action=scene_action or any(isinstance(k,ScalarNode) and k.value in ('action','service') and isinstance(v,ScalarNode) and v.value in ('scene.apply','scene.create') for k,v in node.value)
-            custom=category=='dashboard' and any(isinstance(k,ScalarNode) and k.value=='type' and isinstance(v,ScalarNode) and v.value.startswith('custom:') for k,v in node.value)
-            for k,v in node.value:
-                key=k.value if isinstance(k,ScalarNode) else ''
-                b=blocked or custom or key in BLOCK
-                if key==old and old!=new:
-                    if not b and new not in keys and ((category=='scene' and field in ('entities','metadata')) or (scene_action and field=='entities')):change(k,new)
-                    else:manual.append({'location':loc(k),'reason':'Entity ID as mapping key requires review'})
-                walk(v,key,b,depth+1,scene_action)
-        elif isinstance(node,SequenceNode):
-            for child in node.value:walk(child,field,blocked,depth+1,scene_action)
-        elif isinstance(node,ScalarNode) and old!=new and _contains(node.value,old):
-            val=_reference(node.value,old,new,field)
-            if not blocked and val!=node.value:change(node,val)
-            else:manual.append({'location':loc(node),'reason':'Template, custom card or untyped value'})
-    try:
-        if root:walk(root)
-        if scene_uid and isinstance(root,(SequenceNode,MappingNode)):
-            matches=[]
-            for node in (root.value if isinstance(root,SequenceNode) else [root]):
-                if isinstance(node,MappingNode):
-                    fields={k.value:v for k,v in node.value if isinstance(k,ScalarNode)}
-                    if isinstance(fields.get('id'),ScalarNode) and fields['id'].value==scene_uid:matches.append(fields)
-            if len(matches)==1 and isinstance(matches[0].get('name'),ScalarNode):change(matches[0]['name'],name,'scene name')
-            elif matches:manual.append({'location':'file','reason':'Scene source identity is ambiguous or has no name'})
-        updated=text
-        for start,end,value in sorted(patches,reverse=True):updated=updated[:start]+value+updated[end:]
-        if patches:yaml.compose(updated,Loader=yaml.SafeLoader)
-        return updated,edits,manual
-    except (ValueError,yaml.YAMLError,RecursionError):
-        return text,[],[{'location':'file','reason':'Ambiguous YAML structure; no automatic changes'}]
-
-
-def dashboard_plan(data,old,new):
-    changes,manual=[],[]
-    def walk(obj,field='',path='',blocked=False):
-        if isinstance(obj,dict):
-            blocked=blocked or str(obj.get('type','')).startswith('custom:')
-            return {k:walk(v,k,path+'/'+str(k),blocked or k in BLOCK) for k,v in obj.items()}
-        if isinstance(obj,list):return [walk(x,field,path+'/'+str(i),blocked) for i,x in enumerate(obj)]
-        if isinstance(obj,str) and old!=new and _contains(obj,old):
-            val=_reference(obj,old,new,field)
-            if not blocked and val!=obj:changes.append({'location':path,'kind':'reference'});return val
-            manual.append({'location':path,'reason':'Template, custom card or untyped value'})
-        return obj
-    return walk(data),changes,manual
+def dashboard_locations(data, old, path=''):
+    if isinstance(data, dict):
+        for key, value in data.items():
+            location = f'{path}/{key}'
+            if key == old:
+                yield location
+            yield from dashboard_locations(value, old, location)
+    elif isinstance(data, list):
+        for index, value in enumerate(data):
+            yield from dashboard_locations(value, old, f'{path}/{index}')
+    elif isinstance(data, str) and _contains(data, old):
+        yield path
 
 
 def _extract_ids(obj, category):
@@ -203,20 +126,6 @@ def _read(root,relative):
     return data.decode('utf-8')
 
 
-def _write(root,relative,before,after):
-    if Path(relative).name.lower() == 'configuration.yaml':raise ValueError('Main HA configuration is read-only')
-    p=_safe_path(root,relative)
-    if _read(root,relative)!=before:raise ValueError(f'{relative} changed; refresh the plan')
-    fd,tmp=tempfile.mkstemp(prefix='.lightlayer-rename-',dir=p.parent)
-    try:
-        with os.fdopen(fd,'wb') as f:
-            os.fchmod(f.fileno(),stat.S_IMODE(p.stat().st_mode));f.write(after.encode('utf-8'));f.flush();os.fsync(f.fileno())
-        if _read(root,relative)!=before:raise ValueError(f'{relative} changed during update')
-        os.replace(tmp,p)
-    finally:
-        if os.path.exists(tmp):os.unlink(tmp)
-
-
 def discover_yaml_paths(root,dashboard_paths):
     """Follow direct domain includes and include-dir variants from configuration.yaml.
 
@@ -257,10 +166,11 @@ def discover_yaml_paths(root,dashboard_paths):
     return paths,warnings
 
 
-def scan_yaml(root,old,new,scene_uid,name,dashboard_paths):
-    root=Path(root).resolve();files=[];manual=[];count=total=0
-    paths, warnings=discover_yaml_paths(root,dashboard_paths)
-    manual.extend({'source':'configuration.yaml','location':'include','reason':w} for w in warnings)
+def scan_yaml(root, old):
+    root = Path(root).resolve()
+    manual = []
+    count = total = 0
+    pattern = re.compile(r'(?<![A-Za-z0-9_])' + re.escape(old) + r'(?![A-Za-z0-9_])')
     skip=_EXCLUDED_DIRS
     for folder,dirs,names in os.walk(root,followlinks=False):
         dirs[:]=sorted(d for d in dirs if not d.startswith('.') and d.lower() not in skip and not (Path(folder)/d).is_symlink())
@@ -269,27 +179,16 @@ def scan_yaml(root,old,new,scene_uid,name,dashboard_paths):
             if not _allowed_yaml_path(rel):continue
             count+=1
             if count>MAX_FILES or total>MAX_TOTAL:
-                manual.append({'source':'YAML','location':'scan','reason':'Scan limit reached; additional files not reviewed'});return files,manual
+                manual.append({'source':'YAML','location':'scan','reason':'Scan limit reached; additional files not reviewed'});return manual
             try:text=_read(root,rel);total+=len(text.encode('utf-8'))
             except (OSError,ValueError,UnicodeError):manual.append({'source':rel,'location':'file','reason':'File skipped: unreadable, linked or too large'});continue
-            category=paths.get(rel) if Path(rel).name.lower() != 'configuration.yaml' else None
-            uid=scene_uid if category=='scene' else None
-            if not category:
-                if old!=new and _contains(text,old):manual.append({'source':rel,'location':'file','reason':'Nonstandard YAML/include: review manually'})
-                continue
-            after,edits,warnings=yaml_plan(text,old,new,category=category,scene_uid=uid,name=name)
-            manual.extend({'source':rel,**w} for w in warnings)
-            if after!=text:files.append({'kind':'yaml','source':rel,'category':category,'before':text,'after':after,'changes':edits})
-    if sum(c['kind']=='scene name' for f in files for c in f['changes'])>1:
-        manual.append({'source':'Scene definition','location':'source','reason':'Multiple source definitions match this scene ID; source names not changed'})
-        revised=[]
-        for f in files:
-            if any(c['kind']=='scene name' for c in f['changes']):
-                after,changes,_=yaml_plan(f['before'],old,new,category=f['category'])
-                if changes:revised.append({**f,'after':after,'changes':changes})
-            else:revised.append(f)
-        files=revised
-    return files,manual
+            for number, line in enumerate(text.splitlines(), 1):
+                if pattern.search(line):
+                    manual.append(dict(source=rel, location=f'line {number}', reason=old))
+                    if len(manual) >= 1000:
+                        manual.append(dict(source='YAML', location='scan', reason='Reference limit reached'))
+                        return manual
+    return manual
 
 
 def _dashboards(hass):
@@ -335,20 +234,17 @@ class EntityManager:
         else:new=old
         owner = owned_zone(h, entry) if not repair else None
         if owner and len(name) > 90:raise ValueError('Lighting zone names are limited to 90 characters')
-        root=h.config.config_dir;dashboards=_dashboards(h);dash_paths=set()
-        for obj in dashboards.values():
-            if getattr(obj,'mode',None)=='yaml' and getattr(obj,'path',None):
-                try:dash_paths.add(str(Path(obj.path).relative_to(Path(root))))
-                except ValueError:pass
-        files,manual=[],[]
+        dashboards = _dashboards(h)
+        manual = []
         if old != new:
-            files,manual=await h.async_add_executor_job(scan_yaml,root,old,new,None,name,dash_paths)
-        for key,obj in dashboards.items():
-            if old==new or getattr(obj,'mode',None)!='storage':continue
+            manual = await h.async_add_executor_job(scan_yaml, h.config.config_dir, old)
+        for key, obj in dashboards.items():
+            if old == new or getattr(obj, 'mode', None) != 'storage':
+                continue
             try:
-                data=deepcopy(await obj.async_load(False));after,changes,warnings=dashboard_plan(data,old,new)
-                manual.extend({'source':f'Dashboard: {key}',**w} for w in warnings)
-                if changes:files.append({'kind':'dashboard','source':key,'category':'dashboard','before':data,'after':after,'changes':changes})
+                data = await obj.async_load(False)
+                manual.extend(dict(source=f'Dashboard: {key or "default"}', location=path, reason=old)
+                              for path in dashboard_locations(data, old))
             except Exception:manual.append({'source':f'Dashboard: {key}','location':'dashboard','reason':'Unavailable, autogenerated or unreadable'})
         if old!=new and not dashboards:manual.append({'source':'Lovelace','location':'dashboard','reason':'Dashboard API unavailable; storage dashboards not reviewed'})
         from .visibility import configured_references
@@ -363,10 +259,10 @@ class EntityManager:
                 lightlayer.append({'source':getattr(e,'title',e.entry_id),'location':' · '.join(x for x in (locations,roles) if x) or 'LightLayer configuration','kind':'reference'})
             if old!=new and rewrite_references(d,new,old)!=d:preexisting=True
         if repair and lightlayer:
-            manual.append({'source':'LightLayer','location':'references','reason':'Old ID remains in LightLayer; review its rules separately. Repair changes native HA configurations only.'});lightlayer=[]
+            manual.append({'source':'LightLayer','location':'references','reason':'Old ID remains in LightLayer; review its rules separately. This scan is read-only.'});lightlayer=[]
         if preexisting and not repair:raise ValueError('New ID already has LightLayer references; choose another name to preserve rollback safety')
         if owner and owner['name'] != name:lightlayer.insert(0,{'source':owner['name'],'location':'Lighting zone name → '+name,'kind':'zone rename'})
-        return {'owner':owner,'old':old,'new':new,'repair':repair,'old_name':entry.name,'name':name,'registry_id':entry.id,'files':files,'manual':manual,'lightlayer':lightlayer,'lightlayer_revision':self._lightlayer_digest()}
+        return {'owner':owner,'old':old,'new':new,'repair':repair,'old_name':entry.name,'name':name,'registry_id':entry.id,'files':[],'manual':manual,'lightlayer':lightlayer,'lightlayer_revision':self._lightlayer_digest()}
 
     async def audit(self):
         from .visibility import configured_references
@@ -397,34 +293,7 @@ class EntityManager:
             self.plans={k:v for k,v in self.plans.items() if now-v[0]<300}
             if len(self.plans)>=8:self.plans.pop(next(iter(self.plans)))
             self.plans[token]=(now,user,deepcopy(req),_digest(p))
-            return {'token':token,**{k:v for k,v in p.items() if k!='files'},'files':[{'index':i,**{k:v for k,v in f.items() if k not in ('before','after')}} for i,f in enumerate(p['files'])]}
-
-    async def _check(self):
-        from homeassistant.config import async_check_ha_config_file
-        if await async_check_ha_config_file(self.hass):raise ValueError('HA configuration check failed. Check HA logs.')
-
-    async def _write_item(self,f,reverse=False):
-        before,after=(f['after'],f['before']) if reverse else (f['before'],f['after'])
-        if f['kind']=='yaml':await self.hass.async_add_executor_job(_write,self.hass.config.config_dir,f['source'],before,after)
-        else:
-            obj=_dashboards(self.hass).get(f['source'])
-            if not obj or getattr(obj,'mode',None)!='storage' or await obj.async_load(False)!=before:raise ValueError('Dashboard changed; refresh the plan')
-            await obj.async_save(deepcopy(after))
-
-    async def _preflight(self,files,reverse=False):
-        for f in files:
-            expected=f['after'] if reverse else f['before']
-            if f['kind']=='yaml':actual=await self.hass.async_add_executor_job(_read,self.hass.config.config_dir,f['source'])
-            else:
-                obj=_dashboards(self.hass).get(f['source']);actual=await obj.async_load(False) if obj and getattr(obj,'mode',None)=='storage' else None
-            if actual!=expected:raise ValueError(f"{f['source']} changed; no overwrite performed")
-
-    async def _reload(self,files):
-        warnings=[]
-        for domain in sorted({f['category'] for f in files}&{'automation','script','scene'}):
-            try:await self.hass.services.async_call(domain,'reload',{},blocking=True)
-            except Exception:warnings.append(f'{domain}.reload failed; reload manually')
-        return warnings
+            return {'token': token, **p}
 
     async def _finish_commit(self, coroutine):
         """Keep reviewed writes running if a browser disconnects mid-operation.
@@ -451,57 +320,39 @@ class EntityManager:
             self.plans.pop(token,None)
             p=await self._build(saved[2])
             if _digest(p)!=saved[3]:raise ValueError('Configuration changed since preview; review again')
-            if any(type(i)!=int or i<0 or i>=len(p['files']) for i in indices):raise ValueError('Invalid file selection')
-            files=[f for i,f in enumerate(p['files']) if i in indices]
-            await self._preflight(files)
-            if any(f['kind']=='yaml' for f in files):await self._check()
+            if indices or reload or p['repair']:
+                raise ValueError('External references are read-only')
             reg=er.async_get(self.hass);entry=reg.async_get(p['new'] if p['repair'] else p['old'])
             if not _owned_entity(entry) or entry.id!=p['registry_id'] or entry.name!=p['old_name']:raise ValueError('Registry changed; preview again')
-            record={**p,'files':files,'id':uuid4().hex,'at':datetime.now(timezone.utc).isoformat(),'status':'pending','reload':reload,'warnings':[], 'lightlayer_before':self._lightlayer_digest(),'lightlayer_original':self._lightlayer_snapshot()}
+            record={**p,'id':uuid4().hex,'at':datetime.now(timezone.utc).isoformat(),'status':'pending','warnings':[], 'lightlayer_before':self._lightlayer_digest(),'lightlayer_original':self._lightlayer_snapshot()}
             history=await self.history()
             if any(r['status'] in ('pending','rolling_back','partial') and {r['old'],r['new']} & {p['old'],p['new']} for r in history):raise ValueError('An unfinished operation affects this entity; review its backup before continuing')
             history.append(record)
-            if len(json.dumps(record,ensure_ascii=False,default=str).encode())>8_000_000:raise ValueError('Backup exceeds safe size limit; select fewer files')
+            if len(json.dumps(record,ensure_ascii=False,default=str).encode())>8_000_000:raise ValueError('Backup exceeds safe size limit')
             while len(history)>10 or len(json.dumps(history,ensure_ascii=False,default=str).encode())>24_000_000:
                 evict=next((i for i,r in enumerate(history[:-1]) if r['status'] not in ('pending','rolling_back','partial')),None)
                 if evict is None:
                     raise ValueError('Unfinished rename backups reach the storage limit. Download and review recovery backups before continuing.')
                 history.pop(evict)
             await self.store.async_save(deepcopy(history)) # durable before any changes
-            done=[];renamed=False
             try:
-                for f in files:
-                    # If a storage save fails after updating its in-memory data, recovery inspects it.
-                    done.append(f);await self._write_item(f)
-                if any(f['kind']=='yaml' for f in files):await self._check()
                 current=reg.async_get(p['new'] if p['repair'] else p['old'])
                 if not _owned_entity(current) or current.id!=p['registry_id'] or current.name!=p['old_name']:raise ValueError('Registry changed during write')
-                if not p['repair'] and p['old']!=p['new'] and (reg.async_get(p['new']) is not None or self.hass.states.get(p['new']) is not None):raise ValueError('Target ID became occupied')
+                if p['old']!=p['new'] and (reg.async_get(p['new']) is not None or self.hass.states.get(p['new']) is not None):
+                    raise ValueError('Target ID became occupied')
                 kw={'name':p['name']}
                 if p['old']!=p['new']:kw['new_entity_id']=p['new']
-                if not p['repair']:
-                    reg.async_update_entity(p['old'],**kw);renamed=True
-                elif reg.async_get(p['old']) is not None or self.hass.states.get(p['old']) is not None:raise ValueError('Previous ID is no longer absent')
+                reg.async_update_entity(p['old'], **kw)
             except Exception as exc:
-                failures=[]
-                for f in reversed(done):
-                    try:
-                        await self._preflight([f],True);await self._write_item(f,True)
-                    except Exception:
-                        try:await self._preflight([f])
-                        except Exception:failures.append(str(f['source']))
-                record['status']='partial' if failures or renamed else 'failed';record['warnings']=failures
+                record['status']='failed'
                 await self.store.async_save(history)
-                raise ValueError(f'Rename failed: {exc}. '+('Recovery requires review: '+', '.join(failures) if failures else 'Completed file edits restored.')) from exc
+                raise ValueError(f'Rename failed: {exc}') from exc
             record['status']='applied'
             if not p['repair'] and (p['old']!=p['new'] or p.get('owner')):
                 try:record['warnings'].extend(await active_registry_sync(self.hass).apply([(p['old'],p['new'],False)] if p['old']!=p['new'] else [], zone_rename={**p['owner'],'name':p['name']} if p.get('owner') else None))
                 except Exception:record['warnings'].append('LightLayer reference migration failed; review rules')
             record['lightlayer_after']=self._lightlayer_digest()
-            if reload:record['warnings'].extend(await self._reload(files))
-            if any(f['category'] in ('automation','script','scene') for f in files) and not reload:record['warnings'].append('YAML saved; reload affected HA domains to activate changes')
             if p['manual']:record['warnings'].append(f"{len(p['manual'])} manual review item(s) remain")
-            record['warnings'].extend(f"Not selected: {f['source']}" for i,f in enumerate(p['files']) if i not in indices)
             await self.store.async_save(history)
             return self.public_record(record)
 
@@ -512,7 +363,7 @@ class EntityManager:
         return _digest(self._lightlayer_snapshot())
 
     @staticmethod
-    def public_record(r):return {k:r.get(k) for k in ('id','at','old','new','name','status','warnings','repair','registry_id')}
+    def public_record(r):return {'can_rollback':not (r.get('files') or r.get('repair')), **{k:r.get(k) for k in ('id','at','old','new','name','status','warnings','repair','registry_id')}}
 
     async def rollback(self,ident,user):
         return await self._finish_commit(self._rollback(ident,user))
@@ -521,16 +372,15 @@ class EntityManager:
         async with self.lock:
             history=await self.history();r=next((x for x in history if x['id']==ident),None)
             if not r or r['status']!='applied':raise ValueError('Only completed operations can be rolled back')
+            if r.get('files') or r.get('repair'):
+                raise ValueError('External references are read-only')
             reg=er.async_get(self.hass);entry=reg.async_get(r['new'])
             if not _owned_entity(entry) or entry.id!=r['registry_id'] or entry.name!=r['name']:raise ValueError('Registry changed after rename; rollback refused')
             if r['old']!=r['new'] and (reg.async_get(r['old']) is not None or self.hass.states.get(r['old']) is not None):raise ValueError('Original ID is now occupied')
             if not r.get('repair') and r.get('lightlayer_after')!=self._lightlayer_digest():raise ValueError('LightLayer configuration changed since rename; rollback refused')
-            await self._preflight(r['files'],True)
-            if any(f['kind']=='yaml' for f in r['files']):await self._check()
-            r['status']='rolling_back';await self.store.async_save(deepcopy(history));done=[]
+            r['status']='rolling_back'
+            await self.store.async_save(deepcopy(history))
             try:
-                for f in reversed(r['files']):done.append(f);await self._write_item(f,True)
-                if any(f['kind']=='yaml' for f in r['files']):await self._check()
                 kw={'name':r['old_name']}
                 if r['old']!=r['new']:kw['new_entity_id']=r['old']
                 current=reg.async_get(r['new'])
@@ -538,18 +388,13 @@ class EntityManager:
                 if r['old']!=r['new'] and (reg.async_get(r['old']) is not None or self.hass.states.get(r['old']) is not None):raise ValueError('Original ID became occupied')
                 if not r.get('repair'):reg.async_update_entity(r['new'],**kw)
             except Exception as exc:
-                failures=[]
-                for f in reversed(done):
-                    try:await self._preflight([f]);await self._write_item(f)
-                    except Exception:
-                        try:await self._preflight([f],True)
-                        except Exception:failures.append(str(f['source']))
-                r['status']='partial' if failures else 'applied';await self.store.async_save(history);raise ValueError(f'Rollback failed: {exc}; review history') from exc
+                r['status']='applied'
+                await self.store.async_save(history)
+                raise ValueError(f'Rollback failed: {exc}') from exc
             r['status']='rolled_back';r['warnings']=[]
             if not r.get('repair') and (r['old']!=r['new'] or r.get('owner')):
                 try:r['warnings'].extend(await active_registry_sync(self.hass).apply([(r['new'],r['old'],False)] if r['old']!=r['new'] else [], zone_rename=r.get('owner')))
                 except Exception:r['warnings'].append('LightLayer reverse migration failed; review rules')
-            if r['reload']:r['warnings'].extend(await self._reload(r['files']))
             await self.store.async_save(history);return self.public_record(r)
 
 

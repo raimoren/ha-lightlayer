@@ -14,9 +14,9 @@ Máte na stropě tři chytré žárovky a ve zdi vypínač s relé? V LightLayer
 
 **Home Assistant 2026.12.0 nebo novější** · čeština a angličtina · [Apache 2.0](../LICENSE) · [Licence a závislosti](LICENSING.md)
 
-**[Stabilní verze 1.1.1](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.1)** · [Změny ve verzi 1.1.1](RELEASE_NOTES.md) · [Úpravy v grafu](CONTROLS.cs.md#úpravy-v-grafu) · [Známé chyby](RELEASE_NOTES.md#known-issues)
+**[Stabilní verze 1.1.2](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.2)** · [Změny ve verzi 1.1.2](RELEASE_NOTES.md) · [Úpravy v grafu](CONTROLS.cs.md#úpravy-v-grafu) · [Známé chyby](RELEASE_NOTES.md#known-issues)
 
-## Co najdete ve verzi 1.1.1
+## Co najdete ve verzi 1.1.2
 
 Porovnávejte rozvrhy pro různé dny, plynule měňte jas a barvy, nastavte osvětlení podle délky dne nebo naměřených luxů a ovládejte jednotlivé scény z Home Assistantu.
 
@@ -31,7 +31,9 @@ Snímky obrazovky ukazují RC11 s ukázkovými zařízeními.
 - **Scény** mohou platit pro celý byt, místnosti i vybraná světla. Přetažením určíte, která scéna má při překryvu přednost. [Příklad s projektorem](CONTROLS.cs.md)
 - **Nastavení → Entity LightLayeru** spravuje entity vytvořené integrací. Viditelnost původních fyzických zařízení se nastavuje zvlášť.
 
-## První spuštění v 1.1.1
+Při přejmenování entity LightLayer zobrazí řádky v YAML a umístění odkazů na nástěnkách. Tyto odkazy upravte ručně. Změny, které dříve zasáhly cizí soubory nebo nástěnky, už v LightLayeru nelze vrátit.
+
+## První spuštění v 1.1.2
 
 1. V průvodci vyberte zálohu JSON nebo začněte s novým nastavením. Na prázdném přehledu otevřete průvodce vedle záloh nebo přes **Nastavení → Průvodce nastavením**.
 2. Vyberte viditelnost fyzických entit a způsob aktualizace předvoleb vypínačů. Než vše vyzkoušíte, ponechte původní entity viditelné.
@@ -68,7 +70,7 @@ Pokud se u nejnovější verze stále zobrazuje krátký identifikátor commitu 
 
 ### Ruční instalace
 
-Stáhněte [lightlayer_v1.1.1_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.1/lightlayer_v1.1.1_install.zip) a ověřte [kontrolní součet SHA-256](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.1/lightlayer_v1.1.1_install.zip.sha256). Archiv rozbalte a zkopírujte pouze složku `custom_components/lightlayer/` do složky `custom_components/` v konfiguraci HA. Po restartu pokračujte konfigurací podle kroku 2 výše. Pokud ještě používáte původní integraci `smart_light_controller`, řiďte se [návodem k migraci](UPGRADE.md).
+Stáhněte [lightlayer_v1.1.2_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.2/lightlayer_v1.1.2_install.zip) a ověřte [kontrolní součet SHA-256](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.2/lightlayer_v1.1.2_install.zip.sha256). Archiv rozbalte a zkopírujte pouze složku `custom_components/lightlayer/` do složky `custom_components/` v konfiguraci HA. Po restartu pokračujte konfigurací podle kroku 2 výše. Pokud ještě používáte původní integraci `smart_light_controller`, řiďte se [návodem k migraci](UPGRADE.md).
 
 Marketplace automaticky stahuje samostatný balíček `lightlayer.zip`. GitHub počítá stažení každého souboru včetně aktualizací a opakovaných pokusů. LightLayer žádné údaje o instalaci neodesílá.
 

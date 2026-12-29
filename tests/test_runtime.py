@@ -47,7 +47,7 @@ def fake_async_call_later(hass, delay, action):
     return timer.cancel
 mod('homeassistant.helpers.event',async_track_state_change_event=Mock(),async_track_time_interval=Mock(),async_track_point_in_time=Mock(),async_call_later=fake_async_call_later)
 mod('homeassistant.helpers.restore_state',RestoreEntity=RestoreEntity);mod('homeassistant.helpers.issue_registry',async_delete_issue=Mock(),async_create_issue=Mock())
-mod('homeassistant.helpers.storage',Store=Store);mod('homeassistant.util',dt=types.SimpleNamespace(now=lambda:datetime.now(timezone.utc),utcnow=lambda:datetime.now(timezone.utc)))
+mod('homeassistant.helpers.storage',Store=Store);mod('homeassistant.util',dt=types.SimpleNamespace(get_default_time_zone=lambda:timezone.utc,as_local=lambda value:value.astimezone(timezone.utc),now=lambda:datetime.now(timezone.utc),utcnow=lambda:datetime.now(timezone.utc)))
 from lightlayer_runtime_test.runtime import ActivityJournal,set_home_mode,home_mode,JOURNALS
 from lightlayer_runtime_test.const import DOMAIN,DEFAULTS
 from lightlayer_runtime_test.light import SmartZone

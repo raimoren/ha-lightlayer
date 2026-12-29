@@ -18,7 +18,7 @@ If a wall switch controls a relay and three smart bulbs, you can give the whole 
 
 **Home Assistant 2026.12.0 or later** · English and Czech · [Apache 2.0](LICENSE)
 
-**[LightLayer 1.1.1 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.1)** · [Release notes](docs/RELEASE_NOTES.md) · [Interactive schedule editor](docs/FEATURES.md#interactive-schedule-editor) · [Known issues](docs/RELEASE_NOTES.md#known-issues)
+**[LightLayer 1.1.2 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.2)** · [Release notes](docs/RELEASE_NOTES.md) · [Interactive schedule editor](docs/FEATURES.md#interactive-schedule-editor) · [Known issues](docs/RELEASE_NOTES.md#known-issues)
 
 ## What it does
 
@@ -27,7 +27,7 @@ If a wall switch controls a relay and three smart bulbs, you can give the whole 
 - **Choose how lights turn on.** Set brightness and white temperature, add motion and presence rules or preview a wake-up fade. Each bulb uses the settings it supports.
 - **See what happened.** Check reported states, connections and activity history before changing a rule. Home Assistant can acknowledge a command before the bulb responds.
 
-## LightLayer 1.1.1
+## LightLayer 1.1.2
 
 Compare weekly schedules, blend light settings between points, follow daylight or a lux target and control individual scenes from Home Assistant.
 
@@ -75,7 +75,7 @@ If the latest version still shows a short commit ID or you see a 404, choose **R
 
 ### Manual installation
 
-Download [lightlayer_v1.1.1_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.1/lightlayer_v1.1.1_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.1/lightlayer_v1.1.1_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
+Download [lightlayer_v1.1.2_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.2/lightlayer_v1.1.2_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.2/lightlayer_v1.1.2_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
 
 Marketplace downloads the separate `lightlayer.zip` package automatically. GitHub counts downloads of each release asset, including updates and retries. The integration sends no installation telemetry. See the [build instructions](docs/PUBLISHING.md#local-build).
 
@@ -103,7 +103,7 @@ LightLayer uses schema v4 configuration exports. For existing preview installs, 
 
 - The editor and its configuration-changing WebSocket commands require HA administrator permissions. Ordinary HA light controls retain normal HA permissions.
 - Direct generated LightLayer entities cannot be physical outputs, including on configuration import and startup. Indirect loops through groups or external automations still require review.
-- Native configuration dependency edits are experimental and unchecked by default. Review the plan, make a full HA backup and select only the files you want to modify. Native YAML/dashboard changes are not a single HA transaction. Unsupported templates/cards/integration-specific references require manual review.
+- When renaming a LightLayer entity, review the listed YAML lines and dashboard locations. Update those references manually. LightLayer only updates its own configuration and entities. Operations that previously edited external files or dashboards cannot be rolled back through LightLayer.
 - Hiding an entity is not a security boundary or the same as disabling it. Existing references may continue working.
 - Never use LightLayer for safety-critical or emergency lighting. Do not rely on software to restore a relay that physically cannot be controlled. No automatic power cycling of disconnected devices is implemented.
 - Standard HA diagnostics contain counts and fixed categories, not names or device IDs. The detailed LightLayer debug export includes names, IDs, timings, rules and possibly private error details. Review it before sharing; do not attach full configuration exports or rename backups to public issues.

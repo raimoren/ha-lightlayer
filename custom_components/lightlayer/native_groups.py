@@ -78,11 +78,11 @@ def _exact(items, expected):
 def _matches(hass, state, entry, targets, ids, inventory):
     if entry.platform == 'hue':
         attrs = state.attributes
-        if not attrs.get('is_hue_group') or not _exact(attrs.get('entity_id', []), targets):
-            return False
-        bridge = hass.config_entries.async_get_entry(entry.config_entry_id).runtime_data
-        lights = bridge.api.groups.grouped_light.get_lights(entry.unique_id)
-        return _exact([light.id for light in lights], ids)
+        members = attrs.get('entity_id')
+        return (attrs.get('is_hue_group') is True
+                and isinstance(members, (list, tuple))
+                and all(isinstance(item, str) for item in members)
+                and _exact(members, targets))
     match = re.fullmatch(r'([1-9][0-9]*)_light_zigbee2mqtt', entry.unique_id)
     if not match or not inventory or not inventory.matches(match[1], ids):
         return False
@@ -93,7 +93,7 @@ def _matches(hass, state, entry, targets, ids, inventory):
 
 
 def find_group(hass, targets, inventory):
-    """Check live membership on each dispatch, including unresolved members."""
+    """Check live membership on each dispatch, using published membership."""
     from homeassistant.helpers import entity_registry as er
     registry = er.async_get(hass)
     entries = [registry.async_get(eid) for eid in targets]

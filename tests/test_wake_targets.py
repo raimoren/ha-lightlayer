@@ -1,5 +1,6 @@
 """Profile target, ownership and post-wake handoff with simulated HA feedback."""
 import asyncio
+from zoneinfo import ZoneInfo
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
@@ -13,6 +14,9 @@ from lightlayer_runtime_test.panel_api import ws_wake_target
 
 class WakeTargets(IsolatedAsyncioTestCase):
     def setUp(self):
+        zone = ZoneInfo('Europe/Prague')
+        self.enterContext(patch.object(runtime.dt_util, 'get_default_time_zone', return_value=zone))
+        self.enterContext(patch.object(runtime.dt_util, 'as_local', side_effect=lambda d: d.astimezone(zone)))
         self.h = FakeHA()
         self.h.config = SimpleNamespace(time_zone='Europe/Prague')
         self.h.states['light.a'] = state('off', supported_color_modes=['color_temp'],
@@ -184,3 +188,11 @@ class WakeTargets(IsolatedAsyncioTestCase):
         self.assertEqual(engine.statuses()[0]['status'], 'holding')
         engine.interrupt('unload')
         await asyncio.gather(task, return_exceptions=True)
+
+    async def test_alarm_uses_loaded_zone_across_seasons(self):
+        for value, hour in [('2026-01-03 07:00', 6), ('2026-07-03 07:00', 5),
+                            ('2026-07-03T07:00Z', 7), ('2026-07-03T07:00+03:00', 4)]:
+            self.h.states['sensor.alarm'] = state(value)
+            alarm, error = runtime.read_alarm(self.h, {'trigger':'sensor','entity_id':'sensor.alarm'})
+            self.assertIsNone(error)
+            self.assertEqual(alarm.hour, hour)

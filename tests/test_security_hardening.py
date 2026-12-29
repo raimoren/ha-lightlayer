@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from test_runtime import FakeHA, SmartZone, DEFAULTS, DOMAIN, ActivityJournal, JOURNALS
 from test_lighting_schemes import zone
 from lightlayer_runtime_test.panel_api import _normalized_zone, ws_activity
-from lightlayer_runtime_test.entity_manager import _read, _write, discover_yaml_paths, scan_yaml, audit_yaml
+from lightlayer_runtime_test.entity_manager import _read, discover_yaml_paths, scan_yaml, audit_yaml
 from lightlayer_runtime_test.z2m_input import action_from_message, topic_from_bridge_message, _MAX_ACTION_PAYLOAD, _MAX_BRIDGE_PAYLOAD
 
 
@@ -22,16 +22,13 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
             for name in ('secrets.yaml','SECRETS.yml','credentials.yaml','.storage/private.yaml','ssl/private.yaml','private/info.yaml','custom_components/demo.yaml'):
                 file=root/name;file.parent.mkdir(exist_ok=True,parents=True);file.write_text('entity_id: light.old\n')
                 with self.assertRaises(ValueError,msg=name):_read(root,name)
-                with self.assertRaises(ValueError,msg=name):_write(root,name,'entity_id: light.old\n','entity_id: light.new\n')
             config=root/'configuration.yaml';config.write_text('automation: !include secrets.yaml\nscript: !include_dir_merge_named private\nscene: !include configuration.yaml\n')
             paths,warnings=discover_yaml_paths(root,['secrets.yaml','configuration.yaml'])
             self.assertNotIn('secrets.yaml',paths);self.assertNotIn('configuration.yaml',paths)
             self.assertTrue(warnings)
-            files,manual=scan_yaml(root,'light.old','light.new',None,'New',{'secrets.yaml','configuration.yaml'})
-            self.assertFalse(files)
+            self.assertFalse(scan_yaml(root,'light.old'))
             refs,_=audit_yaml(root,{'secrets.yaml':'automation','private/info.yaml':'script'})
             self.assertEqual(refs,[])
-            with self.assertRaisesRegex(ValueError,'read-only'):_write(root,'configuration.yaml',config.read_text(),'x')
 
     def test_link_and_size_guards(self):
         with tempfile.TemporaryDirectory() as d:

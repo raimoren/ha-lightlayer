@@ -453,9 +453,9 @@ const HELP_FIELDS = [
   ],
   [
     [
-      "Previous missing entity ID (optional repair)"
+      "Previous ID (scan only)"
     ],
-    "Use this only to identify a missing previous entity reference when repairing a rename. It does not create a new Home Assistant entity."
+    "Enter an old ID to find remaining references without making changes."
   ]
 ];
 const HELP_ACTIONS = {

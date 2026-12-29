@@ -8,7 +8,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from .const import DOMAIN
 from .behaviors import condition_matches, combine_conditions
 from .wakeup import alarm_start, parse_alarm, sunrise_progress, sunrise_values
-from zoneinfo import ZoneInfo
+from homeassistant.util import dt as dt_util
 import re
 from .light_capabilities import kelvin_bounds
 from .logic import scaled_profile, clamp
@@ -23,20 +23,20 @@ def read_alarm(hass, r) -> tuple[datetime | None, str | None]:
     if not source or source.state in ('unknown', 'unavailable'):
         return None, 'source_unavailable'
     value=source.attributes.get('next_rising' if r['trigger']=='sunrise' else 'next_setting') if r['trigger'] in ('sunrise','sunset') else source.state
-    tz=getattr(getattr(hass,'config',None),'time_zone','UTC')
+    tz = dt_util.get_default_time_zone()
     if isinstance(value,str) and re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?',value):
-        local=datetime.now(ZoneInfo(tz)); parts=list(map(int,value.split(':')))
+        local=dt_util.now(); parts=list(map(int,value.split(':')))
         target=local.replace(hour=parts[0],minute=parts[1],second=parts[2] if len(parts)>2 else 0,microsecond=0)
         if target<=local: target+=timedelta(days=1)
         return target.astimezone(timezone.utc), None
-    alarm = parse_alarm(value, timezone_name=tz)
+    alarm = parse_alarm(value, local_zone=tz)
     return alarm, None if alarm else 'invalid_alarm'
 
 
 def profile_at(hass, settings, alarm):
     """Use the end instant in the HA time zone, including future solar boundaries."""
     from .schedule import ha_solar, resolve_schedule
-    local = alarm.astimezone(ZoneInfo(getattr(getattr(hass, 'config', None), 'time_zone', 'UTC')))
+    local = dt_util.as_local(alarm)
     solar = lambda anchor, date: ha_solar(hass, anchor, date)
     above = None
     if not settings.get('schedule_periods') and settings.get('schedule_mode') in ('sun', 'sun_binary'):

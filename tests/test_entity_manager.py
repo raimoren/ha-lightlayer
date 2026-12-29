@@ -8,45 +8,26 @@ import unittest
 from unittest.mock import Mock, AsyncMock, patch
 from test_runtime import FakeHA, Store, mod
 from test_registry_sync import zone
-from lightlayer_runtime_test.entity_manager import EntityManager, yaml_plan, dashboard_plan, scan_yaml, discover_yaml_paths, _write, _extract_ids
+from lightlayer_runtime_test.entity_manager import EntityManager, scan_yaml, dashboard_locations
 
 
-class RefactorTests(unittest.TestCase):
-    def test_yaml_only_typed_exact_references_and_comments(self):
-        text='''# scene.old stays in comment
-- alias: scene.old
-  triggers:
-    - trigger: state
-      entity_id: [scene.old, scene.old_extra]
-  actions:
-    - action: scene.turn_on
-      target: {entity_id: 'scene.old'} # keep this
-    - action: notify.test
-      data:
-        message: "{{ states('scene.old') }}"
-    - action: script.run
-      data: !secret my_secret
-'''
-        new,edits,manual=yaml_plan(text,'scene.old','scene.new',category='automation')
-        self.assertEqual(len(edits),2);self.assertEqual(len(manual),2)
-        self.assertIn('entity_id: [scene.new, scene.old_extra]',new);self.assertIn('# keep this',new);self.assertIn("states('scene.old')",new);self.assertIn('!secret my_secret',new);self.assertIn('# scene.old stays',new)
-    def test_scene_source_name_and_mapping_keys(self):
-        text='- id: "stable"\n  name: Old\n  entities:\n    light.old: {state: on}\n'
-        after,edits,manual=yaml_plan(text,'light.old','light.new',category='scene',scene_uid='stable',name='Večerní scéna')
-        self.assertIn('light.new:',after);self.assertIn('"Večerní scéna"',after);self.assertEqual(len(edits),2);self.assertFalse(manual)
-        original='- id: "stable"\n  name: Old\n  entities: {light.old: on, light.new: off}\n'
-        after,edits,manual=yaml_plan(original,'light.old','light.new',category='scene')
-        self.assertEqual(after,original);self.assertTrue(manual)
-    def test_anchors_and_duplicates_are_not_written(self):
-        for text in ['x: &x {entity_id: light.old}\ny: *x\n','entity_id: light.old\nentity_id: light.a\n']:
-            after,edits,manual=yaml_plan(text,'light.old','light.new',category='script');self.assertEqual(after,text);self.assertFalse(edits);self.assertTrue(manual)
-    def test_dashboard_custom_card_and_template_manual(self):
-        data={'views':[{'cards':[{'type':'entities','entities':['light.old',{'entity':'light.old'}]},{'type':'custom:test','entity':'light.old'},{'type':'markdown','content':'{{ states("light.old") }}'}]}]}
-        after,edits,manual=dashboard_plan(data,'light.old','light.new');self.assertEqual(len(edits),2);self.assertEqual(len(manual),2);self.assertEqual(after['views'][0]['cards'][1]['entity'],'light.old');self.assertEqual(len(_extract_ids(after,'dashboard')),2)
-    def test_direct_include_and_link_protection(self):
+class ReferenceTests(unittest.TestCase):
+    def test_locations_cover_templates_includes_keys_and_anchors(self):
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);(root/'configuration.yaml').write_text('automation: !include automations_extra.yaml\n');(root/'automations_extra.yaml').write_text('entity_id: light.old\n');(root/'misc.yaml').write_text('entity_id: light.old\n');(root/'linked.yaml').symlink_to(root/'automations_extra.yaml');files,manual=scan_yaml(root,'light.old','light.new',None,'New',set());self.assertEqual([x['source'] for x in files],['automations_extra.yaml']);self.assertTrue(any(x['source']=='misc.yaml' for x in manual))
-            with self.assertRaises(ValueError):_write(root,'linked.yaml','entity_id: light.old\n','x')
+            root = Path(d)
+            (root/'configuration.yaml').write_text('automation: !include extra.yaml')
+            (root/'extra.yaml').write_text('entity_id: light.old_extra\nname: "{{ light.old }}"\nlight.old: &old on\nid: light.old')
+            (root/'linked.yaml').symlink_to(root/'extra.yaml')
+            items = scan_yaml(root, 'light.old')
+            self.assertEqual([x['location'] for x in items if x['source']=='extra.yaml'],
+                             ['line 2','line 3','line 4'])
+            self.assertFalse(any(x.get('reason')=='light.old' and x['source']=='linked.yaml' for x in items))
+
+    def test_dashboard_only_reports_paths(self):
+        data = {'cards':[{'type':'custom:test','entity':'light.old','text':'{{ light.old }}'}]}
+        before = deepcopy(data)
+        self.assertEqual(list(dashboard_locations(data,'light.old')), ['/cards/0/entity','/cards/0/text'])
+        self.assertEqual(data, before)
 
 
 class TransactionTests(unittest.IsolatedAsyncioTestCase):
@@ -66,25 +47,54 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
     async def executor(self,func,*args):return func(*args)
     async def plan(self):return await self.manager.preview(self.req,'admin')
     async def test_apply_and_rollback_all(self):
-        p=await self.plan();self.assertEqual(len(p['files']),2);self.assertEqual(p['new'],'light.new_light');self.assertNotIn('before',p['files'][0]);result=await self.manager.apply(p['token'],[0,1],True,'admin');self.assertEqual(result['status'],'applied');self.assertIn('light.new_light',(self.root/'automations.yaml').read_text());self.assertEqual(self.dash['views'][0]['cards'][0]['entity'],'light.new_light');self.assertEqual(self.h.entry.options['managed_lights'][0]['lights'],['light.new_light']);self.assertEqual(self.regdata['light.new_light'].id,'stable');self.h.services.async_call.assert_awaited_once_with('automation','reload',{},blocking=True)
+        p=await self.plan()
+        self.assertEqual(p['files'], [])
+        self.assertEqual([(i['source'],i['location']) for i in p['manual']],
+                         [('automations.yaml','line 4'),('Dashboard: home','/views/0/cards/0/entity')])
+        result=await self.manager.apply(p['token'],[],False,'admin')
+        self.assertEqual(result['status'],'applied')
+        self.assertEqual(self.regdata['light.new_light'].id,'stable')
+        self.assertEqual(self.h.entry.options['managed_lights'][0]['lights'],['light.new_light'])
+        self.assertEqual((self.root/'automations.yaml').read_text(),self.original)
+        self.h.services.async_call.assert_not_awaited()
+        self.dashboard.async_save.assert_not_awaited()
         result=await self.manager.rollback(result['id'],'admin');self.assertEqual(result['status'],'rolled_back');self.assertEqual((self.root/'automations.yaml').read_text(),self.original);self.assertEqual(self.h.entry.options['managed_lights'][0]['lights'],['light.original']);self.assertEqual(self.dash['views'][0]['cards'][0]['entity'],'light.original');self.assertIsNone(self.regdata['light.original'].name)
     async def test_stale_preview_and_other_user_rejected(self):
-        p=await self.plan();(self.root/'automations.yaml').write_text(self.original+'# other edit\n')
-        with self.assertRaisesRegex(ValueError,'changed since preview'):await self.manager.apply(p['token'],[0],False,'admin')
+        p=await self.plan();(self.root/'automations.yaml').write_text('# new line\n'+self.original)
+        with self.assertRaisesRegex(ValueError,'changed since preview'):await self.manager.apply(p['token'],[],False,'admin')
         p=await self.plan()
-        with self.assertRaisesRegex(ValueError,'expired'):await self.manager.apply(p['token'],[0],False,'other')
+        with self.assertRaisesRegex(ValueError,'expired'):await self.manager.apply(p['token'],[],False,'other')
         self.reg.async_update_entity.assert_not_called()
-    async def test_config_check_failure_restores_yaml_and_dashboard(self):
-        p=await self.plan();self.check.side_effect=[None,'invalid']
-        with self.assertRaisesRegex(ValueError,'configuration check failed'):await self.manager.apply(p['token'],[0,1],False,'admin')
-        self.assertEqual((self.root/'automations.yaml').read_text(),self.original);self.assertEqual(self.dash['views'][0]['cards'][0]['entity'],'light.original');self.reg.async_update_entity.assert_not_called();self.assertEqual((await self.manager.history())[-1]['status'],'failed')
-    async def test_rollback_refuses_new_file_edit(self):
-        p=await self.plan();r=await self.manager.apply(p['token'],[0,1],False,'admin');file=self.root/'automations.yaml';file.write_text(file.read_text()+'# later\n')
-        with self.assertRaisesRegex(ValueError,'changed'):await self.manager.rollback(r['id'],'admin')
-        self.assertIn('light.new_light',self.regdata);self.assertTrue(file.read_text().endswith('# later\n'))
-    async def test_repair_existing_target_without_renaming(self):
-        (self.root/'automations.yaml').write_text(self.original.replace('light.original','light.missing'))
-        self.req['repair_from']='light.missing';p=await self.plan();self.assertTrue(p['repair']);self.assertEqual(p['new'],'light.original');r=await self.manager.apply(p['token'],[0],False,'admin');self.reg.async_update_entity.assert_not_called();self.assertIn('light.original',(self.root/'automations.yaml').read_text());await self.manager.rollback(r['id'],'admin');self.assertIn('light.missing',(self.root/'automations.yaml').read_text())
+    async def test_legacy_requests_cannot_write_or_reload(self):
+        for indices,reload in [([0],False),([],True)]:
+            p=await self.plan()
+            with self.assertRaisesRegex(ValueError,'read-only'):
+                await self.manager.apply(p['token'],indices,reload,'admin')
+        self.reg.async_update_entity.assert_not_called()
+        self.dashboard.async_save.assert_not_awaited()
+        self.h.services.async_call.assert_not_awaited()
+        self.assertEqual((self.root/'automations.yaml').read_text(),self.original)
+
+    async def test_rollback_refuses_legacy_file_backups(self):
+        p=await self.plan()
+        r=await self.manager.apply(p['token'],[],False,'admin')
+        history=await self.manager.history()
+        history[-1]['files']=[{'kind':'yaml'},{'kind':'dashboard'}]
+        await self.manager.store.async_save(history)
+        self.assertFalse(self.manager.public_record(history[-1])['can_rollback'])
+        with self.assertRaisesRegex(ValueError,'read-only'):
+            await self.manager.rollback(r['id'],'admin')
+        self.assertIn('light.new_light',self.regdata)
+        self.dashboard.async_save.assert_not_awaited()
+
+    async def test_previous_id_scan_is_read_only(self):
+        self.req['repair_from']='light.missing'
+        p=await self.plan()
+        self.assertTrue(p['repair'])
+        with self.assertRaisesRegex(ValueError,'read-only'):
+            await self.manager.apply(p['token'],[],False,'admin')
+        self.reg.async_update_entity.assert_not_called()
+
     async def test_audit_missing_not_unavailable(self):
         (self.root/'automations.yaml').write_text(self.original.replace('light.original','light.missing'));self.h.states['switch.relay']=NS(state='unavailable');a=await self.manager.audit();self.assertTrue(any(x['entity_id']=='light.missing' for x in a['items']));self.assertFalse(any(x['entity_id']=='switch.relay' for x in a['items']))
 
@@ -99,14 +109,14 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
         await self.manager.store.async_save(deepcopy(unfinished))
         p=await self.plan()
         with self.assertRaisesRegex(ValueError,'Unfinished rename backups'):
-            await self.manager.apply(p['token'],[0,1],False,'admin')
+            await self.manager.apply(p['token'],[],False,'admin')
         self.assertEqual(await self.manager.history(),unfinished)
         self.assertEqual((self.root/'automations.yaml').read_text(),self.original)
         self.reg.async_update_entity.assert_not_called()
 
     async def test_backup_failure_prevents_writes(self):
         p=await self.plan();self.manager.store.async_save=AsyncMock(side_effect=OSError('disk full'))
-        with self.assertRaises(OSError):await self.manager.apply(p['token'],[0,1],False,'admin')
+        with self.assertRaises(OSError):await self.manager.apply(p['token'],[],False,'admin')
         self.reg.async_update_entity.assert_not_called();self.assertEqual((self.root/'automations.yaml').read_text(),self.original);self.dashboard.async_save.assert_not_called()
 
     async def test_external_scene_backend_refused(self):
@@ -131,27 +141,27 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['status'],'applied')
 
     async def test_rollback_rejects_non_owned_current_entity(self):
-        p=await self.plan();result=await self.manager.apply(p['token'],[0],False,'admin')
+        p=await self.plan();result=await self.manager.apply(p['token'],[],False,'admin')
         self.regdata['light.new_light'].platform='mqtt'
         self.reg.async_update_entity.reset_mock()
         with self.assertRaisesRegex(ValueError,'Registry changed'):
             await self.manager.rollback(result['id'],'admin')
         self.reg.async_update_entity.assert_not_called()
-        self.assertIn('light.new_light',(self.root/'automations.yaml').read_text())
+        self.assertEqual(self.original,(self.root/'automations.yaml').read_text())
 
     async def test_disconnect_does_not_cancel_approved_rename(self):
-        p=await self.plan();started=asyncio.Event();resume=asyncio.Event();write=self.manager._write_item
-        async def paused(item,reverse=False):
-            started.set();await resume.wait();await write(item,reverse)
-        self.manager._write_item=paused
-        task=asyncio.create_task(self.manager.apply(p['token'],[0],False,'admin'))
+        p=await self.plan();started=asyncio.Event();resume=asyncio.Event();write=self.manager.store.async_save
+        async def paused(item):
+            started.set();await resume.wait();await write(item)
+        self.manager.store.async_save=paused
+        task=asyncio.create_task(self.manager.apply(p['token'],[],False,'admin'))
         await asyncio.wait_for(started.wait(),1)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):await task
         self.assertEqual(len(self.manager._commits),1)
         resume.set();await asyncio.wait_for(asyncio.gather(*list(self.manager._commits)),2)
         self.assertEqual((await self.manager.history())[-1]['status'],'applied')
-        self.assertIn('light.new_light',(self.root/'automations.yaml').read_text())
+        self.assertEqual(self.original,(self.root/'automations.yaml').read_text())
 
     async def test_name_only_does_not_scan_native_files(self):
         self.req['rename_id']=False
@@ -171,12 +181,12 @@ class OwnedEntityTests(TransactionTests):
         self.req['target_id']='light.my_custom_zone'
         p=await self.plan();self.assertEqual(p['owner']['key'],'room')
         self.assertTrue(any(x['kind']=='zone rename' for x in p['lightlayer']))
-        r=await self.manager.apply(p['token'],[0,1],False,'admin')
+        r=await self.manager.apply(p['token'],[],False,'admin')
         self.assertFalse(any('migration failed' in x for x in r['warnings']))
         z=self.h.entry.options['managed_lights'][0]
         self.assertEqual(z['name'],'New Light');self.assertEqual(z['key'],'room');self.assertEqual(z['lights'],['light.physical'])
         self.assertEqual(self.regdata['light.my_custom_zone'].unique_id,'lightlayer_demo_room')
-        self.assertIn('light.my_custom_zone',(self.root/'automations.yaml').read_text())
+        self.assertEqual(self.original,(self.root/'automations.yaml').read_text())
         await self.manager.rollback(r['id'],'admin');self.assertEqual(self.h.entry.options['managed_lights'][0]['name'],old_name)
         self.assertIn('light.original',self.regdata)
 

@@ -113,7 +113,13 @@ V aktivitě obnovte historii a rozbalte časování stisku. Časy začínají p�
 
 ## Kontrola konfigurace
 
-Hlášení **Akci nebo její cíl nelze určit** znamená, že z uložené konfigurace nelze vyčíst akci nebo cílovou entitu. Například šablona může použít hodnoty známé až při spuštění. Otevřete odkaz na automatizaci a podívejte se do stopy posledního běhu. Samotné hlášení nepotvrzuje konflikt.
+LightLayer kontroluje odkazy, které Home Assistant zveřejňuje u zapnutých automatizací, skriptů a scén. Odkaz může být i ve spouštěči nebo podmínce. Skutečné ovládání světla ověřte ve stopě běhu automatizace. Dynamické cíle mohou chybět.
+
+### Názvy a ID entit
+
+Uložení světla i import zálohy mohou upravit zobrazovaný název. Stávající ID entity v HA zůstává stejné. Pokud chcete změnit ID, otevřete entity LightLayeru a v dialogu přejmenování zkontrolujte závislosti. Odkazy v YAML a na nástěnkách aktualizujte ručně. Nástěnky, které panel nedokázal načíst přes rozhraní HA, zkontrolujte zvlášť.
+
+Přidání pohledu vyžaduje potvrzení správce. Vrátit lze jen poslední pohled vytvořený tímto ovladačem, pokud jste jej od té doby nezměnili.
 
 ## Scény a automatizace
 

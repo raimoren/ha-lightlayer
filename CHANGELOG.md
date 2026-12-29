@@ -1,5 +1,12 @@
 # Changelog
 
+## LightLayer 1.1.3
+
+- Saving a light or importing a backup now preserves its existing Home Assistant entity ID when its display name changes. You can still change the ID explicitly in the rename dialog.
+- Configuration validation uses Home Assistant’s public automation and script references. It identifies potential conflicts without treating a reference as proof that an action ran.
+- The panel uses Home Assistant’s dashboard API to locate external references, add a Household view and undo an unchanged view. It checks for intervening edits before saving.
+- Updated the English and Czech guides to explain entity IDs and manual reference updates.
+
 ## LightLayer 1.1.2
 
 - **Entity renaming** now lists YAML line numbers and dashboard locations for manual updates. LightLayer only renames its own entities and updates its own settings. Previous operations that edited YAML or dashboards can no longer be rolled back from LightLayer.

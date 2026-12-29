@@ -14,7 +14,7 @@ export function guidedView(esc){return {
         o.keys=keys;b.view=null;this._render();
       })}
       <p>${btn('preview',this._html("Preview view"))}</p>
-      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.2</code></p>`}
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.3</code></p>`}
       ${b.view?`<section id="view-review">
         <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
         <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
@@ -51,6 +51,93 @@ export function guidedView(esc){return {
       host.innerHTML=`<h2>${esc(b.view.title)}</h2>${names.map(name=>`<div class="row">${esc(name)} ${b.options.compact?'':' · ◯ ━━━'}</div>`).join('')}`;
     }
   },
+  async _llBoards(){
+    const rows=await this._hass.callWS({type:'lovelace/dashboards/list'});
+    if(!Array.isArray(rows))throw Error(this._t("No editable dashboard available."));
+    return rows.filter(x=>x.mode==='storage'&&/^[a-zA-Z0-9_-]+$/.test(x.url_path||''));
+  },
+  async _boardConfig(url_path){
+    const config=await this._hass.callWS({type:'lovelace/config',url_path});
+    if(!Array.isArray(config?.views))throw Error(this._t("No editable dashboard available."));
+    return config;
+  },
+  async _boardReferences(report,old){
+    const audit=old===undefined;
+    const warn=source=>{
+      const reason=this._t("Dashboard scan incomplete");
+      if(audit)report.warnings.push(source+' · '+reason);
+      else report.manual.push({source,location:'',reason});
+    };
+    try{
+      const boards=await this._llBoards();
+      const registry=audit?new Map((await this._hass.callWS({type:'config/entity_registry/list'})).map(r=>[r.entity_id,r])):null;
+      let budget=60000,remaining=500;
+      for(const {url_path} of boards){
+        const source='Dashboard: '+url_path;
+        const walk=(value,path,key,depth)=>{
+          if(--budget<0||remaining<=0||depth>64)throw Error();
+          if(value&&typeof value==='object'){
+            for(const [k,v] of Object.entries(value)){
+              const location=path+'/'+k;
+              if(!audit&&k===old)walk(k,location,k,depth+1);
+              walk(v,location,Array.isArray(value)?key:k,depth+1);
+            }
+          }else if(typeof value==='string'){
+            if(!audit){
+              if(value.split(/[^a-zA-Z0-9_.]+/).includes(old)){
+                report.manual.push({source,location:path,reason:old});remaining--;
+              }
+            }else if(['entity','entity_id','entities','source_entity','scene_entity','script_entity','automation_entity'].includes(key)){
+              for(const entity_id of value.split(',').map(s=>s.trim())){
+                if(!/^[a-z_]+\.[a-z0-9_]+$/.test(entity_id))continue;
+                const item=registry.get(entity_id);
+                if(item?.disabled_by||(!item&&!this._hass.states[entity_id])){
+                  if(remaining--<=0)throw Error();
+                  if(report.items.length<500)report.items.push({source,location:path,entity_id,status:item?'Disabled':'Not found'});
+                  report.total++;
+                }
+              }
+            }
+          }
+        };
+        try{walk(await this._boardConfig(url_path),'','',0);}
+        catch{warn(source);}
+        if(budget<0||remaining<=0)break;
+      }
+    }catch{warn('Lovelace');}
+    return report;
+  },
+  async _changeBoard(b,dashboard,options,undo){
+    const stale=()=>{throw Error(this._t("Dashboard or preview changed. Review again."));};
+    if(!this._hass.user?.is_admin||!(await this._llBoards()).some(x=>x.url_path===dashboard))stale();
+    const config=await this._boardConfig(dashboard);
+    const views=config.views.slice();
+    let preview;
+    if(undo){
+      const {receipt}=await this._ws('dashboard_view',{operation:'list',entry_id:b.id});
+      if(!receipt||receipt.dashboard!==dashboard||JSON.stringify(receipt)!==JSON.stringify(b.receipt))stale();
+      preview=receipt.view;
+      const matches=views.filter(v=>v.path===preview.path);
+      if(!/^lightlayer-[a-f0-9]{32}$/.test(preview.path)||matches.length!==1||JSON.stringify(matches[0])!==JSON.stringify(preview))stale();
+      views.splice(views.indexOf(matches[0]),1);
+    }else{
+      const {view}=await this._ws('dashboard_view',{operation:'preview',entry_id:b.id,options});
+      if(!view||JSON.stringify(view)!==JSON.stringify(b.view))stale();
+      const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+      preview={...view,path:'lightlayer-'+id};
+      views.push(preview);
+    }
+    const latest=await this._boardConfig(dashboard);
+    if(b!==this._builder||this._entryId!==b.id||JSON.stringify(config)!==JSON.stringify(latest))stale();
+    await this._hass.callWS({type:'lovelace/config/save',url_path:dashboard,config:{...latest,views}});
+    b.view=null;
+    try{
+      return await this._ws('dashboard_view',{entry_id:b.id,operation:undo?'forget':'remember',options,dashboard,preview,confirmed:true});
+    }catch{
+      b.receipt=null;
+      throw Error(this._t("Dashboard saved. Undo unavailable. Check the dashboard before retrying."));
+    }
+  },
   async _builderAction(op){
     if(!this._entryId||this._builder?.pending)return;
     if(op==='open'){
@@ -72,13 +159,23 @@ export function guidedView(esc){return {
     const options=this._clone(b.options);
     b.pending=true;this._error='';
     try{
-      const result=await this._ws('dashboard_view',{entry_id:b.id,operation:op,options,...(write?{dashboard,confirmed:true,preview:undo?b.receipt.view:b.view}:{})});
+      const result=write?await this._changeBoard(b,dashboard,options,undo):
+        await this._ws('dashboard_view',{entry_id:b.id,operation:op,options});
+      if(op==='list'){
+        try{result.dashboards=(await this._llBoards()).map(x=>x.url_path);}
+        catch{result.dashboards=[];}
+        try{
+          const resources=await this._hass.callWS({type:'lovelace/resources'});
+          result.registered=resources.some(x=>x.type==='module'&&x.url?.split('?')[0]==='/lightlayer_frontend/household-card.js');
+        }catch{result.registered=false;}
+      }
       if(result.registered&&!customElements.get('lightlayer-household-card')){
-        try{await import('./household-card.js?v=1.1.2');}catch{/* Export remains usable. */}
+        try{await import('./household-card.js?v=1.1.3');}catch{/* Export remains usable. */}
       }
       if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
       if(write)b.view=null;
-    }finally{b.pending=false;this._render();}
+    }catch(err){this._error=err.message||String(err);}
+    finally{b.pending=false;this._render();}
   },
   _offerSetup(){
     const e=this._entry,s=e?.initial_setup;

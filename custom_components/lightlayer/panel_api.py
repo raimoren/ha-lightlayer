@@ -2553,8 +2553,8 @@ async def ws_save_zone(hass, connection, msg):
                 if renamed_entity_id is None:
                     rename_warning = "Zone saved, but its HA entity is not registered yet. Rename the entity in HA settings."
             except Exception:
-                _LOGGER.exception("Zone saved but HA entity ID rename failed")
-                rename_warning = "Zone saved, but HA entity ID could not be renamed. Check HA logs."
+                _LOGGER.exception("Zone saved but HA display name update failed")
+                rename_warning = "Zone saved, but HA display name could not be updated. Check HA logs."
         if area_changed and area_before is not None and (_zone_entity_area(hass,entry.entry_id,values['key']) or '') not in (area_before,requested_area):
             area_applied = False
         elif area_changed:
@@ -3326,26 +3326,26 @@ async def ws_conflicts(hass, connection, msg):
                 for aid in automation.automations_with_device(hass, device_id): add(aid,eid,'device reference')
             if area_id:
                 for aid in automation.automations_with_area(hass, area_id): add(aid,eid,'area reference')
-        # Optional detail: identify explicit action targets when the loaded
-        # automation component exposes raw_config (the same value HA's
-        # automation/config WS endpoint returns). Never expose raw YAML.
-        from homeassistant.components.automation.const import DATA_COMPONENT
-        component = hass.data.get(DATA_COMPONENT)
-        for item in (component.entities if component else []):
-            config = getattr(item, 'raw_config', None)
-            if not isinstance(config, dict) or not hass.states.is_state(item.entity_id, 'on'):
+        from .conflict_scan import references
+        for state in hass.states.async_all('automation'):
+            if state.state != 'on' or not state.entity_id.startswith('automation.'):
                 continue
-            actions[item.entity_id] = config.get('actions', config.get('action', []))
+            try:
+                actions[state.entity_id] = references(automation, 'automation', hass, state.entity_id)
+            except (KeyError, AttributeError, TypeError, ValueError):
+                status = 'partial'
     except Exception:
         status = 'partial'; _LOGGER.debug('Some automation references could not be inspected', exc_info=True)
     context = {}
     try:
         from .conflict_scan import collect_context
         context = collect_context(hass, registry, devices, metadata, actions)
+        if context.pop('partial', False):
+            status = 'partial'
         for path in context['paths']:
             root = path['path'][0]
             if root.startswith('automation.') and path['target'] in own:
-                add(root, path['target'], ' → '.join(path['path'][1:]) or 'explicit action target')
+                add(root, path['target'], ' → '.join(path['path'][1:]) or 'entity reference')
     except Exception:
         status = 'partial'
         _LOGGER.debug('Optional target inspection incomplete', exc_info=True)
@@ -3715,36 +3715,39 @@ async def ws_initial_setup(hass, connection, msg):
 @websocket_api.async_response
 async def ws_dashboard_view(hass, connection, msg):
     """Resolve current registry IDs and never accept arbitrary Lovelace cards."""
-    from .dashboard_views import dashboards, make_view, change_view, registered_resource
+    from .dashboard_views import make_view
     try:
         entry = _get_entry(hass, msg['entry_id'])
         operation = msg['operation']
-        boards = dashboards(hass)
         previous = entry.options.get('dashboard_receipt')
+        if operation == 'list':
+            connection.send_result(msg['id'], {'receipt': previous})
+            return
         registry = er.async_get(hass)
         lights = {z['key']: registry.async_get_entity_id(
             'light', DOMAIN, zone_unique_id(DOMAIN, entry.entry_id, z['key'])) for z in _channels(entry)}
-        if operation == 'list':
-            connection.send_result(msg['id'], {'dashboards': list(boards), 'receipt': previous,
-                                               'registered': await registered_resource(hass)})
-            return
-        view = (previous or {}).get('view') if operation == 'undo' else make_view(
+        view = (previous or {}).get('view') if operation == 'forget' else make_view(
             entry.entry_id, msg.get('options', {}), lights)
         if operation == 'preview':
             connection.send_result(msg['id'], {'view': view})
             return
-        path = msg.get('dashboard')
-        if (operation not in ('create', 'undo') or not msg.get('confirmed') or not view
-                or path not in boards or msg.get('preview') != view):
+        # The admin panel performs Lovelace operations. Only keep a receipt
+        # for an exact LightLayer view so a later undo cannot delete other views.
+        path = msg.get('dashboard', '')
+        if not msg.get('confirmed') or not view or not re.fullmatch(r'[a-zA-Z0-9_-]+', path):
             raise ValueError('Refresh and confirm the current dashboard preview')
-        if operation == 'undo' and previous['dashboard'] != path:
-            raise ValueError('Dashboard changed')
-        stored = await change_view(boards[path], view, operation == 'undo')
         options = dict(entry.options)
-        if operation == 'undo':
+        if operation == 'forget' and previous['dashboard'] == path and msg.get('preview') == view:
             options.pop('dashboard_receipt', None)
-        else:
+        elif operation == 'remember':
+            stored = msg.get('preview', {})
+            view_path = stored.get('path')
+            if (not isinstance(view_path, str) or not re.fullmatch(r'lightlayer-[a-f0-9]{32}', view_path)
+                    or stored != {**view, 'path': view_path}):
+                raise ValueError('Invalid view receipt')
             options['dashboard_receipt'] = {'dashboard': path, 'view': stored}
+        else:
+            raise ValueError('Invalid dashboard operation')
         hass.config_entries.async_update_entry(entry, options=options)
         connection.send_result(msg['id'], {'receipt': options.get('dashboard_receipt')})
     except ValueError as exc:

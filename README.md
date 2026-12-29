@@ -18,7 +18,7 @@ If a wall switch controls a relay and three smart bulbs, you can give the whole 
 
 **Home Assistant 2026.12.0 or later** · English and Czech · [Apache 2.0](LICENSE)
 
-**[LightLayer 1.1.2 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.2)** · [Release notes](docs/RELEASE_NOTES.md) · [Interactive schedule editor](docs/FEATURES.md#interactive-schedule-editor) · [Known issues](docs/RELEASE_NOTES.md#known-issues)
+**[LightLayer 1.1.3 stable](https://github.com/raimoren/ha-lightlayer/releases/tag/v1.1.3)** · [Release notes](docs/RELEASE_NOTES.md) · [Interactive schedule editor](docs/FEATURES.md#interactive-schedule-editor) · [Known issues](docs/RELEASE_NOTES.md#known-issues)
 
 ## What it does
 
@@ -27,7 +27,7 @@ If a wall switch controls a relay and three smart bulbs, you can give the whole 
 - **Choose how lights turn on.** Set brightness and white temperature, add motion and presence rules or preview a wake-up fade. Each bulb uses the settings it supports.
 - **See what happened.** Check reported states, connections and activity history before changing a rule. Home Assistant can acknowledge a command before the bulb responds.
 
-## LightLayer 1.1.2
+## LightLayer 1.1.3
 
 Compare weekly schedules, blend light settings between points, follow daylight or a lux target and control individual scenes from Home Assistant.
 
@@ -75,7 +75,7 @@ If the latest version still shows a short commit ID or you see a 404, choose **R
 
 ### Manual installation
 
-Download [lightlayer_v1.1.2_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.2/lightlayer_v1.1.2_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.2/lightlayer_v1.1.2_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
+Download [lightlayer_v1.1.3_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.3/lightlayer_v1.1.3_install.zip) and verify its [SHA-256 checksum](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.3/lightlayer_v1.1.3_install.zip.sha256). Extract the archive and copy only `custom_components/lightlayer/` into your HA configuration directory under `custom_components/`. Restart HA and follow the configuration step above.
 
 Marketplace downloads the separate `lightlayer.zip` package automatically. GitHub counts downloads of each release asset, including updates and retries. The integration sends no installation telemetry. See the [build instructions](docs/PUBLISHING.md#local-build).
 

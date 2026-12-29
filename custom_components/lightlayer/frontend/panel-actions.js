@@ -1840,8 +1840,6 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.getElementById('em-target')?.addEventListener('input',e=>{if(this._entityEdit)this._entityEdit.targetId=e.target.value;});
     this.shadowRoot.getElementById('em-repair')?.addEventListener('input',e=>{if(this._entityEdit)this._entityEdit.repairFrom=e.target.value;});
     this.shadowRoot.getElementById('em-id')?.addEventListener('change',e=>{if(this._entityEdit)this._entityEdit.renameId=e.target.checked;});
-    this.shadowRoot.getElementById('em-reload')?.addEventListener('change',e=>{this._entityReload=e.target.checked;});
-    this.shadowRoot.querySelectorAll('[data-rename-file]').forEach(x=>x.addEventListener('change',()=>{const i=Number(x.dataset.renameFile);this._entitySelected=this._entitySelected.filter(v=>v!==i);if(x.checked)this._entitySelected.push(i);}));
     this._updateSleepStatus();
     this.shadowRoot.querySelectorAll('[data-threshold-mode]').forEach(x=>x.addEventListener('change',()=>this._switchThreshold(x)));
     this.shadowRoot.querySelectorAll('[data-lux-field]').forEach(x=>x.addEventListener('change',()=>{
@@ -2327,14 +2325,14 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     if(action==='em-cancel'||action==='em-cancel-plan'){if(this._busy)return;const d=this._entityEdit;this._entityPlan=null;this._error='';if(action==='em-cancel')this._entityEdit=null;this._render();if(action==='em-cancel')this._focusRenameOrigin(d);return;}
     if(['em-history','em-preview','em-apply','em-rollback','em-backup','em-audit'].includes(action)){
       if(this._busy)return;const d=this._entityEdit,p=this._entityPlan;let renamedId;if(action==='em-preview'&&!d||action==='em-apply'&&!p)return;
-      if(action==='em-apply'&&!window.confirm(this._t("Apply the reviewed rename? Unselected references and manual review items will not be changed.")))return;
-      if(action==='em-rollback'&&!window.confirm(this._t("Restore the original name, ID and reviewed configuration changes?")))return;
+      if(action==='em-apply'&&!window.confirm(this._t("Apply the rename in LightLayer? Update external references manually.")))return;
+      if(action==='em-rollback'&&!window.confirm(this._t("Restore the original name, ID and LightLayer settings only?")))return;
       this._busy=true;this._error='';this._message='';this._render();try{
         if(action==='em-audit')this._entityAudit=await this._ws('entity_audit');
         if(action==='em-backup'){if(!window.confirm(this._t("Rename backups may contain complete HA YAML files or dashboard configurations, including private values. Keep them private and do not attach them to public issues. Download?")))return;const backup=await this._ws('entity_backup',{operation:button.dataset.operation});const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='lightlayer-rename-backup-'+backup.id+'.json';a.click();URL.revokeObjectURL(url);}
         if(action==='em-history'){this._entityHistory=await this._ws('entity_history');this._entityEvents=await this._ws('entity_events');}
-        if(action==='em-preview'){this._entityPlan=await this._ws('entity_preview',{entity_id:d.id,registry_id:d.registryId,name:d.name,rename_id:d.renameId,repair_from:d.repairFrom||'',target_id:d.targetId||''});this._entitySelected=[];this._entityReload=false;}
-        if(action==='em-apply'||action==='em-rollback'){const result=action==='em-apply'?await this._ws('entity_apply',{token:p.token,indices:this._entitySelected,reload:this._entityReload}):await this._ws('entity_rollback',{operation:button.dataset.operation});if(action==='em-apply'&&d?.queued&&this._renameQueue?.[0]?.id===d.id)this._renameQueue.shift();this._entityPlan=null;this._entityEdit=null;if(action==='em-apply')renamedId=result.new;this._busy=false;await this._load();this._entityHistory=await this._ws('entity_history');this._entityEvents=await this._ws('entity_events');this._message=`${result.status}: ${result.old} → ${result.new}`;if(result.warnings?.length)this._error=result.warnings.join('; ');}
+        if(action==='em-preview'){this._entityPlan=await this._ws('entity_preview',{entity_id:d.id,registry_id:d.registryId,name:d.name,rename_id:d.renameId,repair_from:d.repairFrom||'',target_id:d.targetId||''});}
+        if(action==='em-apply'||action==='em-rollback'){const result=action==='em-apply'?await this._ws('entity_apply',{token:p.token,indices:[],reload:false}):await this._ws('entity_rollback',{operation:button.dataset.operation});if(action==='em-apply'&&d?.queued&&this._renameQueue?.[0]?.id===d.id)this._renameQueue.shift();this._entityPlan=null;this._entityEdit=null;if(action==='em-apply')renamedId=result.new;this._busy=false;await this._load();this._entityHistory=await this._ws('entity_history');this._entityEvents=await this._ws('entity_events');this._message=`${result.status}: ${result.old} → ${result.new}`;if(result.warnings?.length)this._error=result.warnings.join('; ');}
       }catch(e){this._error=String(e.message||e);if(action==='em-apply')this._entityPlan=null;}finally{this._busy=false;this._render();if(renamedId)this._focusRenameOrigin(d,renamedId);}return;}
 
     if(action==='zone-history'||action==='all-history'){const before=this._historyFilters;this._historyFilters={query:'',zone:action==='zone-history'?button.dataset.key:'',kind:''};this._global('activity');if(this._mode!=='activity')this._historyFilters=before;return;}

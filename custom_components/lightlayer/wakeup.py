@@ -5,12 +5,11 @@ sensor or input_datetime with an explicit timestamp.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from math import pow
-from zoneinfo import ZoneInfo
 
 
-def parse_alarm(value: object, *, timezone_name: str = 'UTC') -> datetime | None:
+def parse_alarm(value: object, *, local_zone: tzinfo = timezone.utc) -> datetime | None:
     """Return an aware UTC datetime, or None for unknown/invalid alarm states.
 
     ISO8601 is preferred. Local input_datetime states are interpreted in the
@@ -30,7 +29,7 @@ def parse_alarm(value: object, *, timezone_name: str = 'UTC') -> datetime | None
         else:
             result = datetime.fromisoformat(raw.replace('Z', '+00:00'))
             if result.tzinfo is None:
-                result = result.replace(tzinfo=ZoneInfo(timezone_name))
+                result = result.replace(tzinfo=local_zone)
         if result.year < 2000 or result.year > 2100:
             return None
         return result.astimezone(timezone.utc)

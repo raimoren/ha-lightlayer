@@ -3338,8 +3338,15 @@ async def ws_conflicts(hass, connection, msg):
         status = 'partial'; _LOGGER.debug('Some automation references could not be inspected', exc_info=True)
     context = {}
     try:
-        from .conflict_scan import collect_context
-        context = collect_context(hass, registry, devices, metadata, actions)
+        from .conflict_scan import collect_context, direct_calls
+        try:
+            calls, partial = await direct_calls(hass, registry, actions)
+            if partial:
+                status = 'partial'
+        except Exception:
+            calls = {}
+            status = 'partial'
+        context = collect_context(hass, registry, devices, metadata, actions, calls)
         if context.pop('partial', False):
             status = 'partial'
         for path in context['paths']:

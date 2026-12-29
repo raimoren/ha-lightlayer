@@ -1,5 +1,13 @@
 /* Guided diagnostics stay outside the normal editor. */
-export function guidedView(esc){return {
+export function guidedView(esc){
+  // Lovelace may reorder object keys. Array order and value types are significant.
+  function sameJson(a,b){
+    if(a===b)return true;
+    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+    const keys=Object.keys(a);
+    return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&sameJson(a[k],b[k]));
+  }
+  return {
   _builderView(){
     const b=this._builder;
     if(!b||b.id!==this._entryId)return `<button class="btn" data-action="builder-open">${this._html("Dashboard builder")}</button>`;
@@ -14,7 +22,7 @@ export function guidedView(esc){return {
         o.keys=keys;b.view=null;this._render();
       })}
       <p>${btn('preview',this._html("Preview view"))}</p>
-      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.3</code></p>`}
+      ${ready?'':`<p class="hint">${this._html("Load the Household card as a dashboard resource and refresh. YAML export is still available.")} <code>/lightlayer_frontend/household-card.js?v=1.1.4rc1</code></p>`}
       ${b.view?`<section id="view-review">
         <div style="max-width:390px;margin:auto" inert><div id="view-demo"></div>${o.floor?`<p>FloorLayer → ${esc(o.floor)}</p>`:''}</div>
         <details><summary>YAML</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(this._viewYaml(b.view))}</pre></details>
@@ -84,7 +92,10 @@ export function guidedView(esc){return {
             }
           }else if(typeof value==='string'){
             if(!audit){
-              if(value.split(/[^a-zA-Z0-9_.]+/).includes(old)){
+              if(value.split(/[^a-zA-Z0-9_.]+/).some(token=>{
+                const id=token.replace(/^states[.]/,'');
+                return id===old||id.startsWith(old+'.');
+              })){
                 report.manual.push({source,location:path,reason:old});remaining--;
               }
             }else if(['entity','entity_id','entities','source_entity','scene_entity','script_entity','automation_entity'].includes(key)){
@@ -115,20 +126,20 @@ export function guidedView(esc){return {
     let preview;
     if(undo){
       const {receipt}=await this._ws('dashboard_view',{operation:'list',entry_id:b.id});
-      if(!receipt||receipt.dashboard!==dashboard||JSON.stringify(receipt)!==JSON.stringify(b.receipt))stale();
+      if(!receipt||receipt.dashboard!==dashboard||!sameJson(receipt,b.receipt))stale();
       preview=receipt.view;
       const matches=views.filter(v=>v.path===preview.path);
-      if(!/^lightlayer-[a-f0-9]{32}$/.test(preview.path)||matches.length!==1||JSON.stringify(matches[0])!==JSON.stringify(preview))stale();
+      if(!/^lightlayer-[a-f0-9]{32}$/.test(preview.path)||matches.length!==1||!sameJson(matches[0],preview))stale();
       views.splice(views.indexOf(matches[0]),1);
     }else{
       const {view}=await this._ws('dashboard_view',{operation:'preview',entry_id:b.id,options});
-      if(!view||JSON.stringify(view)!==JSON.stringify(b.view))stale();
+      if(!view||!sameJson(view,b.view))stale();
       const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
       preview={...view,path:'lightlayer-'+id};
       views.push(preview);
     }
     const latest=await this._boardConfig(dashboard);
-    if(b!==this._builder||this._entryId!==b.id||JSON.stringify(config)!==JSON.stringify(latest))stale();
+    if(b!==this._builder||this._entryId!==b.id||!sameJson(config,latest))stale();
     await this._hass.callWS({type:'lovelace/config/save',url_path:dashboard,config:{...latest,views}});
     b.view=null;
     try{
@@ -170,7 +181,7 @@ export function guidedView(esc){return {
         }catch{result.registered=false;}
       }
       if(result.registered&&!customElements.get('lightlayer-household-card')){
-        try{await import('./household-card.js?v=1.1.3');}catch{/* Export remains usable. */}
+        try{await import('./household-card.js?v=1.1.4rc1');}catch{/* Export remains usable. */}
       }
       if(op!=='preview'||JSON.stringify(b.options)===JSON.stringify(options))Object.assign(b,result);
       if(write)b.view=null;

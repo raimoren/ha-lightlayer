@@ -103,7 +103,7 @@ LightLayer uses schema v4 configuration exports. For existing preview installs, 
 
 - The editor and its configuration-changing WebSocket commands require HA administrator permissions. Ordinary HA light controls retain normal HA permissions.
 - Direct generated LightLayer entities cannot be physical outputs, including on configuration import and startup. Indirect loops through groups or external automations still require review.
-- Native configuration dependency edits are experimental and unchecked by default. Review the plan, make a full HA backup and select only the files you want to modify. Native YAML/dashboard changes are not a single HA transaction. Unsupported templates/cards/integration-specific references require manual review.
+- When renaming a LightLayer entity, review the listed YAML lines and dashboard locations. Update those references manually. LightLayer only updates its own configuration and entities. Operations that previously edited external files or dashboards cannot be rolled back through LightLayer.
 - Hiding an entity is not a security boundary or the same as disabling it. Existing references may continue working.
 - Never use LightLayer for safety-critical or emergency lighting. Do not rely on software to restore a relay that physically cannot be controlled. No automatic power cycling of disconnected devices is implemented.
 - Standard HA diagnostics contain counts and fixed categories, not names or device IDs. The detailed LightLayer debug export includes names, IDs, timings, rules and possibly private error details. Review it before sharing; do not attach full configuration exports or rename backups to public issues.

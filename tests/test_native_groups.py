@@ -21,9 +21,6 @@ class GroupTests(IsolatedAsyncioTestCase):
                 'brightness': 120, 'color_temp_kelvin': 3000})
         h.states['light.room'].attributes.update(is_hue_group=True, entity_id=self.targets)
         h.states.async_all = lambda domain: list(h.states.values())
-        self.members = [NS(id='a'), NS(id='b')]
-        h.entry.runtime_data = Mock()
-        h.entry.runtime_data.api.groups.grouped_light.get_lights.return_value = self.members
         self.enterContext(patch.object(sys.modules['homeassistant.helpers.entity_registry'],
                                       'async_get', return_value=NS(async_get=self.entries.get)))
         z = self.z = SmartZone(h, 'test', {**DEFAULTS, 'lights': self.targets,
@@ -42,12 +39,15 @@ class GroupTests(IsolatedAsyncioTestCase):
         self.assertEqual(self.calls(), ['light.room'])
         self.assertEqual(self.h.services.async_call.await_args.args[2]['transition'], 2)
         self.assertEqual(set(z._output_intents), set(self.targets))
-        self.members.append(NS(id='unresolved'))
+        self.h.states['light.room'].attributes['entity_id'] = [*self.targets, 'light.extra']
         await z._apply_lights(True, 2, z._generation)
         self.assertCountEqual(self.calls()[1:], self.targets)
 
     async def test_skip_uncertain_or_nonidentical(self):
         z = self.z
+        for members in (None, 'light.a', ['light.a'] * 2, ['light.a', {}], ['light.a']):
+            with patch.dict(self.h.states['light.room'].attributes, entity_id=members):
+                self.assertIsNone(z._group_plan(self.targets, True, 2, z._generation))
         for changes in [{'delay_ms': 1}, {'native_group_commands': False},
                         *[{'per_light': {'light.b': {key: value}}} for key, value in
                           [('extra_delay_ms', 1), ('brightness_scale', 70), ('fade_in', 1)]]]:

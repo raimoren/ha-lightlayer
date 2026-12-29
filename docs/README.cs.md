@@ -31,6 +31,8 @@ Snímky obrazovky ukazují RC11 s ukázkovými zařízeními.
 - **Scény** mohou platit pro celý byt, místnosti i vybraná světla. Přetažením určíte, která scéna má při překryvu přednost. [Příklad s projektorem](CONTROLS.cs.md)
 - **Nastavení → Entity LightLayeru** spravuje entity vytvořené integrací. Viditelnost původních fyzických zařízení se nastavuje zvlášť.
 
+Při přejmenování entity LightLayer zobrazí řádky v YAML a umístění odkazů na nástěnkách. Tyto odkazy upravte ručně. Změny, které dříve zasáhly cizí soubory nebo nástěnky, už v LightLayeru nelze vrátit.
+
 ## První spuštění v 1.1.1
 
 1. V průvodci vyberte zálohu JSON nebo začněte s novým nastavením. Na prázdném přehledu otevřete průvodce vedle záloh nebo přes **Nastavení → Průvodce nastavením**.

@@ -75,6 +75,13 @@ with sync_playwright() as pw:
     btn('create').click()
     assert page.evaluate("board.views[0].title==='Concurrent edit' && !calls.some(c=>c.type==='lovelace/config/save')")
     page.evaluate("board.views[0].cards.push({entity:'light.missing'})")
+    refs=page.evaluate("""async()=>{
+      const card=board.views[0].cards.at(-1);
+      card.content=["{{ states.light.missing.state }}","{{ states.light.missing.attributes.rgb_color }}",
+                    "{{ states('light.missing') }}","states.light.missing_2.state","otherlight.missing"];
+      return (await panel._boardReferences({manual:[]},'light.missing')).manual.map(x=>x.location.split('/').pop());
+    }""")
+    assert refs==['entity','0','1','2'],refs
     audit=page.evaluate("panel._boardReferences({items:[],total:0,warnings:[]})")
     assert audit['total']==1 and audit['items'][0]['entity_id']=='light.missing'
     btn('create').click()
@@ -84,6 +91,12 @@ with sync_playwright() as pw:
     btn('undo').click()
     assert page.evaluate('board.views.length')==2
     page.evaluate("board.views[1].title='Home lighting';board.views[0].title='Edited original'")
+    page.evaluate("""()=>{
+      const view=board.views[1];
+      const reverse=obj=>Object.fromEntries(Object.entries(obj).reverse());
+      view.cards=view.cards.map(reverse);
+      board.views[1]=reverse(view);
+    }""")
     btn('undo').click()
     assert page.evaluate('board.views.length===1 && board.views[0].title==="Edited original" && board.theme==="dark"')
     assert not btn('undo').count()

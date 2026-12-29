@@ -117,19 +117,16 @@ and changed light values prevent stale restoration. Unavailable is not off.
 
 ## Inspect competing actions
 
-**Action or target could not be determined** means the scanner could not identify an action or its destination from the saved configuration. A template can depend on live values. Open the linked automation and check the trace of an actual run to see which entity it affected. This message alone does not establish a conflict.
-
-Settings → Configuration validation can follow enabled automations through
-scripts and scenes. A script or scene listed independently may be called
-manually. Its presence does not prove that it changed a light. Open a path
-to inspect the entities in Home Assistant. The scan marks dynamic targets,
-missing calls and cycles as uncertain. It stops after eight linked entities
-or when the scan budget is reached. The room warning compares known areas
-of scene members with the areas of managed outputs.
+LightLayer checks the references Home Assistant publishes for enabled automations, scripts and scenes. A reference can come from a trigger or condition. Open the linked automation and check its trace to see whether it actually controlled the light. Dynamic targets may be missing. The scan limits path length to eight linked entities and flags cycles.
 
 Active Adaptive Lighting switches are checked when their light list is
 available. TraceLayer entity links appear only when present. Neither
 integration is required. The scan never executes actions or templates.
+
+### Entity names and IDs
+
+Saving a light or restoring a backup updates its display name and preserves its existing Home Assistant entity ID. To change the ID, use **LightLayer entities → Smart rename** and review the dependencies. Update YAML and dashboard references manually. The panel checks accessible storage dashboards through Home Assistant. If a dashboard cannot be read, check it separately.
+
 
 ## Continuous lighting limit
 

@@ -5,9 +5,22 @@ and configuration, service data and trace payloads never leave the backend.
 """
 from collections.abc import Mapping
 import re
+from typing import NamedTuple
 
 _ENTITY = re.compile(r'[a-z_]+\.[a-z0-9_]+')
 _BRANCHES = ('sequence', 'parallel', 'choose', 'default', 'then', 'else', 'repeat')
+
+
+class References(NamedTuple):
+    """HA references can be conditions, triggers or actions."""
+    entities: list
+    devices: list
+    areas: list
+
+
+def references(api, kind, hass, eid):
+    return References(*(getattr(api, f'{field}_in_{kind}')(hass, eid)
+                        for field in ('entities', 'devices', 'areas')))
 
 
 def inspect_paths(owned, areas, automations, scripts, scenes, adaptive, *, limit=20000):
@@ -85,6 +98,17 @@ def inspect_paths(owned, areas, automations, scripts, scenes, adaptive, *, limit
         if limit < 0 or level > 32:
             truncated = True
             return
+        if isinstance(node, References):
+            for target in node.entities:
+                if isinstance(target, str) and target.startswith(('script.', 'scene.')):
+                    follow(target, chain)
+                    if limit < 0:
+                        return
+            entities, devices, rooms = map(set, node)
+            for eid, (device, room) in owned.items():
+                if eid in entities or (device and device in devices) or (room and room in rooms):
+                    report(chain, 'reference', eid)
+            return
         if isinstance(node, (list, tuple)):
             for child in node:
                 if limit < 0:
@@ -145,10 +169,11 @@ def inspect_paths(owned, areas, automations, scripts, scenes, adaptive, *, limit
 def collect_context(hass, registry, devices, metadata, automations):
     """Read loaded components only. Missing optional integrations are harmless."""
     scripts = {}
-    for item in getattr(hass.data.get('script'), 'entities', ()):
-        config = getattr(item, 'raw_config', None)
-        if isinstance(config, Mapping) and 'sequence' in config:
-            scripts[item.entity_id] = config['sequence']
+    partial = False
+    try:
+        from homeassistant.components import script
+    except ImportError:
+        script = None
     scenes, adaptive, areas, trace = {}, {}, {}, []
     try:
         from homeassistant.components.homeassistant.scene import entities_in_scene
@@ -156,6 +181,11 @@ def collect_context(hass, registry, devices, metadata, automations):
         entities_in_scene = None
     for state in hass.states.async_all():
         eid = state.entity_id
+        if eid.startswith('script.'):
+            try:
+                scripts[eid] = references(script, 'script', hass, eid)
+            except (KeyError, AttributeError, TypeError, ValueError):
+                partial = True
         if eid.startswith('scene.'):
             members = state.attributes.get('entity_id')
             if not members and entities_in_scene:
@@ -183,4 +213,4 @@ def collect_context(hass, registry, devices, metadata, automations):
             if isinstance(lights, (list, tuple, set)):
                 adaptive[eid] = [x for x in lights if isinstance(x, str)]
     return {**inspect_paths(metadata, areas, automations, scripts, scenes, adaptive),
-            'trace_entities': sorted(trace)[:10]}
+            'trace_entities': sorted(trace)[:10], **({'partial':True} if partial else {})}

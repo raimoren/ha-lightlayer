@@ -96,3 +96,26 @@ class AutomationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data['status'],'available' if direct else 'partial')
         self.assertIn(dict(path=['automation.enabled','script.room'], reason='reference',target='light.a'), data['paths'])
         h.services.async_call.assert_not_called()
+
+
+    async def test_stable_core_snapshot(self):
+        from lightlayer_runtime_test.conflict_scan import direct_calls
+        h = FakeHA()
+        h.states = Mock()
+        h.states.async_all.return_value = [Obj(entity_id='script.renamed')]
+        h.states.get.return_value.attributes = {'id': '42'}
+        registry = Mock()
+        registry.async_get.return_value.unique_id = 'original'
+        reader = AsyncMock(return_value={
+            'automation lab': [{'id': 42, 'action': [{'if': [], 'then': [
+                {'service': 'script.original', 'data': {'secret': 'PRIVATE'}}]}]}],
+            'script': {'original': {'sequence': [{'action': 'script.original', 'enabled': False}]}},
+        })
+        components = sys.modules['homeassistant.components']
+        with patch.dict(sys.modules, {'homeassistant.config': Obj(async_hass_config_yaml=reader)}), \
+                patch.object(components, 'automation', Obj(), create=True), \
+                patch.object(components, 'script', Obj(), create=True):
+            calls, partial = await direct_calls(h, registry, {'automation.lab': None})
+        reader.assert_awaited_once_with(h)
+        self.assertFalse(partial)
+        self.assertEqual(calls, {'automation.lab': {'script.renamed'}, 'script.renamed': set()})

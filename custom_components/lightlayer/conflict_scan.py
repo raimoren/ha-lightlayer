@@ -188,6 +188,33 @@ def _script_calls(sequence, services):
     return found
 
 
+async def _saved_sequences(hass, sources, scripts):
+    """Core 2026.12 has no config editor helper. Read one HA snapshot, including packages."""
+    from homeassistant.config import async_hass_config_yaml
+
+    config = await async_hass_config_yaml(hass)
+    by_id = {}
+    sequences = {}
+    for name, section in config.items():
+        domain = name.split(" ", 1)[0]
+        if domain == "automation":
+            for item in section if isinstance(section, list) else [section]:
+                if isinstance(item, Mapping) and item.get("id") is not None:
+                    key = str(item["id"])
+                    # Ambiguous IDs cannot establish a path.
+                    by_id[key] = None if key in by_id else item.get("actions", item.get("action"))
+        elif domain == "script" and isinstance(section, Mapping):
+            for key, item in section.items():
+                if isinstance(item, Mapping):
+                    sequences[key] = None if key in sequences else item.get("sequence")
+    result = {eid: sequences.get(key) for eid, key in scripts.items()}
+    for eid in sources:
+        state = hass.states.get(eid)
+        key = state.attributes.get("id") if state else None
+        result[eid] = by_id.get(str(key)) if key is not None else None
+    return result
+
+
 async def direct_calls(hass, registry, automations):
     """Supplement public HA references during an explicit admin scan only."""
     import asyncio
@@ -210,15 +237,26 @@ async def direct_calls(hass, registry, automations):
     # Each public editor lookup can read a file. Bound the total scan time.
     try:
         async with asyncio.timeout(3):
+            saved = None
+            fallback = None
+            if not all(hasattr(api, "async_get_config_editor") for api in (automation, script)):
+                saved = await _saved_sequences(hass, automations, keys)
             for eid in (*automations, *keys):
                 try:
-                    if eid in keys:
+                    if saved is not None:
+                        sequence = saved.get(eid)
+                    elif eid in keys:
                         config = await script.async_get_config_editor(hass).async_get(keys[eid])
                         sequence = config.get("sequence") if config else None
                     else:
                         key = hass.states.get(eid).attributes.get("id")
                         config = await automation.async_get_config_editor(hass).async_get(str(key)) if key else None
                         sequence = config.get("actions", config.get("action")) if config else None
+                    # Editor storage excludes YAML packages, even on newer Core.
+                    if sequence is None and saved is None:
+                        if fallback is None:
+                            fallback = await _saved_sequences(hass, automations, keys)
+                        sequence = fallback.get(eid)
                     if sequence is None:
                         partial = True
                         continue
@@ -226,7 +264,7 @@ async def direct_calls(hass, registry, automations):
                 except Exception:
                     # An unavailable editor or malformed item must not hide HA references.
                     partial = True
-    except TimeoutError:
+    except Exception:  # Timeout or unreadable HA configuration. Keep public references.
         partial = True
     return calls, partial
 

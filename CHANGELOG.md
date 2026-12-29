@@ -1,5 +1,9 @@
 # Changelog
 
+## LightLayer 1.1.4rc2
+
+- Configuration validation detects direct and nested script calls from saved automations on Home Assistant 2026.12.
+
 ## LightLayer 1.1.4rc1
 
 - Smart Rename now finds dashboard templates that use dotted state and attribute access, including `states.light.desk.state`.

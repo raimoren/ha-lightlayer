@@ -1,6 +1,5 @@
-## LightLayer 1.1.3
+## LightLayer 1.1.4rc1
 
-- Saving a light or importing a backup now preserves its existing Home Assistant entity ID when its display name changes. You can still change the ID explicitly in the rename dialog.
-- Configuration validation uses Home Assistant’s public automation and script references. It identifies potential conflicts without treating a reference as proof that an action ran.
-- The panel uses Home Assistant’s dashboard API to locate external references, add a Household view and undo an unchanged view. It checks for intervening edits before saving.
-- Updated the English and Czech guides to explain entity IDs and manual reference updates.
+- Smart Rename now finds dashboard templates that use dotted state and attribute access, including `states.light.desk.state`.
+- Configuration validation follows direct calls to scripts in Home Assistant editor configurations, including scripts with renamed entity IDs. It reports partial coverage when configuration is unavailable or the scan reaches its time limit.
+- Dashboard Builder can undo a generated view after Home Assistant reorders object keys. Changes to values or card order still prevent removal.

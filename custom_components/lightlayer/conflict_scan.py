@@ -166,7 +166,72 @@ def inspect_paths(owned, areas, automations, scripts, scenes, adaptive, *, limit
     return {'paths': [*results.values(), *uncertain.values()], 'truncated': truncated}
 
 
-def collect_context(hass, registry, devices, metadata, automations):
+def _script_calls(sequence, services):
+    """Only inspect literal action names in executable branches."""
+    pending = [(sequence, 0)]
+    found = set()
+    budget = 2000
+    while pending:
+        node, depth = pending.pop()
+        budget -= 1
+        if budget < 0 or depth > 32:
+            raise ValueError("Script scan limit")
+        if isinstance(node, list):
+            if len(node) > budget:
+                raise ValueError("Script scan limit")
+            pending.extend((child, depth + 1) for child in node)
+        elif isinstance(node, Mapping) and node.get("enabled") is not False:
+            action = node.get("action", node.get("service"))
+            if isinstance(action, str) and action in services:
+                found.add(services[action])
+            pending.extend((node[key], depth + 1) for key in _BRANCHES if key in node)
+    return found
+
+
+async def direct_calls(hass, registry, automations):
+    """Supplement public HA references during an explicit admin scan only."""
+    import asyncio
+    from homeassistant.components import automation, script
+
+    keys = {}
+    services = {}
+    for state in hass.states.async_all("script"):
+        eid = state.entity_id
+        if not eid.startswith("script."):
+            continue
+        key = getattr(registry.async_get(eid), "unique_id", None) or eid.split(".", 1)[1]
+        keys[eid] = key
+        services[f"script.{key}"] = eid
+    if not services:
+        return {}, False
+
+    calls = {}
+    partial = False
+    # Each public editor lookup can read a file. Bound the total scan time.
+    try:
+        async with asyncio.timeout(3):
+            for eid in (*automations, *keys):
+                try:
+                    if eid in keys:
+                        config = await script.async_get_config_editor(hass).async_get(keys[eid])
+                        sequence = config.get("sequence") if config else None
+                    else:
+                        key = hass.states.get(eid).attributes.get("id")
+                        config = await automation.async_get_config_editor(hass).async_get(str(key)) if key else None
+                        sequence = config.get("actions", config.get("action")) if config else None
+                    if sequence is None:
+                        partial = True
+                        continue
+                    calls[eid] = _script_calls(sequence, services)
+                except Exception:
+                    # An unavailable editor or malformed item must not hide HA references.
+                    partial = True
+    except TimeoutError:
+        partial = True
+    return calls, partial
+
+
+def collect_context(hass, registry, devices, metadata, automations, calls=None):
     """Read loaded components only. Missing optional integrations are harmless."""
     scripts = {}
     partial = False
@@ -212,5 +277,10 @@ def collect_context(hass, registry, devices, metadata, automations):
             lights = state.attributes.get('lights') or (config.get('lights') if isinstance(config, Mapping) else None)
             if isinstance(lights, (list, tuple, set)):
                 adaptive[eid] = [x for x in lights if isinstance(x, str)]
+    for eid, targets in (calls or {}).items():
+        sources = scripts if eid.startswith('script.') else automations
+        if targets and eid in sources:
+            refs = sources[eid]
+            sources[eid] = refs._replace(entities=sorted(set(refs.entities) | targets))
     return {**inspect_paths(metadata, areas, automations, scripts, scenes, adaptive),
             'trace_entities': sorted(trace)[:10], **({'partial':True} if partial else {})}

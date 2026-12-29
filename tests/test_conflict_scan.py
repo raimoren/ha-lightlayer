@@ -1,7 +1,7 @@
 """Read-only indirect action diagnostics."""
 import unittest
 from types import SimpleNamespace as Obj
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 import sys
 from test_runtime import FakeHA, ws_conflicts
 from lightlayer_runtime_test.conflict_scan import inspect_paths, collect_context
@@ -55,6 +55,12 @@ class ConflictTests(unittest.TestCase):
 
 class AutomationTests(unittest.IsolatedAsyncioTestCase):
     async def test_disabled_automation_is_excluded(self):
+        await self.check_chain(False)
+
+    async def test_direct_service_with_renamed_script(self):
+        await self.check_chain(True)
+
+    async def check_chain(self, direct):
         h=FakeHA()
         h.entry.data={'managed_lights':[dict(key='a',name='Desk',lights=['light.a'])]}
         h.states=Mock()
@@ -66,7 +72,13 @@ class AutomationTests(unittest.IsolatedAsyncioTestCase):
         h.states.get.return_value=Obj(name='Room',state='on')
         api, scripts = Mock(), Mock()
         api.automations_with_entity.return_value=[]
-        api.entities_in_automation.return_value=['script.room']
+        api.entities_in_automation.return_value=[] if direct else ['script.room']
+        h.states.get.return_value.attributes={'id':'demo'}
+        api.async_get_config_editor.return_value.async_get=AsyncMock(return_value={
+            'actions':[{'choose':[{'sequence':[{'action':'script.original','data':{'secret':'PRIVATE'}}]}]}]
+        } if direct else None)
+        scripts.async_get_config_editor.return_value.async_get=AsyncMock(return_value={
+            'sequence':[{'service':'script.original','enabled':False}]})
         scripts.entities_in_script.return_value=['light.a']
         api.devices_in_automation.return_value=api.areas_in_automation.return_value=[]
         scripts.devices_in_script.return_value=scripts.areas_in_script.return_value=[]
@@ -74,10 +86,13 @@ class AutomationTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(sys.modules['homeassistant.components'],'automation',api,create=True), \
                 patch.object(sys.modules['homeassistant.components'],'script',scripts,create=True), \
                 patch('lightlayer_runtime_test.panel_api.er.async_get') as reg:
-            reg.return_value.async_get.return_value=None
+            reg.return_value.async_get.side_effect=lambda eid:Obj(unique_id='original') if eid=='script.room' else None
             await ws_conflicts(h,c,dict(entry_id='demo',id=1))
         data=c.send_result.call_args.args[1]
         self.assertEqual([x['automation'] for x in data['automations']],['automation.enabled'])
         self.assertNotIn('automation.disabled',repr(data))
+        self.assertNotIn('PRIVATE',repr(data))
+        self.assertNotIn('cycle',repr(data))
+        self.assertEqual(data['status'],'available' if direct else 'partial')
         self.assertIn(dict(path=['automation.enabled','script.room'], reason='reference',target='light.a'), data['paths'])
         h.services.async_call.assert_not_called()

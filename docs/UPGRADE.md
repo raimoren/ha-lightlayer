@@ -1,10 +1,10 @@
 # Installation migration and upgrades
 
-## Upgrade to LightLayer 1.1.2
+## Upgrade to LightLayer 1.1.3
 
-Back up Home Assistant and export your LightLayer settings. Keep the existing integration entry. In Marketplace, turn off **Pre-release** and update to `v1.1.2`. For manual installation, use [lightlayer_v1.1.2_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.2/lightlayer_v1.1.2_install.zip).
+Back up Home Assistant and export your LightLayer settings. Keep the existing integration entry. In Marketplace, turn off **Pre-release** and update to `v1.1.3`. For manual installation, use [lightlayer_v1.1.3_install.zip](https://github.com/raimoren/ha-lightlayer/releases/download/v1.1.3/lightlayer_v1.1.3_install.zip).
 
-Restart Home Assistant and refresh the browser. If you use the household card, change the resource to `/lightlayer_frontend/household-card.js?v=1.1.2`. Keep your original backup for a return to 1.1.0 because older versions cannot interpret daylight percentage points.
+Restart Home Assistant and refresh the browser. If you use the household card, change the resource to `/lightlayer_frontend/household-card.js?v=1.1.3`. Keep your original backup for a return to 1.1.0 because older versions cannot interpret daylight percentage points.
 
 ## Upgrade to LightLayer 1.1.0
 

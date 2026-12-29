@@ -84,6 +84,20 @@ class ImportPreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(h.entry.options['managed_lights'][0], original)
         self.assertEqual(h.entry.options['managed_lights'][1]['rules'][0]['action']['type'], 'off')
 
+    async def test_import_preserves_custom_id(self):
+        h = FakeHA()
+        h.entry.data = {'managed_lights':[zone('office','Office','light.office')]}
+        h.config_entries.async_reload = AsyncMock(return_value=True)
+        backup = {'schema_version':4, 'managed_lights':[zone('office','Studio','light.office')]}
+        c = Mock()
+        with patch('lightlayer_runtime_test.registry_sync.er.async_get') as get:
+            registry = get.return_value
+            registry.async_get_entity_id.return_value = 'light.custom'
+            registry.async_get.return_value = None
+            await ws_import_backup(h,c,{'id':1,'entry_id':'demo','backup':backup,'revision':''})
+            c.send_error.assert_not_called()
+            registry.async_update_entity.assert_called_once_with('light.custom', name='Studio')
+
     async def test_import_only_unchanged_lights_does_not_reload_or_write(self):
         h = FakeHA()
         h.entry.data = {'managed_lights': [zone('office','Office','light.office')]}

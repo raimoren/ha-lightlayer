@@ -5,6 +5,7 @@ export function connectionsView(esc,fold){return {
     const trace=data.trace_entities||[];
     if(!paths.length&&!trace.length&&!data.truncated)return '';
     const reasons={
+      reference:this._t("Possible reference · action unconfirmed"),
       action:this._t("Action target"),scene:this._t("Scene member"),
       outside:this._t("Scene also affects a different room"),
       dynamic:this._t("Action or target could not be determined"),

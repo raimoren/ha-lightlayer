@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, AsyncMock, patch
 from test_runtime import FakeHA, Store, mod
 from test_registry_sync import zone
-from lightlayer_runtime_test.entity_manager import EntityManager, scan_yaml, dashboard_locations
+from lightlayer_runtime_test.entity_manager import EntityManager, scan_yaml
 
 
 class ReferenceTests(unittest.TestCase):
@@ -22,13 +22,6 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual([x['location'] for x in items if x['source']=='extra.yaml'],
                              ['line 2','line 3','line 4'])
             self.assertFalse(any(x.get('reason')=='light.old' and x['source']=='linked.yaml' for x in items))
-
-    def test_dashboard_only_reports_paths(self):
-        data = {'cards':[{'type':'custom:test','entity':'light.old','text':'{{ light.old }}'}]}
-        before = deepcopy(data)
-        self.assertEqual(list(dashboard_locations(data,'light.old')), ['/cards/0/entity','/cards/0/text'])
-        self.assertEqual(data, before)
-
 
 class TransactionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -50,13 +43,14 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
         p=await self.plan()
         self.assertEqual(p['files'], [])
         self.assertEqual([(i['source'],i['location']) for i in p['manual']],
-                         [('automations.yaml','line 4'),('Dashboard: home','/views/0/cards/0/entity')])
+                         [('automations.yaml','line 4')])
         result=await self.manager.apply(p['token'],[],False,'admin')
         self.assertEqual(result['status'],'applied')
         self.assertEqual(self.regdata['light.new_light'].id,'stable')
         self.assertEqual(self.h.entry.options['managed_lights'][0]['lights'],['light.new_light'])
         self.assertEqual((self.root/'automations.yaml').read_text(),self.original)
         self.h.services.async_call.assert_not_awaited()
+        self.dashboard.async_load.assert_not_awaited()
         self.dashboard.async_save.assert_not_awaited()
         result=await self.manager.rollback(result['id'],'admin');self.assertEqual(result['status'],'rolled_back');self.assertEqual((self.root/'automations.yaml').read_text(),self.original);self.assertEqual(self.h.entry.options['managed_lights'][0]['lights'],['light.original']);self.assertEqual(self.dash['views'][0]['cards'][0]['entity'],'light.original');self.assertIsNone(self.regdata['light.original'].name)
     async def test_stale_preview_and_other_user_rejected(self):
@@ -71,6 +65,7 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError,'read-only'):
                 await self.manager.apply(p['token'],indices,reload,'admin')
         self.reg.async_update_entity.assert_not_called()
+        self.dashboard.async_load.assert_not_awaited()
         self.dashboard.async_save.assert_not_awaited()
         self.h.services.async_call.assert_not_awaited()
         self.assertEqual((self.root/'automations.yaml').read_text(),self.original)
@@ -85,6 +80,7 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError,'read-only'):
             await self.manager.rollback(r['id'],'admin')
         self.assertIn('light.new_light',self.regdata)
+        self.dashboard.async_load.assert_not_awaited()
         self.dashboard.async_save.assert_not_awaited()
 
     async def test_previous_id_scan_is_read_only(self):

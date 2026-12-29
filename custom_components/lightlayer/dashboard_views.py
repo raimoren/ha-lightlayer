@@ -1,7 +1,5 @@
-"""Generate one Household view. Only remove exact, recorded copies."""
-from copy import deepcopy
+"""Generate a Household view preview without accessing dashboard storage."""
 import re
-from uuid import uuid4
 
 
 def make_view(controller, options, lights):
@@ -30,45 +28,3 @@ def make_view(controller, options, lights):
         cards.append(dict(type='button', name='FloorLayer', icon='mdi:floor-plan',
                           tap_action=dict(action='navigate', navigation_path=floor)))
     return dict(title=title.strip(), cards=cards)
-
-
-def dashboards(hass):
-    try:
-        from homeassistant.components.lovelace.const import LOVELACE_DATA
-    except ImportError:
-        return {}
-    data = hass.data.get(LOVELACE_DATA)
-    return {path or 'lovelace': board for path, board in getattr(data, 'dashboards', {}).items()
-            if board.mode == 'storage'}
-
-
-async def change_view(board, view, remove=False):
-    """Use HA's cached storage config so no await separates the check and save."""
-    config = await board.async_load(False)
-    if not isinstance(config, dict) or not isinstance(config.get('views'), list):
-        raise ValueError('Select an existing, editable dashboard')
-    views = list(config['views'])
-    if remove:
-        matches = [v for v in views if v.get('path') == view['path']]
-        if matches != [view]:
-            raise ValueError('View was edited or removed. No changes made.')
-        views.remove(view)
-    else:
-        view = {**view, 'path': 'lightlayer-'+uuid4().hex}
-        views.append(deepcopy(view))
-    await board.async_save({**config, 'views': views})
-    return view
-
-
-async def registered_resource(hass):
-    """The sidebar can open before Lovelace has loaded its registered resources."""
-    try:
-        from homeassistant.components.lovelace.const import LOVELACE_DATA
-        resources = hass.data[LOVELACE_DATA].resources
-        if not resources.loaded:
-            await resources.async_load()
-        return any(item.get('type') == 'module' and
-                   item.get('url', '').partition('?')[0] == '/lightlayer_frontend/household-card.js'
-                   for item in resources.async_items())
-    except (ImportError, KeyError, AttributeError):
-        return False

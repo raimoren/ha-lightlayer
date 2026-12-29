@@ -59,22 +59,25 @@ class AutomationTests(unittest.IsolatedAsyncioTestCase):
         h.entry.data={'managed_lights':[dict(key='a',name='Desk',lights=['light.a'])]}
         h.states=Mock()
         h.states.is_state.side_effect=lambda eid,state:eid=='automation.enabled'
-        h.states.async_all.return_value=[]
+        h.states.async_all.return_value=[
+            Obj(entity_id='automation.enabled', state='on'),
+            Obj(entity_id='automation.disabled', state='off'),
+            Obj(entity_id='script.room', state='off')]
         h.states.get.return_value=Obj(name='Room',state='on')
-        component=Obj(entities=[Obj(entity_id='automation.'+name,raw_config={'actions':[{'action':'script.room'}]})
-                                for name in ['enabled','disabled']])
-        h.data['test_component']=component
-        h.data['script']=Obj(entities=[Obj(entity_id='script.room',raw_config={'sequence':[{'action':'light.turn_on','entity_id':'light.a'}]})])
-        api=Mock()
+        api, scripts = Mock(), Mock()
         api.automations_with_entity.return_value=[]
+        api.entities_in_automation.return_value=['script.room']
+        scripts.entities_in_script.return_value=['light.a']
+        api.devices_in_automation.return_value=api.areas_in_automation.return_value=[]
+        scripts.devices_in_script.return_value=scripts.areas_in_script.return_value=[]
         c=Mock()
-        with patch.dict(sys.modules,{'homeassistant.components.automation':api,
-                'homeassistant.components.automation.const':Obj(DATA_COMPONENT='test_component')}), \
-                patch.object(sys.modules['homeassistant.components'],'automation',api,create=True), \
+        with patch.object(sys.modules['homeassistant.components'],'automation',api,create=True), \
+                patch.object(sys.modules['homeassistant.components'],'script',scripts,create=True), \
                 patch('lightlayer_runtime_test.panel_api.er.async_get') as reg:
             reg.return_value.async_get.return_value=None
             await ws_conflicts(h,c,dict(entry_id='demo',id=1))
         data=c.send_result.call_args.args[1]
         self.assertEqual([x['automation'] for x in data['automations']],['automation.enabled'])
         self.assertNotIn('automation.disabled',repr(data))
+        self.assertIn(dict(path=['automation.enabled','script.room'], reason='reference',target='light.a'), data['paths'])
         h.services.async_call.assert_not_called()

@@ -1,8 +1,8 @@
 """LightLayer custom integration.
 
 One config entry exposes managed lights. Setup does not intentionally switch
-physical devices. Explicit administrator-reviewed rename operations can update
-supported HA configuration references.
+physical devices. Only explicit, reviewed renames can change a LightLayer entity ID.
+External references are reported for manual updates.
 """
 from __future__ import annotations
 

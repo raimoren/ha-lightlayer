@@ -117,20 +117,12 @@ def owned_zone(hass, registry_entry):
 
 
 def rename_zone_entity(hass, entry_id, key, name):
-    """Apply a deliberate zone rename via HA's public entity registry API."""
-    from homeassistant.util import slugify
+    """Synchronize the display name only. The rename dialog owns ID changes."""
     registry = er.async_get(hass)
     current = registry.async_get_entity_id('light', DOMAIN, zone_unique_id(DOMAIN, entry_id, key))
-    if not current:
-        return None
-    slug = slugify(name).strip('_') or 'smart_lights'
-    target = choose_zone_entity_id(registry, hass.states, current, slug)
-    changes = {'name': name}
-    if target != current:
-        changes['new_entity_id'] = target
-    registry.async_update_entity(current, **changes)
-    return target
-
+    if current:
+        registry.async_update_entity(current, name=name)
+    return current
 
 
 def _identifiers(value):

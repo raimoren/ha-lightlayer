@@ -44,6 +44,13 @@ class RegistrySyncTests(unittest.IsolatedAsyncioTestCase):
         with patch('lightlayer_runtime_test.registry_sync.dr.async_get',return_value=reg):
             s.device_updated(NS(data={'action':'remove','device_id':'old','device':{'identifiers':[['mqtt','unique']]}}));await s.task;self.assertEqual(h.entry.options,{});reg.devices['new']=NS(id='new',identifiers={('mqtt','unique')});s.device_updated(NS(data={'action':'create','device_id':'new'}));await s.task
         self.assertEqual(h.entry.options['managed_lights'][0]['sources'][0]['device_id'],'new');h.config_entries.async_reload.assert_awaited_once()
+    def test_custom_id_survives_name_change(self):
+        with patch('lightlayer_runtime_test.registry_sync.er.async_get') as get:
+            registry = get.return_value
+            registry.async_get_entity_id.return_value = 'light.custom'
+            self.assertEqual(rename_zone_entity(FakeHA(),'demo','room','New room'), 'light.custom')
+            registry.async_update_entity.assert_called_once_with('light.custom', name='New room')
+
     async def test_save_rename_only_when_name_changed(self):
         h=FakeHA();z=zone();h.entry.data={'managed_lights':[z]};h.config_entries.async_reload=AsyncMock(return_value=True);c=Mock();msg={'id':1,'entry_id':'demo','light_key':'room','zone':{**z,'name':'New room'},'revision':''}
         with patch('lightlayer_runtime_test.panel_api.rename_zone_entity',return_value='light.new_room') as rename:

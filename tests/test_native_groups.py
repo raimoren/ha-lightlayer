@@ -33,6 +33,16 @@ class GroupTests(IsolatedAsyncioTestCase):
     def calls(self):
         return [c.args[2]['entity_id'] for c in self.h.services.async_call.await_args_list]
 
+    async def test_hue_membership_collections(self):
+        for kind in (list, tuple, set, frozenset):
+            for extra in ([], ['light.extra']):
+                with self.subTest(kind=kind, extra=extra):
+                    members = kind(self.targets + extra)
+                    self.h.services.async_call.reset_mock()
+                    with patch.dict(self.h.states['light.room'].attributes, entity_id=members):
+                        await self.z._apply_lights(True, 2, self.z._generation)
+                    self.assertCountEqual(self.calls(), self.targets if extra else ['light.room'])
+
     async def test_native_fade_then_membership_changes(self):
         z = self.z
         await z._apply_lights(True, 2, z._generation)

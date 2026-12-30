@@ -80,7 +80,7 @@ def _matches(hass, state, entry, targets, ids, inventory):
         attrs = state.attributes
         members = attrs.get('entity_id')
         return (attrs.get('is_hue_group') is True
-                and isinstance(members, (list, tuple))
+                and isinstance(members, (list, tuple, set, frozenset))
                 and all(isinstance(item, str) for item in members)
                 and _exact(members, targets))
     match = re.fullmatch(r'([1-9][0-9]*)_light_zigbee2mqtt', entry.unique_id)

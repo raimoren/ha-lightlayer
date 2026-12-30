@@ -30,12 +30,12 @@ with sync_playwright() as pw:
     def load_panel():
         page.evaluate('''cs=>{window.fetch=async()=>({ok:true,json:async()=>cs});window.confirm=()=>true;}''',cs)
         page.add_script_tag(content=frontend_script())
-        page.evaluate('''([data,states])=>{const el=document.querySelector('lightlayer-panel');window.el=el;window.services=[];window.calls=[];window.more=[];el.addEventListener('hass-more-info',e=>more.push(e.detail.entityId));el.hass={locale:{language:'cs'},states,callWS:async msg=>{calls.push(msg);return data},callService:async(...a)=>{services.push(a);if(window.fail)throw Error('Rejected <img data-test-probe src=x>');if(window.hold)await new Promise(r=>window.release=r);}};window.state=(id,value,attrs)=>{const prev=el._hass.states[id];el.hass={...el._hass,states:{...el._hass.states,[id]:{state:value,attributes:{...prev.attributes,...attrs}}}}};}''',[data,states])
+        page.evaluate('''([data,states])=>{const el=document.querySelector('lightlayer-panel');window.fixtureData=data;window.el=el;window.services=[];window.calls=[];window.more=[];el.addEventListener('hass-more-info',e=>more.push(e.detail.entityId));el.hass={locale:{language:'cs'},states,callWS:async msg=>{calls.push(msg);return data},callService:async(...a)=>{services.push(a);if(window.fail)throw Error('Rejected <img data-test-probe src=x>');if(window.hold)await new Promise(r=>window.release=r);}};window.state=(id,value,attrs)=>{const prev=el._hass.states[id];el.hass={...el._hass,states:{...el._hass.states,[id]:{state:value,attributes:{...prev.attributes,...attrs}}}}};}''',[data,states])
         page.get_by_role('heading',name='Přehled osvětlení').wait_for()
     load_panel()
     group=page.locator('[data-overview-grouping]')
     assert group.input_value()=='room'
-    page.evaluate('''()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"b"};el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Bedroom"}];el._render()}''')
+    page.evaluate('''()=>{fixtureData.entries[0].entity_areas=el._entry.entity_areas={bed:"a",relay:"b",binary:"b"};fixtureData.areas=el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Bedroom"}];el._render()}''')
     headings=page.locator('[data-overview-group]:visible h3')
     assert headings.all_text_contents()[:2]==['Bedroom','Kitchen'] and headings.count()==3
     bedroom=page.locator('[data-overview-toggle="a"]')
@@ -66,12 +66,12 @@ with sync_playwright() as pw:
     page.mouse.down()
     page.mouse.move(end['x']+16,end['y']+16,steps=6)
     page.mouse.up()
-    assert headings.all_text_contents()[:2]==['Kitchen','Bedroom']
+    expect(headings.first).to_have_text('Kitchen');expect(headings.nth(1)).to_have_text('Bedroom')
     assert bedroom.get_attribute('aria-expanded')=='false'
     handles.first.press('ArrowDown')
     assert headings.first.inner_text()=='Bedroom'
     handles.nth(1).click();page.locator('.move-options [data-step="-1"]').click()
-    assert headings.first.inner_text()=='Kitchen'
+    expect(headings.first).to_have_text('Kitchen')
     page.set_viewport_size({'width':1400,'height':1000})
     kitchen.press('Space')
     page.locator('[data-view-query]').fill('Ložnice')
@@ -83,7 +83,7 @@ with sync_playwright() as pw:
     assert editor.count()==0
     assert headings.count()==0 and page.locator('.zone-card:visible').count()==1
     page.locator('[data-view-query]').fill('')
-    assert page.locator('.zone-card:visible').count()==len(zones)
+    expect(page.locator('.zone-card:visible')).to_have_count(len(zones))
     group.select_option('type')
     assert headings.count()>=2
     page.evaluate('''()=>{el._sharedProfiles=[{id:'a',name:'Morning',targets:['bed','binary']}] }''')
@@ -93,7 +93,7 @@ with sync_playwright() as pw:
     page.reload()
     load_panel()
     assert group.input_value()=='scheme'
-    page.evaluate('()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"b"}}')
+    page.evaluate('()=>{fixtureData.entries[0].entity_areas=el._entry.entity_areas={bed:"a",relay:"b",binary:"b"}}')
     group.select_option('room')
     assert order.first.is_hidden()
     kitchen.click()
@@ -103,7 +103,7 @@ with sync_playwright() as pw:
     assert keys()==original
     kitchen.click()
     group.select_option('scheme')
-    page.evaluate('''()=>{el._entry.entity_areas={bed:"a",relay:"b",binary:"c"};el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Renamed"},{id:"c",name:"New"}]}''')
+    page.evaluate('''()=>{fixtureData.entries[0].entity_areas=el._entry.entity_areas={bed:"a",relay:"b",binary:"c"};fixtureData.areas=el._areas=[{id:"b",name:"Kitchen"},{id:"a",name:"Renamed"},{id:"c",name:"New"}]}''')
     group.select_option('room')
     assert bedroom.get_attribute('aria-expanded')==kitchen.get_attribute('aria-expanded')=='false'
     assert headings.all_text_contents()[:2]==['Kitchen','Renamed']
@@ -167,9 +167,9 @@ with sync_playwright() as pw:
     page.evaluate("state('light.virtual_bed','unavailable',{observed_state:'unknown'})")
     before=page.evaluate('services.length');slider.evaluate("x=>{x.value='90';x.dispatchEvent(new Event('change',{bubbles:true}))}");assert page.evaluate('services.length')==before
     page.evaluate("state('light.virtual_bed','on',{observed_state:'on',desired_state:'on',brightness:179})")
-    page.locator('[data-view-query]').fill('loznice');assert page.locator('.zone-card:visible').count()==1
-    page.locator('[data-view-query]').fill('light.virtual_relay');assert page.locator('.zone-card:visible').count()==1
-    page.locator('[data-view-query]').fill('VYP');assert page.locator('.zone-card:visible').count()==0
+    page.locator('[data-view-query]').fill('loznice');expect(page.locator('.zone-card:visible')).to_have_count(1)
+    page.locator('[data-view-query]').fill('light.virtual_relay');expect(page.locator('.zone-card:visible')).to_have_count(1)
+    page.locator('[data-view-query]').fill('VYP');expect(page.locator('.zone-card:visible')).to_have_count(0)
     page.locator('[data-view-query]').fill('')
     # Compact cards preserve live exceptions and controls; technical details are disclosed.
     page.evaluate("""()=>{el._zones.find(z=>z.key==='bed').behaviors=[{id:'motion',type:'motion',enabled:true,motion_entity:'binary_sensor.presence'}];el._render()}""")

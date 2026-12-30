@@ -1,4 +1,8 @@
 {
+  "Short pulse": "Short pulse",
+  "Possible hold": "Possible hold",
+  "Include manufacturer, model and firmware": "Include manufacturer, model and firmware",
+  "Hold threshold (ms)": "Hold threshold (ms)",
   "Input": "Input",
   "Device": "Device",
   "Export JSON": "Export JSON",

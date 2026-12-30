@@ -1,5 +1,6 @@
-## LightLayer 1.1.4rc4
+## LightLayer 1.1.4rc5
 
-- The new **Switch input tester** in Settings lets you check a switch without linking it to a light. It shows the signals Home Assistant receives, their timing and how LightLayer interprets them.
-- Compare native double presses with software detection and adjust the hold threshold for state inputs. These test settings leave your switch configuration unchanged.
-- Preview and download a JSON report for a switch support request. Device and entity IDs are excluded. You can choose whether to include the manufacturer, model and firmware.
+- Free testing captures all gestures from one switch in a single listening session. The timeline and summary distinguish device events from timing estimates.
+- Guided testing compares each requested gesture with the signals received. You can retry a gesture or skip it.
+- Both modes now share one downloadable report per switch, including attempts with no signal.
+- Stopping a test checks for late signals. Idle time between press and release cycles no longer counts as a hold.

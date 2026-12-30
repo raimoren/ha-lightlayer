@@ -59,7 +59,7 @@ class LightLayerPanel extends HTMLElement {
   set narrow(v){this._narrow=v;}
   set panel(v){this._panel=v;}
   connectedCallback(){this._sleepTick??=setInterval(()=>{this._updateSleepStatus();this._updateLive();this._refreshAreas();},1000);this._render();if(this._hass && !this._loaded)this._load();}
-  disconnectedCallback(){this._closeMulti?.();this._dismissWakeTest?.();clearFieldHelp(this);clearInterval(this._sleepTick);this._sleepTick=null;this._stopPolling();if(this._learning && this._hass){this._ws('learn_cancel').catch(()=>{});}}
+  disconnectedCallback(){this._stopProbe?.();this._closeMulti?.();this._dismissWakeTest?.();clearFieldHelp(this);clearInterval(this._sleepTick);this._sleepTick=null;this._stopPolling();if(this._learning && this._hass){this._ws('learn_cancel').catch(()=>{});}}
   _ws(type, data={}){return this._hass.callWS({type:API+type,...data});}
   get _entry(){return this._entries.find(e=>e.id===this._entryId);}
   get _zones(){return this._entry?.managed_lights||[];}
@@ -2678,7 +2678,7 @@ ${hasInputs?`<details class="minor-details" id="lightlayer-gestures"><summary>${
   }
   _ownedEntities(){return new Set([...Object.keys(this._entityMeta).filter(id=>this._entityMeta[id]?.platform==='lightlayer'),...this._entries.flatMap(e=>[e.mode_entity_id,...Object.values(e.light_entity_ids||{})]).filter(Boolean)]);}
   _ownedEntityLabel(id){for(const e of this._entries){if(e.mode_entity_id===id)return this._t("Home Mode · ")+e.title;const z=(e.managed_lights||[]).find(z=>e.light_entity_ids?.[z.key]===id);if(z)return this._t("Light · ")+z.name;}return this._t("LightLayer-generated entity");}
-  _render(){if(!this.isConnected)return;this._closeMulti?.();this._multiHandlers?.clear();this._dismissWakeTest?.();clearFieldHelp(this);
+  _render(){if(!this.isConnected)return;this._stopProbe?.();this._closeMulti?.();this._multiHandlers?.clear();this._dismissWakeTest?.();clearFieldHelp(this);
     for(const group of this.shadowRoot.querySelectorAll('[data-lights-group]'))this._lightsAreaOpen[group.dataset.lightsGroup]=group.open;
     const navFocus=this.shadowRoot.activeElement?.matches(".sidebar button.zone-button");
     const viewKey=[this._entryId,this._mode,this._zoneKey,this._editRule,this._editPreset,this._wizardStep??'editor'].join('|');const same=this._renderedView===viewKey;
@@ -2712,6 +2712,7 @@ ${hasInputs?`<details class="minor-details" id="lightlayer-gestures"><summary>${
         <button class="zone-button ${this._mode==='map'?'active':''}" data-global="map"><strong>${this._html("↔ Connections")}</strong><span>${this._html("All triggers and outputs")}</span></button>
         ${this._hass?.user?.is_admin?`<button class="zone-button ${['device-library','switch-library'].includes(this._mode)?'active':''}" data-global="device-library"><strong><svg aria-hidden="true" width="1em" height="1em" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" style="vertical-align:-.12em"><path d="M2 3h4v14H2zM8 3h3v14H8zM13 4l3-1 3 13-3 1z"/></svg> ${this._html("Device Library")}</strong><span>${this._html("Lights, switches and relays")}</span></button>`:''}
         ${this._hass?.user?.is_admin&&this._zones.length?`<button class="zone-button" data-action="diagnose"><strong>◉ ${this._html("Diagnostics")}</strong><span>${this._html("Inspect a light or run tests")}</span></button>`:''}
+        ${this._hass?.user?.is_admin?`<button class="zone-button" id="switch-probe"><strong>◉ ${this._html("Switch input tester")}</strong><span>${this._html("Observe gestures and export a support report")}</span></button>`:''}
         <button class="zone-button ${this._mode==='activity'?'active':''}" data-global="activity"><strong>${this._html("◷ Activity history")}</strong><span>${this._html("Why actions ran or were skipped")}</span></button>
         <button class="zone-button ${this._mode==='conflicts'?'active':''}" data-global="conflicts"><strong>${this._html("⚑ Configuration validation")}</strong><span>${this._html("Find overlapping HA automations")}</span></button>
         <button class="zone-button ${this._mode==='controllers'?'active':''}" data-global="controllers"><strong>${this._html("⇅ Configuration backups")}</strong><span>${this._html("Export and import JSON")}</span></button>
@@ -2723,6 +2724,7 @@ ${hasInputs?`<details class="minor-details" id="lightlayer-gestures"><summary>${
           </section></div></div>${this._importDialogMarkup()}${this._renameDialogMarkup()}${this._mappingSwitchDialogMarkup()}${this._inputBindingReviewMarkup()}${this._inputLearningDialogMarkup()}`;
     if(same){[...this.shadowRoot.querySelectorAll('details:not([data-lights-group])')].forEach((d,i)=>{const k=d.id||`anonymous-${i}`;if(opened.has(k))d.open=opened.get(k);});for(const [id,value] of Object.entries(tempSelections)){const sel=this.shadowRoot.getElementById(id);if(sel&&[...sel.options].some(o=>o.value===value))sel.value=value;}}
     if(this._learning&&this._mode==='zone'){const discovery=this.shadowRoot.getElementById('lightlayer-switch-discovery');if(discovery)discovery.open=true;}
+    this.shadowRoot.getElementById('switch-probe')?.addEventListener('click',()=>this._openProbe());
     this._bind();bindFieldHelp(this);this._bindImportPreview();this._bindRenameDialog();this._bindMappingSwitchDialog();this._bindInputBindingReview();this._bindInputLearningDialog();this._updateSleepStatus();this._updateLive();
     // Read layout only after binding help, restoring disclosures and writing live values.
     const editor=this.shadowRoot.querySelector('.editor');if(editor)editor.scrollTop=previousScroll;const side=this.shadowRoot.querySelector('.sidebar');if(side){side.scrollLeft=sideScroll;side.scrollTop=sideScrollTop;const current=side.querySelector('.active');current?.setAttribute('aria-current','page');if(current&&side.scrollWidth>side.clientWidth){const a=current.getBoundingClientRect(),b=side.getBoundingClientRect();if(a.left<b.left)side.scrollLeft+=a.left-b.left-8;else if(a.right>b.right)side.scrollLeft+=a.right-b.right+8;}}

@@ -1,5 +1,4 @@
-## LightLayer 1.1.4rc2
+## LightLayer 1.1.4rc3
 
-- Smart Rename now finds dashboard templates that use dotted state and attribute access, including `states.light.desk.state`.
-- Configuration validation follows direct calls to scripts on Home Assistant 2026.12 and newer, including scripts with renamed entity IDs. It reports partial coverage when configuration is unavailable or the scan reaches its time limit.
-- Dashboard Builder can undo a generated view after Home Assistant reorders object keys. Changes to values or card order still prevent removal.
+- LightLayer now recognizes Hue groups when Home Assistant reports their members as a set. Group commands still require an exact match with the selected lights.
+- Updated the security documentation to clarify that Smart Rename and rollback leave YAML and dashboards unchanged. Users update external references manually.

@@ -553,38 +553,35 @@ export function guidedView(esc){
     };
     output.onchange=show;query.oninput=()=>search();select.onchange=detail;show();
   },
-  async _suiteDialog(preferred='',zone=null){
-    if(!this._hass?.user?.is_admin||this._dirty||!(zone?.key||this._zoneKey)||this.shadowRoot.querySelector('[data-suite]'))return;
+  async _timingDialog(zone=null){
+    if(!this._hass?.user?.is_admin||this._dirty||!(zone?.key||this._zoneKey)||this.shadowRoot.querySelector('[data-timing]'))return;
     const entry_id=this._entryId,light_key=zone?.key||this._zoneKey;
     const dialog=document.createElement('dialog');
-    dialog.className='import-dialog';dialog.dataset.suite='';
-    dialog.setAttribute('aria-labelledby','suite-title');
-    dialog.innerHTML=`<header class="import-header"><h2 id="suite-title">${this._html("Test scenarios")} · 1.1.0</h2>
-      <label class="field">${this._html("Output")}<select id="suite-output">${(zone||this._draft).lights.map(e=>`<option value="${esc(e)}">${esc(this._entityName(e))} · ${esc(e)}</option>`).join('')}</select></label>
-      <label class="field"><span id="suite-count"></span><select id="suite-case"></select></label></header>
+    dialog.className='import-dialog';dialog.dataset.timing='';
+    dialog.setAttribute('aria-labelledby','timing-title');
+    dialog.innerHTML=`<header class="import-header"><h2 id="timing-title">${this._html("Light diagnostics")}</h2>
+      <label class="field">${this._html("Output")}<select id="timing-output">${(zone||this._draft).lights.map(e=>`<option value="${esc(e)}">${esc(this._entityName(e))} · ${esc(e)}</option>`).join('')}</select></label>
       <div class="import-body" style="overflow-wrap:anywhere"></div>
-      <footer class="import-footer" style="flex-wrap:wrap"><button class="btn" id="suite-export">${this._html("Export results")}</button>
-      <button class="btn" id="suite-close" autofocus>${this._html("Close")}</button></footer>`;
+      <footer class="import-footer" style="flex-wrap:wrap"><button class="btn" id="timing-export">${this._html("Export results")}</button>
+      <button class="btn" id="timing-close" autofocus>${this._html("Close")}</button></footer>`;
     this.shadowRoot.append(dialog);dialog.showModal();
-    const el=s=>dialog.querySelector(s),output=el('#suite-output'),picker=el('#suite-case'),body=el('.import-body');
-    const t=s=>this._t(s),labels={live:t("Live bulb test"),simulation:t("Simulation"),manual:t("Manual check")};
-    const verdicts={pass:t("As expected"),fail:t("Unexpected"),skip:t("Skip")};
+    const el=s=>dialog.querySelector(s),output=el('#timing-output'),body=el('.import-body');
+    const t=s=>this._t(s);
     const fmt=a=>[a?.brightness_pct!=null?a.brightness_pct+'%':a?.brightness!=null?Math.round(a.brightness/2.55)+'%':'',a?.color_temp_kelvin?a.color_temp_kelvin+' K':''].filter(Boolean).join(' · ')||'—';
     let sensor='';
     const timingNames={direct:t("Direct HA command"),brightness:t("Brightness only"),white:t("Brightness and temperature"),instant:t("Instant scheme"),native:t("Scheme with native fade")};
     const ms=v=>Number.isFinite(v)?v+' ms':'—';
     const initial=p=>p.initial==='off'?'OFF':fmt(p.original);
-    let suite,results,key,active,timer,closed=false;
+    let active,timer,closed=false,reading;
     const call=(action,args={})=>this._ws('probe',{entry_id,light_key,output:output.value,action,...args});
-    const lock=v=>{picker.disabled=output.disabled=el('#suite-export').disabled=v;};
-    const store=()=>{try{sessionStorage.setItem(key,JSON.stringify(results));}catch{/* In-memory fallback. */}};
+    const lock=v=>{output.disabled=el('#timing-export').disabled=v;};
     const line=(s,tag='p',parent=body)=>{const n=document.createElement(tag);n.textContent=s;parent.append(n);return n;};
     const btn=(name,fn,parent=body)=>{
       const b=line(name,'button',parent);b.type='button';b.className='btn';
       b.onclick=async()=>{b.disabled=true;try{await fn();}catch{fail();}finally{b.disabled=false;}};return b;
     };
     const close=()=>{closed=true;clearTimeout(timer);if(active)call('stop',{test_id:active}).catch(()=>{});dialog.remove();};
-    dialog.onclose=close;el('#suite-close').onclick=()=>dialog.close();
+    dialog.onclose=close;el('#timing-close').onclick=()=>dialog.close();
     const fail=()=>{
       if(closed)return;
       clearTimeout(timer);
@@ -592,44 +589,21 @@ export function guidedView(esc){
       active=null;lock(true);body.replaceChildren();
       line(t("Cannot continue. Check availability, saved settings and control of the bulb before retrying."));
       line(t("Restoration not confirmed. Check the bulb."));
-      btn(t("Back"),load);
+      btn(t("Back"),show);
     };
-    const counts=()=>{
-      const count=suite.cases.filter(c=>results[c.id]?.verdict).length;
-      el('#suite-count').textContent=t("Test scenarios")+' · '+count+' / '+suite.cases.length;
-      for(const [i,c] of suite.cases.entries()){
-        const v=results[c.id]?.verdict;
-        picker.options[i].text=(i+1)+'. '+t(c.title)+(v?' · '+verdicts[v]:'');
-      }
-    };
-    const feedback=(c,allowPass=true)=>{
-      const record=results[c.id]??={};
-      const notes=line('','textarea');notes.rows=2;notes.maxLength=800;notes.style.cssText='width:100%;box-sizing:border-box';
-      notes.placeholder=t("Notes for export (avoid personal details)");notes.setAttribute('aria-label',notes.placeholder);
-      notes.value=record.notes||'';notes.oninput=()=>{record.notes=notes.value;store();};
-      const row=line('','div');row.className='inline';
-      for(const [v,title] of Object.entries(verdicts)){
-        const button=btn(title,()=>{
-          record.verdict=v;store();counts();
-          if(picker.selectedIndex+1<suite.cases.length)picker.selectedIndex++;
-          show();
-        },row);
-        if(v==='pass'&&!allowPass)button.disabled=true;
-      }
-    };
-    const report=(c,r)=>{
+    const report=r=>{
       active=null;lock(false);body.replaceChildren();
       const restored=r.restore==='restored';
-      line(t(c.title),'h3');
+      line(t('Light diagnostics'),'h3');
       const status={completed:t("Test completed"),cancelled:t("Cancelled"),interrupted:t("Interrupted"),
         disconnected:t("Disconnected"),timeout:t("Timed out"),failed:t("Failed")};
       const restore={restored:t("Original state restored"),skipped:t("Restoration skipped"),
         unverified:t("Unverified"),failed:t("Restoration failed")};
       line((status[r.state]||r.state)+' · '+(restore[r.restore]||r.restore)+' · '+initial(r));
       if(!restored)line(t("Restoration not confirmed. Check the bulb."));
-      line(t(c.expected));
+
       const rows=(r.observations||[]).map(({desired,sent,reported,matched,ms,label,acknowledged,lux_ms})=>({desired,sent,reported,matched,ms,label,acknowledged,lux_ms}));
-      if(c.id==='timing'){
+      {
         const press=r.press;
         if(press){
           line(t("Last switch press")+' · '+new Date(press.at).toLocaleString(),'h4');
@@ -647,91 +621,69 @@ export function guidedView(esc){
       const detail=line('','details');
       line(t("Target / sent / HA feedback"),'summary',detail);
       rows.forEach((v,i)=>line((i+1)+'. '+[fmt(v.desired),fmt(v.sent),fmt(v.reported)].join(' → ')+' · '+(v.matched?'✓':'?'), 'p',detail));
-      const ok=restored&&(c.id==='stop_early'?r.state==='cancelled':r.state==='completed')&&rows.length>0;
-      results[c.id]={state:r.state,restore:r.restore,observations:rows,press:r.press,notes:results[c.id]?.notes||''};
-      store();counts();feedback(c,ok);btn(t("Back"),show);
+      reading={state:r.state,restore:r.restore,observations:rows,press:r.press};
+      btn(t("Back"),show);
     };
-    const poll=async c=>{
+    const poll=async()=>{
       if(!active||closed||!dialog.isConnected)return;
       try{
         const r=await call('status',{test_id:active});
         if(closed||!active)return;
-        if(!['running','stopping'].includes(r.state)){report(c,r);return;}
-        el('#suite-progress').textContent=t("Testing…")+' '+(r.step||0)+' / '+r.steps.length+' · '+fmt(r.sent)+' → HA '+fmt(r.reported);
-        timer=setTimeout(()=>poll(c),500);
+        if(!['running','stopping'].includes(r.state)){report(r);return;}
+        el('#timing-progress').textContent=t("Testing…")+' '+(r.step||0)+' / '+r.steps.length+' · '+fmt(r.sent)+' → HA '+fmt(r.reported);
+        timer=setTimeout(()=>poll(),500);
       }catch{fail();}
     };
-    const review=async c=>{
+    const review=async()=>{
       lock(true);body.replaceChildren();line(t("Checking lights…"));
       let p;
-      const options=c.id==='timing'?{sensor}:{};
-      try{p=await call('preview',{kind:c.id,...options});}
+      const options={sensor};
+      try{p=await call('preview',{kind:'timing',...options});}
       catch{
         body.replaceChildren();lock(false);
         line(t("Save changes, check power and try an idle, dimmable bulb switched off."));
-        feedback(c,false);btn(t("Back"),show);return;
+        btn(t("Back"),show);return;
       }
       body.replaceChildren();line(output.value+' · '+p.seconds+' s','h3');
-      line(t(c.action));line(t(c.expected));
-      if(c.id==='timing'){
+
+      {
         line(p.steps.map(s=>timingNames[s.label]+' '+fmt(s.desired)).join(' → OFF → '));
         line(t("Unsupported commands are omitted. Use a normal switch press to measure software fades or multi-step switching."));
-      }else line([initial(p),...p.steps.map(s=>fmt(s.desired)+' ('+s.seconds+' s)'),initial(p)].join(' → '));
+      }
       line(t("Use a non-critical bulb only. This can trigger HA automations. A newer command cancels restoration. No supply relay is switched."));
       const agree=line('','label'),box=document.createElement('input');box.type='checkbox';agree.append(box,' '+t("I can see the bulb and want to run this test."));
       const row=line('','div');row.className='inline';
       const start=btn(t("Start live test"),async()=>{
         if(!box.checked)return;
-        body.replaceChildren();line(t("Testing…")).id='suite-progress';line(t(c.action));
-        const r=await call('start',{kind:c.id,confirm:true,plan_id:p.plan_id,...options});
+        body.replaceChildren();line(t("Testing…")).id='timing-progress';
+        const r=await call('start',{kind:'timing',confirm:true,plan_id:p.plan_id,...options});
         if(closed||!dialog.isConnected){await call('stop',{test_id:r.test_id});return;}
         active=r.test_id;
         btn(t("Stop"),async()=>{if(active)await call('stop',{test_id:active});});
-        poll(c);
+        poll();
       },row);
       start.disabled=true;box.onchange=()=>{start.disabled=!box.checked;};
       btn(t("Back"),show,row);
     };
+
     const show=()=>{
-      lock(false);body.replaceChildren();body.scrollTop=0;
-      const c=suite.cases[picker.selectedIndex];
-      if(results[c.id]?.state)line(t("Previous run saved in this tab. Export before repeating."));
-      line(labels[c.mode]+' · #'+c.issue,'h3');line(t(c.action));line(t(c.expected)).className='hint';
-      if(c.mode==='live'){
-        line(t("Temporary steps use one bulb. Settings, clocks and alarms stay unchanged."));
-        if(c.id==='timing'){
-          const label=line(t("Optional illuminance sensor"),'label');label.className='field';
-          const select=document.createElement('select');label.append(select);select.add(new Option('—',''));
-          for(const [id,s] of Object.entries(this._hass.states||{}))if(id.startsWith('sensor.')&&s.attributes?.device_class==='illuminance')select.add(new Option(id,id));
-          select.value=sensor;select.onchange=()=>{sensor=select.value;};
-        }
-        btn(t("Preview"),()=>review(c));
-      }else if(c.mode==='simulation'){
-        const s=suite.examples[c.id];
-        const names={adopt:t("Accept OFF"),ignore:t("Keep requested ON and warn"),enforce:t("Restore ON after settling"),disabled:t("No retries allowed")};
-        if(s.decision)line(names[s.decision]||s.decision);
-        for(const v of s.commands)line((v.elapsed??v.start)+' s · '+v.action.toUpperCase()+' · '+fmt({brightness_pct:v.brightness,color_temp_kelvin:v.kelvin}));
-      }else line(t("Manual changes must be undone by you. Reopen this wizard in the same tab to record results."));
-      feedback(c,c.mode!=='live');
+      lock(false);body.replaceChildren();
+      el('#timing-export').disabled=!reading;
+      line(t("Press the physical switch once to turn on, then turn off and wait for the bulb to settle. The test will switch it on and off several times."));
+      const label=line(t("Optional illuminance sensor"),'label');label.className='field';
+      const select=document.createElement('select');label.append(select);select.add(new Option('—',''));
+      for(const [id,s] of Object.entries(this._hass.states||{}))if(id.startsWith('sensor.')&&s.attributes?.device_class==='illuminance')select.add(new Option(id,id));
+      select.value=sensor;select.onchange=()=>{sensor=select.value;};
+
+      btn(t("Preview"),review);
     };
-    const load=async()=>{
-      lock(true);body.replaceChildren();line(t("Checking lights…"));
-      try{
-        suite=await call('suite');
-        key=JSON.stringify(['ll-suite',suite.version,this._hass.user.id,entry_id,light_key,output.value]);
-        try{results=JSON.parse(sessionStorage.getItem(key))||{};}catch{results={};}
-        picker.replaceChildren(...suite.cases.map(c=>new Option(c.title,c.id)));
-        picker.selectedIndex=Math.max(0,suite.cases.findIndex(c=>!results[c.id]?.verdict));
-        if(preferred&&suite.cases.some(c=>c.id===preferred))picker.value=preferred;
-        counts();show();
-      }catch{fail();}
+    el('#timing-export').onclick=()=>{
+      if(!reading)return;
+      const a=document.createElement('a');a.download='LightLayer-timing.json';
+      a.href=URL.createObjectURL(new Blob([JSON.stringify(reading,null,2)],{type:'application/json'}));
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     };
-    el('#suite-export').onclick=()=>{
-      const data={version:suite.version,results:suite.cases.map(({id,issue,mode})=>({id,issue,mode,...results[id]}))};
-      const a=document.createElement('a');a.download='LightLayer-'+suite.version+'-results.json';
-      a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-    };
-    output.onchange=load;picker.onchange=show;await load();
+    output.onchange=()=>{reading=null;sensor='';show();};show();
   },
   async _probeDialog(zone=null){
     if(!this._hass?.user?.is_admin||this._dirty||!(zone?.key||this._zoneKey)||this.shadowRoot.querySelector('[data-probe-dialog]'))return;

@@ -180,55 +180,30 @@ with sync_playwright() as pw:
     probe.get_by_role('button',name='Close').click()
     page.wait_for_function("calls.some(c=>c.action==='stop'&&c.test_id==='x')")
     assert page.evaluate("calls.filter(c=>c.action==='start'&&c.confirm&&c.plan_id==='p').length")==1
-    # Scenario suite keeps the selected output and sends only a reviewed plan ID.
+    # Timing dialog keeps the selected output and sends only a reviewed plan ID.
     page.evaluate("""()=>{
       const ws=panel._hass.callWS;
       panel._hass.callWS=async m=>{
         if(m.type!=='lightlayer/probe')return ws(m);
         calls.push(m);
         const plan={seconds:25,initial:'off',steps:[{desired:{brightness_pct:35},seconds:10}]};
-        if(m.action==='suite')return {version:'1.1.0',cases:[
-          {id:'wake_off',issue:27,mode:'live',title:'Wake up and turn off',action:'Watch',expected:'OFF'},
-          {id:'external',issue:42,mode:'simulation',title:'External',action:'Compare',expected:'Accept'},
-          {id:'group',issue:46,mode:'manual',title:'Group',action:'Inspect',expected:'Match'},
-          {id:'timing',issue:100,mode:'live',title:'Light diagnostics',action:'Measure',expected:'Compare'}],
-          examples:{external:{decision:'adopt',commands:[]}}};
         if(m.action==='preview')return {...plan,plan_id:'reviewed'};
         if(m.action==='start')return {test_id:'private-run'};
         if(m.action==='status')return {...plan,state:'completed',restore:'restored',
           observations:[{label:'direct',acknowledged:150,desired:{brightness_pct:35},sent:{brightness_pct:35},reported:{brightness:89},matched:true}]};
       };
     }""")
-    page.locator('[data-action=suite-open]').click()
-    suite=page.locator('dialog[data-suite]')
-    assert suite.get_by_role('button',name='As expected').is_disabled()
-    suite.get_by_role('button',name='Preview').click()
+    assert not page.locator('[data-action=suite-open]').count()
+    suite=page.locator('dialog[data-timing]')
     start=suite.get_by_role('button',name='Start live test')
-    assert start.is_disabled()
-    assert '35%' in suite.inner_text()
-    suite.locator('input[type=checkbox]').check()
-    start.click()
-    suite.locator('textarea').fill('Ready')
-    suite.get_by_role('button',name='As expected').click()
-    assert 'Accept OFF' in suite.inner_text()
-    suite.get_by_role('button',name='Skip').click()
-    assert 'Manual check' in suite.inner_text()
-    assert suite.evaluate('e=>e.scrollWidth<=e.clientWidth+2')
-    with page.expect_download() as downloaded:
-        suite.locator('#suite-export').click()
-    report=downloaded.value.path().read_text()
-    assert 'Ready' in report and 'private-run' not in report and 'light.' not in report
-    assert page.evaluate("calls.filter(c=>c.action==='start'&&c.confirm&&c.plan_id==='reviewed').length")==1
-    suite.locator('#suite-close').click()
-    assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
-    assert not page.evaluate("calls.some(c=>c.type.endsWith('/save_zone'))")
     page.locator('[data-action=timing-open]').click()
-    assert suite.locator('#suite-case').input_value()=='timing'
+    assert not suite.locator('select#suite-case').count()
     suite.get_by_role('button',name='Preview').click()
+    assert start.is_disabled()
     suite.locator('input[type=checkbox]').check()
     start.click()
     suite.get_by_text('HA ON ≤ 150 ms',exact=False).wait_for()
-    suite.locator('#suite-close').click()
+    suite.locator('#timing-close').click()
     page.evaluate('''()=>{
       window.editorBefore=panel._draft;window.previousStep=panel._wizardStep;
       panel._wizardStep=null;
@@ -241,9 +216,10 @@ with sync_playwright() as pw:
     assert 'Read-only checks' in hub.inner_text()
     starts=page.evaluate("calls.filter(c=>c.action==='start').length")
     hub.locator('[data-tool=timing]').click()
-    assert suite.locator('#suite-case').input_value()=='timing'
-    assert page.evaluate("calls.filter(c=>c.action==='suite').at(-1).light_key")== "office"
-    suite.locator('#suite-close').click()
+    assert not suite.locator('select#suite-case').count()
+    suite.get_by_role('button',name='Preview').click()
+    assert page.evaluate("calls.filter(c=>c.action==='preview').at(-1).light_key")== "office"
+    suite.locator('#timing-close').click()
     assert hub.locator('select').input_value()=='office'
     hub.locator('[data-close]').click()
     assert page.evaluate("panel._draft===editorBefore&&panel._zoneKey==='room'")

@@ -99,7 +99,7 @@ export function connectionsView(esc,fold){return {
         <h3>${this._html("Tests and input learning")}</h3>
         <p class="hint">${this._html("Live tests can change physical lights. Review the plan before starting.")}</p>
         ${blocked()?`<p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p>`:''}
-        <div class="inline" style="flex-wrap:wrap">${zone.lights?.length?tool('timing',this._t("Light diagnostics"))+tool('suite',this._t("Test scenarios"))+tool('probe',this._t("Test one bulb")):''}
+        <div class="inline" style="flex-wrap:wrap">${zone.lights?.length?tool('timing',this._t("Light diagnostics"))+tool('probe',this._t("Test one bulb")):''}
         ${tool('inputs',this._t("Open switch setup"))}</div>`;
       body.querySelectorAll('[data-live-action]').forEach(b=>b.replaceWith(b.textContent));
       const scan=body.querySelector('[data-scan]'),findings=body.querySelector('[data-findings]');
@@ -141,7 +141,7 @@ export function connectionsView(esc,fold){return {
         if(inputs){inputs.open=true;inputs.scrollIntoView({block:'start'});}
       }else if(zone.lights?.length){
         if(tool==='probe')this._probeDialog(zone);
-        else this._suiteDialog(tool==='timing'?'timing':'',zone);
+        else if(tool==='timing')this._timingDialog(zone);
       }
     };
     select.onchange=refresh;

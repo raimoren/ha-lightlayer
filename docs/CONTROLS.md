@@ -189,31 +189,14 @@ For smart bulbs with a supply relay, turning the light on restores the supply fi
 
 **Lighting scheme** lists limitations per bulb. A mixed group keeps settings that at least one bulb can use. An unsupported setting is disabled without clearing the saved value. If native transitions are unavailable on a dimmable bulb, select Software steps to enable fade durations.
 
-## Test scenarios for 1.1.0
+## Light diagnostics
 
-Open a saved managed light as an administrator. Under Smart bulbs → Diagnostics
-choose Test scenarios and a physical output. Save edits first. The selector
-shows progress for this bulb. Results stay in the current browser tab when
-session storage is available. Export before closing the tab or repeating a
-scenario. Notes are included verbatim in the local JSON file.
-
-- Simulation runs a planner with isolated inputs and sends no commands.
-- Live tests show the actual output, targets, timing and original state
-  before confirmation. Use a non-critical bulb you can see. Real commands
-  may trigger other HA automations. Neither the alarm nor your configuration
-  is edited. These short sequences exercise output behavior independently
-  of the real scheduler and sensor triggers.
-- Manual checks describe the steps and expected result. Undo manual changes
-  yourself. Return to this tab to record your verdict.
-
-For wake-up with timed OFF and the short occupancy check, start with the bulb
-off and its supply on. Other live sequences also accept a steady dimmed or
-white-temperature bulb with readable settings. Turn off RGB bulbs first.
-Stop requests recovery. Lost heartbeats also end the run. A competing command
-takes priority, including during recovery. If control is lost or the device
-does not report the expected state, inspect the bulb directly. A restart of HA
-during a test can prevent recovery. Restoring OFF cannot restore the bulb's
-internal last-on memory.
+Save the light, then open **Smart bulbs → Diagnostics → Light diagnostics**.
+Choose a visible, non-critical output and optionally a lux sensor. Check the
+preview before confirming. The measurement sends real commands and may
+trigger automations. Export the readings before closing the dialog.
+Calibration and profile previews remain available here. Guided acceptance
+scenarios run separately in TestLayer from LightLayer 1.2 onward.
 
 ## Setup, scenes and press timing
 

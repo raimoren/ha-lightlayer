@@ -6,7 +6,7 @@ import time
 from uuid import uuid4
 
 from .const import DOMAIN
-from . import suite_110, light_diagnostics
+from . import light_diagnostics
 from .light_capabilities import describe_light, kelvin_bounds
 from .verification import matches_report
 from .wake_test import WakeTest, PLAN_LIFETIME
@@ -16,6 +16,26 @@ LEASE = 3
 HOLD = 5
 DARK_PAUSE = 1
 LOCK = '_guided_output'
+
+
+def snapshot(state):
+    """Only take over an already lit bulb when its white state is reproducible."""
+    if state.state == 'off':
+        return {}
+    a = state.attributes
+    raw = a.get('brightness')
+    mode = a.get('color_mode')
+    if (state.state != 'on' or mode not in ('brightness', 'color_temp')
+            or type(raw) is not int or not 1 <= raw <= 255
+            or a.get('effect') not in (None, '', 'off', 'None')):
+        raise ValueError('Switch the bulb off before testing')
+    restore = {'brightness': raw}
+    if mode == 'color_temp':
+        k = a.get('color_temp_kelvin')
+        if type(k) is not int or not 1000 <= k <= 20000:
+            raise ValueError('Missing white temperature')
+        restore['color_temp_kelvin'] = k
+    return restore
 
 
 def probes(zone, eid):
@@ -77,11 +97,11 @@ class GuidedTest(WakeTest):
                 return True
         return super().owns(eid, state)
 
-    def preview_probe(self, eid, kind, sensor=''):
+    def preview_probe(self, eid, kind, sensor='', *, planner=None):
         z = self.zone
         if eid not in z._lights:
             raise ValueError('Unknown output')
-        live = kind in suite_110.LIVE
+        live = kind == 'timing' or planner is not None
         payload = probes(z, eid).get('start' if live else kind)
         if not payload:
             raise ValueError('Unsupported probe')
@@ -101,7 +121,7 @@ class GuidedTest(WakeTest):
             raise ValueError(plan['reason'])
         if live:
             script = (light_diagnostics.plan(z, eid, sensor) if kind == 'timing'
-                      else suite_110.prepare(self, eid, kind))
+                      else planner(self, eid, kind))
             calls = len(script['steps']) * (2 if kind == 'timing' else 1)
             if self._alarm_due(script['seconds'] + calls * 3):
                 raise ValueError('Alarm due')
@@ -109,7 +129,7 @@ class GuidedTest(WakeTest):
         return dict(version=1, output=eid, kind=kind, desired=payload, initial='off',
                     seconds=HOLD, generation=z._generation)
 
-    def probe_request(self, owner, msg):
+    def probe_request(self, owner, msg, *, planner=None):
         z = self.zone
         action = msg['action']
         if action in ('status', 'stop'):
@@ -120,7 +140,7 @@ class GuidedTest(WakeTest):
                 if action == 'stop':
                     self.stop()
             return dict(self._report)
-        plan = self.preview_probe(msg['output'], msg.get('kind'), msg.get('sensor', ''))
+        plan = self.preview_probe(msg['output'], msg.get('kind'), msg.get('sensor', ''), planner=planner)
         if action == 'preview':
             token = uuid4().hex
             self._review = (owner, token, plan, time.monotonic())
@@ -165,7 +185,7 @@ class GuidedTest(WakeTest):
                     and all(states.is_state(e, 'on') for e in z._relay_outputs))
         try:
             if (self._stop.is_set() or not safe() or not states.is_state(eid, report['initial'])
-                    or ('original' in report and suite_110.snapshot(states.get(eid)) != report['original'])):
+                    or ('original' in report and snapshot(states.get(eid)) != report['original'])):
                 report.update(state='cancelled', restore='skipped')
                 self._state = 'cancelled'
                 return

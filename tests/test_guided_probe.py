@@ -179,75 +179,11 @@ class ProbeTests(IsolatedAsyncioTestCase):
         self.assertEqual(calls[0].args[2], {'entity_id':'light.a'})
         self.assertEqual([c.args[1] for c in calls], ['turn_on','turn_off']*len(p['steps']))
 
-    async def test_suite_is_read_only(self):
-        from lightlayer_runtime_test.suite_110 import LIVE
-        suite = await self.call('suite')
-        self.assertEqual({c['id'] for c in suite['cases'] if c['mode']=='live'}, set(LIVE))
-        self.assertEqual(len({c['issue'] for c in suite['cases']}),21)
-        self.assertEqual([x['action'] for x in suite['examples']['presence']['commands']],['on','off'])
+    async def test_no_bundled_acceptance_suite(self):
+        await self.call('suite', error=True)
+        for kind in ('levels', 'wake_return', 'occupancy'):
+            await self.call('preview', kind, error=True)
         self.h.services.async_call.assert_not_called()
-        await self.call('suite', output='light.other', error=True)
-
-    async def test_temporary_scenarios_restore_off(self):
-        from copy import deepcopy
-        from lightlayer_runtime_test import suite_110
-        original = deepcopy(self.z._settings)
-        self.z._output_intents['light.b'] = dict(confirmed=True)
-        self.enterContext(patch.object(guided_test, 'DARK_PAUSE', 0))
-        for kind in suite_110.LIVE:
-            with self.subTest(kind=kind):
-                plan = await self.call('preview', kind)
-                self.assertEqual(plan['initial'], 'off')
-                if kind=='wake_off':
-                    self.assertEqual(plan['seconds'],25)
-                    self.assertEqual(plan['steps'][-1]['seconds'],10)
-                if kind=='wake_return':
-                    self.assertEqual(plan['seconds'],30)
-                run = await self.start(kind)
-                # Compress only the test clock after the server has validated the plan.
-                for step in self.test._report['steps']:
-                    step['seconds'] = 0
-                await self.test._task
-                r = await self.call('status',test_id=run['test_id'])
-                self.assertEqual((r['state'], r['restore']), ('completed','restored'))
-                self.assertEqual(len(r['observations']),len(plan['steps']))
-                self.assertTrue(all(x['matched'] for x in r['observations']))
-                self.assertEqual(self.h.states['light.a'].state,'off')
-                await self.call('save',test_id=run['test_id'],visual='yes',error=True)
-        self.assertEqual(self.z._settings,original)
-        self.assertTrue(self.z._output_intents['light.b']['confirmed'])
-
-    async def test_lit_restore_and_stale_snapshot(self):
-        self.h.states['light.a']=state('on',**self.attr,color_mode='color_temp',
-                                       color_temp_kelvin=3400,brightness=147)
-        preview = await self.call('preview','levels')
-        self.h.states['light.a'].attributes['brightness']=148
-        await self.call('start','levels',confirm=True,plan_id=preview['plan_id'],error=True)
-        await self.call('preview','wake_off',error=True)
-        self.h.services.async_call.assert_not_called()
-        run = await self.start('levels')
-        await asyncio.sleep(.01)
-        await self.call('stop',test_id=run['test_id'])
-        await self.test._task
-        r = await self.call('status',test_id=run['test_id'])
-        self.assertEqual((r['state'],r['restore']),('cancelled','restored'))
-        current = self.h.states['light.a']
-        self.assertEqual(current.state,'on')
-        self.assertEqual(current.attributes['brightness'],148)
-        self.assertEqual(current.attributes['color_temp_kelvin'],3400)
-
-    async def test_lost_ownership_and_unsupported_color(self):
-        self.h.states['light.a']=state('on',**self.attr,color_mode='hs',brightness=123)
-        await self.call('preview','levels',error=True)
-        self.h.states['light.a']=state('off',**self.attr)
-        run=await self.start('wake_return')
-        await asyncio.sleep(.01)
-        self.h.states['light.a']=state('on',**self.attr,brightness=222)
-        await self.test._task
-        r=await self.call('status',test_id=run['test_id'])
-        self.assertEqual(r['restore'],'skipped')
-        self.h.services.async_call.assert_awaited_once()
-        await self.call('status',test_id=run['test_id'],output='light.b',error=True)
 
 
 class IdentityTests(IsolatedAsyncioTestCase):

@@ -1114,6 +1114,7 @@ def ws_learn_phase(hass, connection, msg):
 
 @websocket_api.websocket_command({
     vol.Required('type'): f'{DOMAIN}/learn_start', vol.Required('device_id'): str,
+    vol.Optional('probe_id'): str,
     vol.Optional('test_only', default=False): bool,
     vol.Optional('guided', default=False): bool,
     vol.Optional('remote_role', default=''): str,
@@ -1139,7 +1140,17 @@ async def ws_learn_start(hass, connection, msg):
         connection.send_error(msg['id'], 'invalid_timing', 'Invalid double-tap timing or press edge')
         return
     key = _session_key(connection)
-    _stop_session(hass, key)
+    probe = msg.get('probe_id')
+    if probe is not None and (not test_only or not re.fullmatch('[a-f0-9]{32}', probe)
+                              or msg.get('capability_source')):
+        connection.send_error(msg['id'], 'invalid_probe', 'Invalid switch test')
+        return
+    if probe:
+        if hass.data.get(DOMAIN, {}).get(SESSIONS_KEY, {}).get(key):
+            connection.send_error(msg['id'], 'busy', 'Finish the existing input session first')
+            return
+    else:
+        _stop_session(hass, key)
     try:
         info = await _device_info(hass, msg['device_id'])
     except ValueError as exc:
@@ -1159,7 +1170,7 @@ async def ws_learn_start(hass, connection, msg):
     capture_sources=[s for s in info['sources'] if s['kind']!='tasmota_action']
     if tasmota_input:
         profile=info.get('tasmota_profile')
-        if (not guided or remote_role or msg.get('capability_source') or not profile or not profile.get('matches')
+        if ((not guided and not probe) or remote_role or msg.get('capability_source') or not profile or not profile.get('matches')
                 or tasmota_input not in info.get('tasmota_inputs',[])):
             connection.send_error(msg['id'],'invalid_tasmota_input','Inspect matching Tasmota configuration and choose a physical input')
             return
@@ -1180,7 +1191,7 @@ async def ws_learn_start(hass, connection, msg):
                 capture_sources=[s for s in info['sources'] if gesture_source_key(s)==gesture_source_key(cap_source)]
         except ValueError as exc:
             connection.send_error(msg['id'],'invalid_control',str(exc));return
-    session = {'capability_source':cap_source, 'attempted':set(), 'advertised':info.get('event_types',{}).get(cap_source.get('entity_id'),[]) if cap_source else [],
+    session = {'probe_id':probe, 'capability_source':cap_source, 'attempted':set(), 'advertised':info.get('event_types',{}).get(cap_source.get('entity_id'),[]) if cap_source else [],
                'remote_role': remote_role, 'device_id': msg['device_id'], 'model': info['model'],
                'samples': [], 'timed_samples': [], 'sources': info['sources'],
                'unsubs': [], 'test_only': test_only, 'guided': guided, 'phase':'single' if guided or cap_source else None,
@@ -1192,7 +1203,12 @@ async def ws_learn_start(hass, connection, msg):
                                      s.get('entity_id') for s in info['sources'] if s['kind'] == 'entity'}}}}
     sessions = hass.data.setdefault(DOMAIN, {}).setdefault(SESSIONS_KEY, {})
     # A different start may have completed discovery while this one awaited.
-    _stop_session(hass, key)
+    if probe:
+        if hass.data.get(DOMAIN, {}).get(SESSIONS_KEY, {}).get(key):
+            connection.send_error(msg['id'], 'busy', 'Finish the existing input session first')
+            return
+    else:
+        _stop_session(hass, key)
     sessions[key] = session
     def add_listener(unsubscribe):
         if sessions.get(key) is session:
@@ -1288,11 +1304,19 @@ async def ws_learn_start(hass, connection, msg):
         connection.send_error(msg['id'], 'test_failed', 'Could not start physical input test')
 
 
-@websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/learn_status'})
+@websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/learn_status', vol.Optional('probe_id'): str})
 @websocket_api.require_admin
 @callback
 def ws_learn_status(hass, connection, msg):
     session = hass.data.get(DOMAIN, {}).get(SESSIONS_KEY, {}).get(_session_key(connection))
+    if msg.get('probe_id'):
+        if not session or session.get('probe_id') != msg['probe_id']:
+            connection.send_result(msg['id'], {'running': False})
+            return
+        from .calibration import switch_trace
+        connection.send_result(msg['id'], {'running': True, 'trace': switch_trace(
+            session['timed_samples'], session['test_settings'])})
+        return
     progress = None
     if session and session.get('guided'):
         single = [r for r in session['timed_samples'] if r.get('phase') == 'single']
@@ -1397,10 +1421,15 @@ async def ws_learn_finish(hass, connection, msg):
     })
 
 
-@websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/learn_cancel'})
+@websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/learn_cancel', vol.Optional('probe_id'): str})
 @websocket_api.require_admin
 @callback
 def ws_learn_cancel(hass, connection, msg):
+    if msg.get('probe_id'):
+        current = hass.data.get(DOMAIN, {}).get(SESSIONS_KEY, {}).get(_session_key(connection))
+        if not current or current.get('probe_id') != msg['probe_id']:
+            connection.send_result(msg['id'], {'cancelled': False})
+            return
     _stop_session(hass, _session_key(connection))
     connection.send_result(msg['id'], {'cancelled': True})
 

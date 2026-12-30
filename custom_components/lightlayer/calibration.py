@@ -85,3 +85,31 @@ def double_test_report(samples, *, window_ms=650, gap_ms=50, entity_behavior='to
                             'software_count': len(pairs), 'gaps_ms': pairs[-12:], 'ordinary_count': ordinary,
                             'ignored_count': ignored, 'actions': [r['action'] for r in rows[-12:]]})
     return {'window_ms': window_ms, 'gap_ms': gap_ms, 'entity_behavior': entity_behavior, 'rows': results}
+
+
+def switch_trace(samples, settings):
+    """Return relative times and numbered inputs, never raw transport identities."""
+    import re
+    from .control_capabilities import _gesture
+
+    channels = {}
+    events = []
+    for row in samples:
+        item, action = row["input"], row["action"]
+        family = gesture_source_key(item)
+        channel = channels.setdefault(family, len(channels)+1)
+        gesture = _gesture(item, action)
+        if item["kind"] == "entity":
+            gesture = "edge"
+        elif re.fullmatch(r"(?:rotate|rotation|dial|wheel)[_-](?:left|right|cw|ccw)", action.lower()):
+            gesture = "rotate"
+        # Custom names, addresses and arbitrary event payloads stay local.
+        safe = re.fullmatch(r"(?:(?:l?[0-9]{1,2}|single|double|triple|multi|press|pressed|click|clicked|hold|long|release|stop|button|toggle|on|off|up|down|left|right|rotate|rotation|wheel|dial|cw|ccw|dbl|2click|3click|longpress)[_-]?){1,6}", action.lower()[:65])
+        events.append(dict(channel=channel, kind=item["kind"], gesture=gesture or "unknown",
+                           action=action if safe and len(action)<=48 else "other",
+                           ms=round(1000*(row["at"]-samples[0]["at"]))))
+    replay = double_test_report(samples, **settings)
+    pairs = [dict(channel=channels[r["family"]], edge=r["edge"], native=r["native_count"],
+                  software=r["software_count"], intervals=r["gaps_ms"]) for r in replay["rows"]]
+    return {"events": events, "pairs": pairs, "window_ms": settings["window_ms"],
+            "gap_ms": settings["gap_ms"], "behavior": settings["entity_behavior"]}

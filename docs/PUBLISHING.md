@@ -38,7 +38,7 @@ feedback requests and support buttons out of release notes.
 - [ ] Confirm copyright/asset rights and review repository history, screenshots, issue/PR conversations and artifacts for private data. Do not publish personal HA exports, tokens, household identifiers or detailed logs. Confirm selected version and release notes.
 - [ ] Enable GitHub private vulnerability reporting (Settings → Security → Code security, or Security → Advisories). Confirm the maintainer accepts the security contact route.
 - [ ] Owner approves merge, public visibility and release explicitly. Verify master is the reviewed candidate commit or merge result. Do not publish automatically when visibility changes.
-- [ ] Allow the latest master-commit regression, Hassfest and Marketplace checks to finish successfully. Test Marketplace installation as a custom repository after visibility approval.
+- [ ] Allow the latest master-commit regression, Hassfest and Marketplace checks to finish successfully. Verify installation by searching for LightLayer in the default Marketplace catalog.
 - [ ] After owner approval, run **Publish approved LightLayer release** on `master`. Enter `PUBLISH` followed by a space and the exact manifest version, for example `PUBLISH 1.0.0`. The workflow checks the latest CI runs on the selected commit and confirms that master still points to it. Beta and RC versions are prereleases. A plain three-part version becomes the latest stable release.
 - [ ] Verify the tag, both ZIP files and checksums, then update the [Marketplace submission](https://github.com/hacs/default/pull/16744) with the release and the matching validation runs. Do not claim catalogue inclusion before acceptance.
 

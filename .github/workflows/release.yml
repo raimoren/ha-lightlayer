@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type PUBLISH and the approved manifest version, e.g. PUBLISH 1.0.0"
+        description: "Use VERIFY ONLY to test without publishing, or type PUBLISH and the approved manifest version, e.g. PUBLISH 1.0.0"
         required: true
         type: string
 permissions:
@@ -19,7 +19,7 @@ jobs:
       TESTLAYER_ACTIONS: ${{ secrets.TESTLAYER_ACTIONS }}
   release:
     needs: acceptance
-    if: github.ref == 'refs/heads/master' && github.event.repository.private == false
+    if: success() && inputs.confirm != 'VERIFY ONLY' && github.ref == 'refs/heads/master' && github.event.repository.private == false
     runs-on: ubuntu-latest
     permissions:
       contents: write

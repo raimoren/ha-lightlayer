@@ -1,9 +1,9 @@
 # LightLayer — instalace a rychlý start
 
 <!-- ha-marketplace:exclude-start -->
-**Nainstalovat LightLayer** — zde začněte, pokud integraci ještě nemáte.
+**LightLayer najdete přímo v katalogu Marketplace.** Klikněte na **Instalovat** a potom restartujte Home Assistant.
 
-[![Nainstalovat LightLayer přes Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration)
+[![Otevřít LightLayer v Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer)
 
 [Postup instalace a konfigurace](#instalace-a-aktualizace-přes-marketplace)
 <!-- ha-marketplace:exclude-end -->
@@ -52,8 +52,8 @@ V **Nastavení → Knihovna zařízení** najdete podporované modely a vlastní
 ### 1. Instalace přes Marketplace
 
 1. Zálohujte Home Assistant. Před aktualizací si také exportujte nastavení LightLayer.
-2. Tlačítkem na začátku této stránky otevřete repozitář ve svém Home Assistantu. Pokud vás k tomu HA vyzve, potvrďte přidání `raimoren/ha-lightlayer` jako vlastního repozitáře typu **Integrace**. Není nutné čekat na zařazení do výchozího katalogu. Pokud odkaz nefunguje, otevřete **Nastavení → Marketplace → Add from link (Přidat z odkazu)**, vložte `https://github.com/raimoren/ha-lightlayer` a případně vyberte typ **Integrace**.
-3. Otevřete stránku LightLayer v Marketplace, pro stabilní verzi nechte **Pre-release** vypnuté a zvolte **Instalovat** (nebo **Aktualizovat** u stávající instalace).
+2. Použijte tlačítko výše nebo v Home Assistantu otevřete **Marketplace** a vyhledejte **LightLayer**. Vlastní repozitář přidávat nemusíte.
+3. Zvolte **Instalovat** nebo **Aktualizovat**. Pro stabilní verzi nechte **Pre-release** vypnuté.
 <!-- ha-marketplace:exclude-end -->
 
 ### 2. Restart a konfigurace LightLayer
@@ -64,7 +64,7 @@ Pouze při první instalaci otevřete **Nastavení → Zařízení a služby →
 
 ### Aktualizace stávající instalace
 
-> **Hlásí Marketplace, že je starší verze z větve `master` aktuální?** Pokud u nainstalované verze vidíte číslo jako `8231541`, zálohujte Home Assistant a [otevřete LightLayer v Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). Na stránce repozitáře zvolte **⋮ → Install another version**. Nechte **Pre-release** vypnuté a ověřte, že už je vybraná verze `v1.0.0` nebo novější stabilní vydání. Klikněte na **Update** a restartujte Home Assistant. Stávající položku integrace ponechte.
+> **Hlásí Marketplace, že je starší verze z větve `master` aktuální?** Pokud u nainstalované verze vidíte číslo jako `8231541`, zálohujte Home Assistant a [otevřete LightLayer v Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer). Na stránce repozitáře zvolte **⋮ → Install another version**. Nechte **Pre-release** vypnuté a ověřte, že už je vybraná verze `v1.0.0` nebo novější stabilní vydání. Klikněte na **Update** a restartujte Home Assistant. Stávající položku integrace ponechte.
 
 Pokud se u nejnovější verze stále zobrazuje krátký identifikátor commitu nebo narazíte na chybu 404, v nabídce repozitáře v Marketplace zvolte **Refresh information**. Podrobnosti najdete v [návodu k aktualizaci](UPGRADE.md).
 

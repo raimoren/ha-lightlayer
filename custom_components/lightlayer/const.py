@@ -1,7 +1,7 @@
 """Constants and sane, conservative defaults."""
 DOMAIN = 'lightlayer'
 PLATFORMS = ['light', 'select', 'scene', 'event', 'sensor', 'switch']
-VERSION = '1.1.4rc4'
+VERSION = '1.1.4rc5'
 HOME_MODES = ('home', 'away', 'sleep', 'guest', 'vacation')
 MODE_EVENT = 'lightlayer_mode_changed'
 DEFAULTS = {

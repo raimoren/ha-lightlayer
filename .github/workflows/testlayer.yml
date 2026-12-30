@@ -1,0 +1,29 @@
+name: Isolated Home Assistant checks
+on:
+  push:
+    branches: [develop, master]
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      TESTLAYER_ACTIONS:
+        required: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require a protected integration branch
+        run: |
+          [[ "$GITHUB_REPOSITORY" == raimoren/ha-lightlayer ]]
+          [[ "$GITHUB_REF" == refs/heads/master || "$GITHUB_REF" == refs/heads/develop ]]
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/testlayer_gate.py
+          sparse-checkout-cone-mode: false
+      - name: Verify the exact revision on both Core versions
+        env:
+          TESTLAYER_ACTIONS: ${{ secrets.TESTLAYER_ACTIONS }}
+        run: python3 -I tools/testlayer_gate.py

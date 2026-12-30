@@ -1,9 +1,9 @@
 # LightLayer
 
 <!-- ha-marketplace:exclude-start -->
-**Install LightLayer** — start here if you have not installed it yet.
+**LightLayer is in the Home Assistant Marketplace catalog.** Select **Install**, then restart Home Assistant.
 
-[![Install LightLayer via Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration)
+[![Open LightLayer in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer)
 
 [Installation and setup instructions](#installation)
 <!-- ha-marketplace:exclude-end -->
@@ -55,8 +55,8 @@ LightLayer runs locally without a separate account. It cannot verify physical wi
 ### 1. Install through Home Assistant Marketplace
 
 1. Back up Home Assistant. Before updating, export your LightLayer configuration too.
-2. Use the install button at the top of this page to open the repository in your Home Assistant. If asked, confirm adding `raimoren/ha-lightlayer` as a custom **Integration** repository. You do not need to wait for inclusion in the default catalog. If the link does not work, open **Settings → Marketplace → Add from link**, paste `https://github.com/raimoren/ha-lightlayer`, and select **Integration** if prompted.
-3. Open the LightLayer repository page, leave **Pre-release** off to install the stable release, and select **Install** (or **Update** for an existing installation).
+2. Use the Marketplace button above or search for **LightLayer** in **Marketplace** in Home Assistant. No custom repository is needed.
+3. Select **Install** or **Update**. Leave **Pre-release** off for the stable version.
 <!-- ha-marketplace:exclude-end -->
 
 ### 2. Restart and configure LightLayer
@@ -69,7 +69,7 @@ Open LightLayer in the sidebar as an administrator. A new controller starts empt
 
 ### Updating an existing installation
 
-> **Does Marketplace say an older `master` build is up to date?** If the installed version is a number like `8231541`, back up Home Assistant and [open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer&category=integration). On the repository page, choose **⋮ → Install another version**. Leave **Pre-release** off and check that `v1.0.0` or a newer stable release is already selected. Choose **Update**, restart Home Assistant and keep your existing integration entry.
+> **Does Marketplace say an older `master` build is up to date?** If the installed version is a number like `8231541`, back up Home Assistant and [open LightLayer in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=raimoren&repository=ha-lightlayer). On the repository page, choose **⋮ → Install another version**. Leave **Pre-release** off and check that `v1.0.0` or a newer stable release is already selected. Choose **Update**, restart Home Assistant and keep your existing integration entry.
 
 If the latest version still shows a short commit ID or you see a 404, choose **Refresh information** in the Marketplace repository menu. See the [upgrade guide](docs/UPGRADE.md).
 

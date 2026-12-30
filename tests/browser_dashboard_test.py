@@ -2,7 +2,7 @@
 from frontend_test_helpers import frontend_script, open_lights, choose_value
 import json, os, sys, types
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 root=Path(__file__).resolve().parents[1]
 component=root/'custom_components/lightlayer'
@@ -100,7 +100,7 @@ with sync_playwright() as pw:
     kitchen.press('Space')
     page.locator('[data-view-query]').fill('Ložnice')
     assert bedroom.get_attribute('aria-expanded')=='false'
-    assert headings.all_text_contents()==['Bedroom']
+    expect(headings).to_have_text(['Bedroom'])
     assert handles.count()==3
     assert page.evaluate('services.length')==0
     group.select_option('none')

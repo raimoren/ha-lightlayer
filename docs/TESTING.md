@@ -186,3 +186,7 @@ Independent test targets: Tasmota state inputs, Sonoff Zigbee relay, Aqara multi
 - [ ] Apply a verified recipe, save and reopen the same light; confirm linked revision and default review policy. Retest a newer recipe with the same fingerprint. Review must show the exact changes; auto may update only an opted-in, unchanged compatible mapping, without changing user timing/rules/outputs. Locally modified, firmware mismatch, mixed transport and active test cases must not silently apply. Remove a recipe and verify existing inputs work; re-link explicitly.
 - [ ] Verify configuration import new/update/no-change, backups and restoration, restricted HA account behavior, native entity controls, and both desktop/mobile themes.
 - [ ] After visibility approval: add as HACS custom repository, install the approved version, restart, and test HACS update/rollback. Do not claim default HACS inclusion until accepted.
+
+### Release test plan
+
+Update RELEASE_CHANGES in const.py with the candidate version, baseline and changed issues. TestLayer displays unmapped issues separately. A manual verdict never replaces the isolated checks. Pushes to develop and master trigger an isolated run on both supported Core targets. The publication workflow repeats the check for its exact commit and still requires explicit approval. Renew TESTLAYER_ACTIONS before expiry with access to Actions on the test repository only. Missing credentials or incomplete results block publication.

@@ -34,7 +34,7 @@ from .tasmota_rollout import migrate_state_input, compare_device_settings, outpu
 from .tasmota_wizard import parse_console, describe_snapshot, tasmota_profiles, console_result_topic, dimmer_sources, TasmotaGesture, valid_result_topic
 from .matter_catalog import MODELS as MATTER_MODELS, describe as describe_matter
 from .control_capabilities import PHASES, capability_report, control_library, selected_control
-from .const import DEFAULTS, DOMAIN, VERSION, HOME_MODES
+from .const import DEFAULTS, DOMAIN, VERSION, HOME_MODES, RELEASE_CHANGES
 from . import controller_backup
 from .light_capabilities import OVERRIDE_KEYS, describe_light, kelvin_bounds, runtime_capabilities
 from .runtime import home_mode, set_home_mode, journal
@@ -348,7 +348,7 @@ async def ws_panel_data(hass, connection, msg):
         'areas': [{'id': area.id, 'name': area.name} for area in available_areas],
         'defaults': PUBLIC_DEFAULTS, 'schema_version': SCHEMA_VERSION,
         'solar_calendar': solar_calendar(hass),
-        'version': VERSION, 'home_modes': list(HOME_MODES),
+        'version': VERSION, 'release_changes': RELEASE_CHANGES, 'home_modes': list(HOME_MODES),
     })
 
 

@@ -2,6 +2,9 @@
 DOMAIN = 'lightlayer'
 PLATFORMS = ['light', 'select', 'scene', 'event', 'sensor', 'switch']
 VERSION = '1.2.0b1'
+# Reviewed changes since the previous stable line. Keep executable tests external.
+RELEASE_CHANGES = {'version': '1.2.0b1', 'since': '1.1.4',
+                   'issues': [119, 120, 121, 122, 124, 125, 126, 128, 131, 179, 240, 243]}
 HOME_MODES = ('home', 'away', 'sleep', 'guest', 'vacation')
 MODE_EVENT = 'lightlayer_mode_changed'
 DEFAULTS = {

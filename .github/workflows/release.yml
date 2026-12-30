@@ -12,7 +12,13 @@ concurrency:
   group: public-release
   cancel-in-progress: false
 jobs:
+  acceptance:
+    if: github.ref == 'refs/heads/master' && github.event.repository.private == false
+    uses: ./.github/workflows/testlayer.yml
+    secrets:
+      TESTLAYER_ACTIONS: ${{ secrets.TESTLAYER_ACTIONS }}
   release:
+    needs: acceptance
     if: github.ref == 'refs/heads/master' && github.event.repository.private == false
     runs-on: ubuntu-latest
     permissions:

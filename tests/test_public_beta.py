@@ -16,6 +16,14 @@ COMPONENT = ROOT / 'custom_components/lightlayer'
 
 
 class ReleaseTests(unittest.IsolatedAsyncioTestCase):
+    def test_release_changes(self):
+        from lightlayer_runtime_test.const import RELEASE_CHANGES
+        self.assertEqual(RELEASE_CHANGES['version'], VERSION)
+        self.assertNotEqual(RELEASE_CHANGES['since'], VERSION)
+        issues = RELEASE_CHANGES['issues']
+        self.assertTrue(issues and all(type(i) is int and i > 0 for i in issues))
+        self.assertEqual(issues, sorted(set(issues)))
+
     async def test_native_diagnostics_does_not_contain_household_values(self):
         h = FakeHA()
         settings = {**DEFAULTS, 'name': 'PRIVATE_ROOM_NAME', 'key': 'PRIVATE_KEY',

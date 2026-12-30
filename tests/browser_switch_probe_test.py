@@ -17,7 +17,7 @@ with sync_playwright() as pw:
       window.calls=[];
       document.querySelector("lightlayer-panel").hass={user:{is_admin:true},states:{},callWS:async m=>{
         const type=m.type.split('/').pop(); calls.push(m);
-        if(type==='panel_data')return {version:'1.1.4rc3',devices:[{id:'secret',name:'Private room'}],entries:[{id:'test',title:'LL',managed_lights:[]}],defaults:{}};
+        if(type==='panel_data')return {version:'1.1.4rc4',devices:[{id:'secret',name:'Private room'}],entries:[{id:'test',title:'LL',managed_lights:[]}],defaults:{}};
         if(type==='device_info')return {model:'Model X',fingerprint:{firmware:'2'}};
         if(type==='learn_status')return {running:true,trace:{behavior:'toggle',events:[{ms:0,channel:2,kind:'entity',action:'on',gesture:'edge'},{ms:800,channel:2,kind:'entity',action:'off',gesture:'edge'},{ms:0,channel:1,kind:'event',action:'multi_press_2',gesture:'double'}],pairs:[]}};
         return {};

@@ -1,3 +1,59 @@
+// Keep reported gestures separate from timing estimates. Each channel has
+// its own clock sequence, even if a device mirrors events over two transports.
+function probeObservations(trace,threshold){
+  const observations=[],pulses=[],channels=new Map();
+  for(const event of trace.events){
+    if(!channels.has(event.channel))channels.set(event.channel,[]);
+    channels.get(event.channel).push(event);
+  }
+  for(const [channel,events] of channels){
+    let down=null,series=[];
+    const flush=()=>{
+      if(series.length){
+        const {ms,duration_ms}=series[0];
+        observations.push({channel,ms,gesture:['','single','double','triple'][series.length],
+          source:'estimate',duration_ms:series.length===1?duration_ms:series.at(-1).ms-ms});
+        series=[];
+      }
+    };
+    const tap=(ms,duration_ms)=>{
+      if(series.length){
+        const gap=ms-series.at(-1).ms;
+        if(gap<trace.gap_ms)return;
+        if(gap>trace.window_ms)flush();
+      }
+      series.push({ms,duration_ms});
+      if(series.length===3)flush();
+    };
+    for(const e of events){
+      if(e.kind==='entity'){
+        if(trace.behavior!=='toggle'||!['on','off'].includes(e.action))continue;
+        // Assume the first edge starts a pulse. Never count the idle gap
+        // between a release and the next press as another hold.
+        if(!down){down=e;continue;}
+        if(down.action===e.action)continue;
+        const ms=e.ms-down.ms,hold=ms>=threshold;
+        pulses.push({channel,edge:down.action,ms,hold});
+        if(hold){
+          flush();
+          observations.push({channel,ms:down.ms,gesture:'hold',duration_ms:ms,source:'estimate'});
+        }else tap(down.ms,ms);
+        down=null;
+      }else{
+        if(e.gesture==='single'){
+          if(series.length&&e.ms-series.at(-1).ms<trace.gap_ms)continue;
+          tap(e.ms);
+        }else if(e.gesture!=='release')flush();
+        if(e.gesture!=='unknown')observations.push({channel,ms:e.ms,gesture:e.gesture,source:'native'});
+      }
+    }
+    flush();
+  }
+  // An isolated native single needs no duplicate software label.
+  return {pulses,observations:observations.filter(o=>o.source==='native'||o.gesture!=='single'||o.duration_ms!==undefined)
+    .sort((a,b)=>a.ms-b.ms)};
+}
+
 /* Event binding and dispatch, kept separate to preserve the panel entry module size budget. */
 export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   // Options are [value, label, detail, disabled, group]. Values never become DOM IDs.
@@ -2224,21 +2280,30 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     dialog.innerHTML=`<header class="import-header"><h2 id="probe-title">${this._html("Switch input tester")}</h2></header>
       <div class="import-body">
       <p>${this._html("LightLayer ignores this device for up to 90 seconds. Other automations and wired relays may still operate.")}</p>
-      <p class="hint">${this._html("Test one gesture at a time. Stop before changing inputs. Times are relative to the first signal.")}</p>
+
       <div class="grid">
       <label class="field">${this._html("Device")}<select id="device"><option value="">—</option></select></label>
       <label class="field" hidden>${this._html("Input")}<select id="channel"></select></label>
-      <label class="field">${this._html("Test gesture")}<select id="attempt">
+      <label class="field">${this._html("Test mode")}<select id="mode">
+        <option value="free">${this._html("Free testing · All gestures")}</option>
+        <option value="guided">${this._html("Guided testing")}</option></select></label>
+      <label class="field" hidden>${this._html("Test gesture")}<select id="attempt">
         <option value="single">${this._html("Press and release")}</option><option value="double">${this._html("Double press")}</option>
         <option value="triple">${this._html("Triple press")}</option><option value="hold">${this._html("Hold and release")}</option>
         <option value="rotate">${this._html("Turn the dial")}</option></select></label>
+      </div>
+      <p id="prompt"></p>
+      <button class="btn" id="next-gesture" hidden></button>
+      <details id="timing"><summary>${this._html("Input behavior and timing")}</summary><div class="grid">
       <label class="field">${this._html("Input behavior")}<select id="behavior"><option value="toggle">Toggle</option><option value="follow">Follow</option></select></label>
       <label class="field">${this._html("Window (ms)")}<input type="number" id="window" required min="300" max="1500" value="650"></label>
       <label class="field">${this._html("Hold threshold (ms)")}<input type="number" id="threshold" required min="100" max="5000" value="600"></label>
       <label class="field">${this._html("Minimum gap (ms)")}<input type="number" id="gap" required min="0" max="200" value="50"></label></div>
-      <p role="status"></p><div id="signals" style="overflow-wrap:anywhere"></div>
+      </details>
+      <p role="status"></p><strong id="comparison" aria-live="polite"></strong>
+      <p id="observed"></p><div id="signals" style="overflow-wrap:anywhere"></div>
       <p class="hint">${this._html("Software pairs are estimates. An ON and OFF edge may be one press.")}</p>
-      <details hidden><summary>${this._html("Support report")}</summary><label><input type="checkbox" id="identify"> ${this._html("Include manufacturer, model and firmware")}</label><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+      <p class="hint">${this._html("Export before changing device or closing. Both modes share one report.")}</p><details id="report" hidden><summary>${this._html("Support report")}</summary><label><input type="checkbox" id="identify"> ${this._html("Include manufacturer, model and firmware")}</label><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
       <p>${this._html("Check the report before sharing. Download it and attach it to a new GitHub issue. Include the model and firmware if known.")}</p>
       <button class="btn" id="download">${this._html("Export JSON")}</button>
       <a href="https://github.com/raimoren/ha-lightlayer/issues/new" target="_blank" rel="noopener noreferrer">${this._html("New GitHub issue")}</a></details></div>
@@ -2247,8 +2312,35 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.append(dialog);
     const q=s=>dialog.querySelector(s),device=q('#device'),channel=q('#channel'),status=q('[role=status]'),signals=q('#signals');
     const report={version:this._backendVersion,attempts:[]};
+    const mode=q('#mode'),step=q('#attempt'),next=q('#next-gesture');
+    const names=Object.fromEntries(Array.from(step.options,o=>[o.value,o.text]));
+    names.release=this._t("Release");
+    const prompt=()=>{
+      const guided=mode.value==='guided';
+      step.parentElement.hidden=!guided;
+      next.hidden=!guided;
+      const done=report.attempts.some(a=>a.gesture===step.value);
+      next.textContent=done?this._t("Next gesture"):this._t("Skip gesture");
+      const instruction=step.value==='hold'?this._t("Hold for at least {0} ms, then release.",{0:q('#threshold').valueAsNumber}):names[step.value];
+      q('#prompt').textContent=guided
+        ? `${step.selectedIndex+1}/${step.length} · ${instruction} · ${this._t("Start listening, perform the gesture once and stop to review. Start again to retry.")}`
+        : this._t("Start once and try any gestures. Times are relative to the first signal.");
+    };
+    const change=()=>{
+      status.textContent=signals.textContent=q('#comparison').textContent='';
+      prompt();
+    };
+    mode.onchange=step.onchange=channel.onchange=change;
+    q('#threshold').oninput=prompt;
+    next.onclick=()=>{
+      if(step.selectedIndex===step.length-1){
+        mode.value='free';step.selectedIndex=0;change();
+        status.textContent=this._t("Guide finished. Review the shared report.");
+      }else{step.selectedIndex++;change();}
+    };
+    prompt();
     for(const d of this._devices)device.add(new Option([d.name,d.model].filter(Boolean).join(' · ')||d.id,d.id));
-    let active=null,timer,model={};
+    let active=null,timer,model={},current=null;
     const preview=()=>{
       q('pre').textContent=JSON.stringify(q('#identify').checked?{...report,model}:report,null,2);
     };
@@ -2256,13 +2348,15 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const failed=this._t("Unable to listen. Check device availability and other active tests.");
     const lock=busy=>{
       for(const field of dialog.querySelectorAll('select,input'))field.disabled=busy;
+      next.disabled=busy;q('#download').disabled=busy;
       q('#listen').disabled=busy||!device.value;q('#stop').disabled=!busy;
     };
     device.onchange=async()=>{
       const device_id=device.value;
       q('#listen').disabled=true;channel.replaceChildren(new Option(this._t("Automatic inputs"),''));
-      channel.parentElement.hidden=true;report.attempts=[];q('#identify').checked=false;q('details').hidden=true;
+      channel.parentElement.hidden=true;report.attempts=[];q('#identify').checked=false;q('#report').hidden=true;
       status.textContent=signals.textContent=q('pre').textContent='';
+      step.selectedIndex=0;q('#observed').textContent='';change();
       if(!device_id)return;
       try{
         const info=await this._ws('device_info',{device_id});
@@ -2273,50 +2367,69 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         q('#listen').disabled=false;
       }catch{if(device.value===device_id)status.textContent=failed;}
     };
-    const stop=async(message=this._t("Input test stopped"))=>{
+    const render=(attempt,trace)=>{
+      attempt.trace=trace;
+      Object.assign(attempt,probeObservations(trace,attempt.threshold_ms));
+      const labels={native:this._t("Reported by device"),estimate:this._t("Timing estimate")};
+      const detected=attempt.observations;
+      if(attempt.mode==='guided'){
+        const matches=detected.filter(o=>o.gesture===attempt.gesture);
+        const conflict=detected.some(o=>o.gesture!=='release'&&o.gesture!==attempt.gesture);
+        attempt.result=!trace.events.length?'missing':matches.some(o=>o.source==='native')&&!conflict?'matched':
+          matches.length?'possible':'unconfirmed';
+        const results={missing:this._t("No signal observed"),matched:this._t("Gesture confirmed"),
+          possible:this._t("Possible match"),unconfirmed:this._t("Gesture not confirmed")};
+        q('#comparison').textContent=names[attempt.gesture]+' · '+results[attempt.result];
+      }
+      const all=report.attempts.flatMap(a=>a.observations||[]);
+      const groups=[];
+      for(const source of ['native','estimate',null]){
+        const list=Object.keys(names).filter(g=>source?all.some(o=>o.source===source&&o.gesture===g):!all.some(o=>o.gesture===g));
+        if(list.length)groups.push((labels[source]||this._t("Not observed"))+' — '+list.map(g=>names[g]).join(', '));
+      }
+      q('#observed').textContent=groups.join(' · ');
+      const rows=detected.slice(-12).map(o=>[
+        '+'+o.ms+' ms','#'+o.channel,names[o.gesture]||o.gesture,labels[o.source],
+        o.duration_ms===undefined?'':o.duration_ms+' ms'].filter(Boolean).join(' · '));
+      const lines=trace.events.slice(-12).map(e=>`+${e.ms} ms · #${e.channel} · ${e.kind} · ${e.action} → ${e.gesture}`);
+      signals.replaceChildren();
+      for(const text of [...rows,lines.length?this._t("Device signals")+' ('+trace.events.length+')':this._t("No signal observed"),...lines,
+        ...trace.pairs.map(p=>`#${p.channel} ${p.edge==='both'?this._t("Both edges"):p.edge||''} · ${this._t("Native doubles")} ${p.native} · ${this._t("Software pairs")} ${p.software}`)]){
+        const row=document.createElement('div');row.textContent=text;signals.append(row);
+      }
+      q('#report').hidden=false;preview();
+    };
+    const stop=async(message=this._t("Input test stopped"),finalRead=false)=>{
       const probe_id=active;
       if(!probe_id)return;
       active=null;clearTimeout(timer);q('#stop').disabled=true;
+      if(finalRead&&current){
+        try{
+          const {trace}=await this._ws('learn_status',{probe_id});
+          if(trace)render(current,trace);
+        }catch{message=failed;}
+      }
+      current=null;
       try{await this._ws('learn_cancel',{probe_id});}catch{message=failed;}
-      status.textContent=message;lock(false);
+      status.textContent=message;lock(false);prompt();
     };
     const close=()=>{this._stopProbe=null;void stop();dialog.remove();};
     this._stopProbe=close;dialog.oncancel=e=>{e.preventDefault();close();};
-    q('#close').onclick=close;q('#stop').onclick=()=>stop();
+    q('#close').onclick=close;q('#stop').onclick=()=>stop(undefined,true);
     q('#listen').onclick=async()=>{
       if(active||!device.value||!q('#window').reportValidity()||!q('#threshold').reportValidity()||!q('#gap').reportValidity())return;
       const probe_id=active=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
       const args={device_id:device.value,test_only:true,probe_id,tasmota_input:channel.value,
         window_ms:q('#window').valueAsNumber,gap_ms:q('#gap').valueAsNumber,entity_behavior:q('#behavior').value};
       lock(true);signals.textContent='';status.textContent=this._t("Listening for input…");
-      const attempt={gesture:q('#attempt').value,threshold_ms:q('#threshold').valueAsNumber};
+      q('#comparison').textContent='';
+      const attempt={mode:mode.value,gesture:mode.value==='free'?'all':step.value,threshold_ms:q('#threshold').valueAsNumber};
       const poll=async()=>{
         try{
           const {running,trace}=await this._ws('learn_status',{probe_id});
           if(active!==probe_id)return;
           if(!running)return stop();
-          attempt.trace=trace;
-          // Compare each possible active edge separately. Follow mode tracks state only.
-          const previous=new Map();
-          attempt.pulses=[];
-          if(trace.behavior==='toggle')for(const e of trace.events){
-            if(e.kind!=='entity'||!['on','off'].includes(e.action))continue;
-            const prev=previous.get(e.channel);
-            if(prev&&prev.action!==e.action){
-              const ms=e.ms-prev.ms;
-              attempt.pulses.push({channel:e.channel,edge:prev.action,ms,hold:ms>=attempt.threshold_ms});
-            }
-            previous.set(e.channel,e);
-          }
-          q('details').hidden=false;preview();
-          const lines=trace.events.slice(-12).map(e=>`+${e.ms} ms · #${e.channel} · ${e.kind} · ${e.action} → ${e.gesture}`);
-          for(const pulse of attempt.pulses.slice(-6))lines.push(
-            `#${pulse.channel} · ${pulse.edge} · ${pulse.ms} ms → ${pulse.hold?this._t("Possible hold"):this._t("Short pulse")}`);
-          signals.replaceChildren();
-          for(const text of [lines.length?this._t("Device signals")+' ('+trace.events.length+')':this._t("No signal observed"),...lines,
-            ...trace.pairs.map(p=>`#${p.channel} ${p.edge==='both'?this._t("Both edges"):p.edge||''} · ${this._t("Native doubles")} ${p.native} · ${this._t("Software pairs")} ${p.software}`)]){
-            const row=document.createElement('div');row.textContent=text;signals.append(row);
-          }
+          render(attempt,trace);
           if(trace.events.length>=300)return stop(this._t("Signal limit reached"));
           timer=setTimeout(poll,400);
         }catch{if(active===probe_id)await stop(failed);}
@@ -2324,7 +2437,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       try{
         await this._ws('learn_start',args);
         if(active!==probe_id){await this._ws('learn_cancel',{probe_id});return;}
-        report.attempts.push(attempt);await poll();
+        current=attempt;report.attempts.push(attempt);await poll();
       }catch{if(active===probe_id)await stop(failed);}
     };
     q('#download').onclick=()=>{

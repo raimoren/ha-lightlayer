@@ -34,3 +34,20 @@ class Gate(unittest.TestCase):
         for result in ("cancelled", "failure", "skipped"):
             self.assertFalse(self.run_case(result=result))
         self.assertFalse(verify("master", lambda *_: self.fail()))
+
+    def test_release_requires_fresh_acceptance(self):
+        from pathlib import Path
+        import yaml
+        root = Path(__file__).resolve().parents[1] / ".github/workflows"
+        jobs = yaml.safe_load((root / "release.yml").read_text())["jobs"]
+        self.assertEqual(jobs["acceptance"]["uses"], "./.github/workflows/testlayer.yml")
+        self.assertEqual(jobs["release"]["needs"], "acceptance")
+        self.assertIn("success()", jobs["release"]["if"])
+        self.assertIn("inputs.confirm != 'VERIFY ONLY'", jobs["release"]["if"])
+        self.assertEqual([name for name, job in jobs.items()
+                          if job.get("permissions", {}).get("contents") == "write"], ["release"])
+
+    def test_credentials_required(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {}, clear=True), self.assertRaises(RuntimeError):
+            verify("a"*40)

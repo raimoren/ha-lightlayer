@@ -1,4 +1,8 @@
 {
+  "Short pulse": "Krátký impulz",
+  "Possible hold": "Možné podržení",
+  "Include manufacturer, model and firmware": "Přidat výrobce, model a firmware",
+  "Hold threshold (ms)": "Délka podržení (ms)",
   "Export JSON": "Exportovat JSON",
   "Device": "Zařízení",
   "Input": "Vstup",

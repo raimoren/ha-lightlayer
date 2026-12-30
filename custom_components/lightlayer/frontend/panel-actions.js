@@ -1825,10 +1825,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         <option value="rotate">${this._html("Turn the dial")}</option></select></label>
       <label class="field">${this._html("Input behavior")}<select id="behavior"><option value="toggle">Toggle</option><option value="follow">Follow</option></select></label>
       <label class="field">${this._html("Window (ms)")}<input type="number" id="window" required min="300" max="1500" value="650"></label>
+      <label class="field">${this._html("Hold threshold (ms)")}<input type="number" id="threshold" required min="100" max="5000" value="600"></label>
       <label class="field">${this._html("Minimum gap (ms)")}<input type="number" id="gap" required min="0" max="200" value="50"></label></div>
       <p role="status"></p><div id="signals" style="overflow-wrap:anywhere"></div>
       <p class="hint">${this._html("Software pairs are estimates. An ON and OFF edge may be one press.")}</p>
-      <details hidden><summary>${this._html("Support report")}</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+      <details hidden><summary>${this._html("Support report")}</summary><label><input type="checkbox" id="identify"> ${this._html("Include manufacturer, model and firmware")}</label><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
       <p>${this._html("Check the report before sharing. Download it and attach it to a new GitHub issue. Include the model and firmware if known.")}</p>
       <button class="btn" id="download">${this._html("Export JSON")}</button>
       <a href="https://github.com/raimoren/ha-lightlayer/issues/new" target="_blank" rel="noopener noreferrer">${this._html("New GitHub issue")}</a></details></div>
@@ -1838,7 +1839,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const q=s=>dialog.querySelector(s),device=q('#device'),channel=q('#channel'),status=q('[role=status]'),signals=q('#signals');
     const report={version:this._backendVersion,attempts:[]};
     for(const d of this._devices)device.add(new Option([d.name,d.model].filter(Boolean).join(' · ')||d.id,d.id));
-    let active=null,timer;
+    let active=null,timer,model={};
+    const preview=()=>{
+      q('pre').textContent=JSON.stringify(q('#identify').checked?{...report,model}:report,null,2);
+    };
+    q('#identify').onchange=preview;
     const failed=this._t("Unable to listen. Check device availability and other active tests.");
     const lock=busy=>{
       for(const field of dialog.querySelectorAll('select,input'))field.disabled=busy;
@@ -1847,12 +1852,13 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     device.onchange=async()=>{
       const device_id=device.value;
       q('#listen').disabled=true;channel.replaceChildren(new Option(this._t("Automatic inputs"),''));
-      channel.parentElement.hidden=true;report.attempts=[];q('details').hidden=true;
+      channel.parentElement.hidden=true;report.attempts=[];q('#identify').checked=false;q('details').hidden=true;
       status.textContent=signals.textContent=q('pre').textContent='';
       if(!device_id)return;
       try{
         const info=await this._ws('device_info',{device_id});
         if(device.value!==device_id||!dialog.open)return;
+        model={manufacturer:info.manufacturer,model:info.model,firmware:info.fingerprint?.firmware};
         if(info.tasmota_profile?.matches)for(const id of info.tasmota_inputs||[])channel.add(new Option(id,id));
         channel.parentElement.hidden=channel.options.length===1;
         q('#listen').disabled=false;
@@ -1869,20 +1875,34 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this._stopProbe=close;dialog.oncancel=e=>{e.preventDefault();close();};
     q('#close').onclick=close;q('#stop').onclick=()=>stop();
     q('#listen').onclick=async()=>{
-      if(active||!device.value||!q('#window').reportValidity()||!q('#gap').reportValidity())return;
+      if(active||!device.value||!q('#window').reportValidity()||!q('#threshold').reportValidity()||!q('#gap').reportValidity())return;
       const probe_id=active=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
       const args={device_id:device.value,test_only:true,probe_id,tasmota_input:channel.value,
         window_ms:q('#window').valueAsNumber,gap_ms:q('#gap').valueAsNumber,entity_behavior:q('#behavior').value};
       lock(true);signals.textContent='';status.textContent=this._t("Listening for input…");
-      const attempt={gesture:q('#attempt').value};
+      const attempt={gesture:q('#attempt').value,threshold_ms:q('#threshold').valueAsNumber};
       const poll=async()=>{
         try{
           const {running,trace}=await this._ws('learn_status',{probe_id});
           if(active!==probe_id)return;
           if(!running)return stop();
           attempt.trace=trace;
-          q('details').hidden=false;q('pre').textContent=JSON.stringify(report,null,2);
+          // Compare each possible active edge separately. Follow mode tracks state only.
+          const previous=new Map();
+          attempt.pulses=[];
+          if(trace.behavior==='toggle')for(const e of trace.events){
+            if(e.kind!=='entity'||!['on','off'].includes(e.action))continue;
+            const prev=previous.get(e.channel);
+            if(prev&&prev.action!==e.action){
+              const ms=e.ms-prev.ms;
+              attempt.pulses.push({channel:e.channel,edge:prev.action,ms,hold:ms>=attempt.threshold_ms});
+            }
+            previous.set(e.channel,e);
+          }
+          q('details').hidden=false;preview();
           const lines=trace.events.slice(-12).map(e=>`+${e.ms} ms · #${e.channel} · ${e.kind} · ${e.action} → ${e.gesture}`);
+          for(const pulse of attempt.pulses.slice(-6))lines.push(
+            `#${pulse.channel} · ${pulse.edge} · ${pulse.ms} ms → ${pulse.hold?this._t("Possible hold"):this._t("Short pulse")}`);
           signals.replaceChildren();
           for(const text of [lines.length?this._t("Device signals")+' ('+trace.events.length+')':this._t("No signal observed"),...lines,
             ...trace.pairs.map(p=>`#${p.channel} ${p.edge==='both'?this._t("Both edges"):p.edge||''} · ${this._t("Native doubles")} ${p.native} · ${this._t("Software pairs")} ${p.software}`)]){

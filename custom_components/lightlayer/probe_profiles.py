@@ -82,7 +82,7 @@ class Profiles:
         self.lock = asyncio.Lock()
         self.store = Store(hass, 1, DOMAIN+'.probe_profiles', private=True, atomic_writes=True)
 
-    async def request(self, zone, owner, msg):
+    async def request(self, zone, owner, msg, *, planner=None):
         eid = msg['output']
         if eid not in zone._lights:
             raise ValueError('Unknown bulb')
@@ -93,7 +93,7 @@ class Profiles:
                 signature = identity(zone.hass, eid)
                 if action == 'start' and getattr(test, '_review_output', None) != signature:
                     raise ValueError('Output changed')
-            result = test.probe_request(owner, msg)
+            result = test.probe_request(owner, msg, planner=planner)
             if action == 'preview':
                 test._review_output = signature
             elif action == 'start':
@@ -181,5 +181,5 @@ async def catalog_observations(hass, outputs):
     return result
 
 
-async def request_probe(zone, owner, msg):
-    return await _profiles(zone.hass).request(zone, owner, msg)
+async def request_probe(zone, owner, msg, *, planner=None):
+    return await _profiles(zone.hass).request(zone, owner, msg, planner=planner)

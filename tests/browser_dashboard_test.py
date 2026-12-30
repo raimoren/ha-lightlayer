@@ -107,7 +107,7 @@ with sync_playwright() as pw:
     assert editor.count()==0
     assert headings.count()==0 and page.locator('.zone-card:visible').count()==1
     page.locator('[data-view-query]').fill('')
-    assert page.locator('.zone-card:visible').count()==len(zones)
+    expect(page.locator('.zone-card:visible')).to_have_count(len(zones))
     group.select_option('type')
     assert headings.count()>=2
     page.evaluate('''()=>{el._sharedProfiles=[{id:'a',name:'Morning',targets:['bed','binary']}] }''')
@@ -191,9 +191,9 @@ with sync_playwright() as pw:
     page.evaluate("state('light.virtual_bed','unavailable',{observed_state:'unknown'})")
     before=page.evaluate('services.length');slider.evaluate("x=>{x.value='90';x.dispatchEvent(new Event('change',{bubbles:true}))}");assert page.evaluate('services.length')==before
     page.evaluate("state('light.virtual_bed','on',{observed_state:'on',desired_state:'on',brightness:179})")
-    page.locator('[data-view-query]').fill('loznice');assert page.locator('.zone-card:visible').count()==1
-    page.locator('[data-view-query]').fill('light.virtual_relay');assert page.locator('.zone-card:visible').count()==1
-    page.locator('[data-view-query]').fill('VYP');assert page.locator('.zone-card:visible').count()==0
+    page.locator('[data-view-query]').fill('loznice');expect(page.locator('.zone-card:visible')).to_have_count(1)
+    page.locator('[data-view-query]').fill('light.virtual_relay');expect(page.locator('.zone-card:visible')).to_have_count(1)
+    page.locator('[data-view-query]').fill('VYP');expect(page.locator('.zone-card:visible')).to_have_count(0)
     page.locator('[data-view-query]').fill('')
     # Compact cards preserve live exceptions and controls; technical details are disclosed.
     page.evaluate("""()=>{el._zones.find(z=>z.key==='bed').behaviors=[{id:'motion',type:'motion',enabled:true,motion_entity:'binary_sensor.presence'}];el._render()}""")

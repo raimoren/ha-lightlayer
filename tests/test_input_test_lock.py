@@ -42,6 +42,31 @@ class InputLockTests(unittest.IsolatedAsyncioTestCase):
              patch.object(panel_api.mqtt,'async_subscribe',new=AsyncMock(return_value=Mock()),create=True):
             await panel_api.ws_learn_start(self.h,connection or self.c,{'id':1,'device_id':'d1',**extra})
 
+
+    async def test_switch_probe_scoped_read_only_and_anonymous(self):
+        token='a'*32
+        await self.start(test_only=True,probe_id=token)
+        for action in ('on','off'):
+            self.callbacks[-1](SimpleNamespace(data={'old_state':SimpleNamespace(state='off' if action=='on' else 'on'),'new_state':SimpleNamespace(state=action)}))
+        await self.start(test_only=True,probe_id='b'*32)
+        self.assertEqual(self.c.send_error.call_args.args[1],'busy')
+        panel_api.ws_learn_cancel(self.h,self.c,{'id':2,'probe_id':'b'*32})
+        panel_api.ws_learn_status(self.h,self.c,{'id':3,'probe_id':token})
+        trace=self.c.send_result.call_args.args[1]['trace']
+        self.assertEqual([r['action'] for r in trace['events']],['on','off'])
+        self.assertNotIn('binary_sensor',str(trace))
+        self.assertEqual({r['edge'] for r in trace['pairs']},{'on','off','both'})
+        panel_api.ws_learn_cancel(self.h,self.c,{'id':4,'probe_id':token})
+        self.unsub.assert_called_once()
+
+    def test_trace_gestures_and_redaction(self):
+        from lightlayer_runtime_test.calibration import switch_trace
+        actions=['multi_press_1','multi_press_2','multi_press_3','long_press','long_release','rotate_left','private_room']
+        rows=[dict(input={'kind':'event','entity_id':'event.private','event_type':a},at=i,action=a) for i,a in enumerate(actions)]
+        trace=switch_trace(rows,dict(window_ms=650,gap_ms=50,entity_behavior='toggle'))
+        self.assertEqual([r['gesture'] for r in trace['events']],['single','double','triple','hold','release','rotate','unknown'])
+        self.assertNotIn('private',str(trace))
+
     async def test_observe_without_switching_and_restore_on_finish(self):
         self.z._receive_source(SRC,'on')
         self.assertTrue(self.z._pending_presses)

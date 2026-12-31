@@ -98,6 +98,8 @@ Want one bathroom switch to turn on both the ceiling and the mirror? Create one 
 | Mirror | Smart relay + smart light | The supply relay and the smart bulb it powers. LightLayer turns the relay on if needed before sending the bulb its settings. |
 | Optional strip | Direct smart light | The strip itself if it has permanent power. |
 
+Check the entity ID before assigning a relay. A switch such as `delayed_power_on_state` changes a device setting. LightLayer flags likely settings and room mismatches in the editor, configuration validation and backup preview. A relay in a separate electrical cabinet may be intentional. When replacing a relay, keep the branch name or choose **Use relay name**. Warnings leave your wiring unchanged.
+
 A wall switch is an input. Linking it does not assign its relay to a branch. If several bulbs share a relay, put them in the same branch. When editing an existing light, review the proposed branches. If multiple relays could power a bulb, choose its supply before saving.
 
 Home Assistant gets one shared light by default. Enable **Separate entity in HA** on Mirror if you also want to turn on the mirror alone. The shared light still controls both branches.

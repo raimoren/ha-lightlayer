@@ -1,4 +1,7 @@
 {
+  "Use relay name: {0}": "Použít název relé: {0}",
+  "This may be a device setting. Switching the light could change that setting. Check the relay output.": "Tato entita může sloužit k nastavení zařízení. Ovládáním světla by se nastavení mohlo změnit. Zkontroluj výstup relé.",
+  "The relay is in {0} and the light is in {1}. Check that they belong together.": "Relé je v místnosti {0} a světlo v místnosti {1}. Zkontroluj, že patří k sobě.",
   "Input source": "Zdroj vstupu",
   "Automatic prefers Zigbee2MQTT Action.": "Automatická volba upřednostňuje Zigbee2MQTT Action.",
   "No separate alternative covers all linked gestures.": "Pro všechna propojená gesta není dostupný jiný samostatný zdroj.",

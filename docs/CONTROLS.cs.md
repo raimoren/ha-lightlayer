@@ -92,6 +92,8 @@ Chceš jedním vypínačem v koupelně rozsvítit strop i zrcadlo? V LightLayeru
 | Zrcadlo | Chytré relé + chytré světlo | Vyber napájecí relé i chytrou žárovku za ním. Pokud je relé vypnuté, LightLayer ho nejdřív zapne a pak pošle žárovce nastavení. |
 | Volitelný LED pásek | Přímo připojené chytré světlo | Pokud má pásek trvalé napájení, vyber jen samotný pásek. |
 
+Před přiřazením relé zkontroluj ID entity. Například `delayed_power_on_state` mění nastavení zařízení. Na podobné přepínače a rozdílné místnosti tě LightLayer upozorní v editoru, při kontrole konfigurace a v náhledu importu. Relé v rozvaděči může být záměrně v jiné místnosti. Při výměně relé můžeš zachovat název větve nebo zvolit **Použít název relé**. Upozornění samo zapojení nezmění.
+
 Vypínač slouží jako vstup. Přidáním vypínače se jeho relé do větve samo nepřiřadí. Pokud jedno relé napájí více žárovek, dej je do stejné větve. U existujícího světla zkontroluj navržené větve. Když je u žárovky na výběr více relé, před uložením vyber to, které ji skutečně napájí.
 
 Ve výchozím nastavení získáš v Home Assistantu jedno světlo Koupelna. Chceš někdy rozsvítit jen zrcadlo? Zapni u něj **Vlastní entita v HA**. Společné světlo bude dál ovládat obě větve.

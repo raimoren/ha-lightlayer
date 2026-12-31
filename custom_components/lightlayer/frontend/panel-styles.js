@@ -489,11 +489,23 @@ pre{font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere
 .wire-branch,.wire-load,.wire-fed,.wire-title{display:block;min-width:0;overflow-wrap:anywhere}
 .wire-branch+.wire-branch,.wire-branch+.entity-pill,.wire-branch+.graph-item,.entity-pill+.wire-branch{border-top:1px solid var(--lightlayer-line);margin-top:9px;padding-top:9px}
 .wire-title{font-size:12px;line-height:1.45;font-weight:600;color:var(--lightlayer-accent);margin-bottom:5px}
-.wire-fed{margin:5px 0 0 6px}
-.wire-fed .wire-load{position:relative;padding:5px 0 0 19px}
-.wire-fed .wire-load:before,.wire-fed .wire-load:after{content:"";position:absolute;top:0;left:0;border-left:1px solid var(--lightlayer-accent)}
-.wire-fed .wire-load:before{width:13px;height:15px;border-bottom:1px solid var(--lightlayer-accent);border-radius:0 0 0 5px}
-.wire-fed .wire-load:not(:last-child):after{bottom:0}
+.wire-branch{container:branch / inline-size}
+.wire-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px;align-items:start;--junction:10px;--wire:var(--lightlayer-accent)}
+.map-route .wire-pair{--junction:21px}
+.wire-fed,.wire-fed .wire-load{position:relative}
+.wire-fed:before,.wire-fed .wire-load:before,.wire-fed .wire-load:after{content:"";position:absolute;pointer-events:none}
+.wire-fed:before{top:var(--junction);left:-27px;width:10px;border-top:1px solid var(--wire)}
+.wire-fed .wire-load{--y:var(--junction)}
+.wire-fed .wire-load+.wire-load{--y:calc(var(--junction) + 6px)}
+.wire-fed .wire-load:before{top:var(--y);left:-17px;width:12px;border-top:1px solid var(--wire)}
+.wire-fed .wire-load:after{top:calc(var(--y) - 3px);left:-11px;width:6px;height:6px;border:solid var(--wire);border-width:1px 1px 0 0;transform:rotate(45deg)}
+.wire-fed .wire-load:not(:last-child):before{height:calc(100% + 6px);border-left:1px solid var(--wire)}
+.wire-fed .wire-load:not(:first-child):not(:last-child):before{height:100%}
+@container branch (max-width:210px){
+  .wire-pair{grid-template-columns:minmax(0,1fr);gap:0}
+  .wire-fed{margin-left:24px;padding-top:5px}
+  .wire-fed:before{left:-17px;top:0;width:0;height:calc(var(--junction) + 5px);border-left:1px solid var(--wire)}
+}
 .wire-branch .map-node{box-sizing:border-box;margin:0}
 .wire-load+.wire-load{padding-top:6px}
 .connection .graph-item,.connection .entity-pill{display:block;border:0;background:none;padding:0;margin:0;min-width:0;font:inherit;line-height:1.4;overflow-wrap:anywhere}

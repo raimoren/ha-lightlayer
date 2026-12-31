@@ -18,6 +18,7 @@ REMOVED_FIELDS = frozenset({
 PUBLIC_DEFAULTS = {k: deepcopy(v) for k, v in DEFAULTS.items() if k not in REMOVED_FIELDS}
 PUBLIC_DEFAULTS['behaviors'] = []
 PUBLIC_DEFAULTS['recipe_links'] = []
+PUBLIC_DEFAULTS.update(branches=[], branch_toggle='any')
 LIGHT_FIELDS = frozenset(PUBLIC_DEFAULTS) | {'key', 'name', 'area_id', 'lights', 'verification'}
 
 

@@ -1,5 +1,12 @@
 /* LightLayer panel styles, kept separate to reduce the entry module size. */
 export const STYLES = `
+.branch-tuning [data-action="move-light"],.branch-tuning [data-action="remove-light"]{display:none}
+[data-branch-row]{display:grid;gap:12px;padding:14px;border:1px solid var(--lightlayer-line);border-radius:12px}
+[data-branch-row] .inline{flex-wrap:wrap}
+[data-grip]{cursor:grab}
+#branch-preview,#branch-bulbs{min-width:0;overflow-wrap:anywhere}
+#branch-preview .inline>div{max-width:100%}
+
 .ll-interpolation{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:12px 0}
 .ll-interpolation>div{display:inline-flex;max-width:100%;border:1px solid var(--lightlayer-line);border-radius:10px;overflow:hidden}
 .ll-interpolation .btn{min-height:40px;padding:6px 14px;border:0;border-radius:0;background:transparent}

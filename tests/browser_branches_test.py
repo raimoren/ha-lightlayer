@@ -19,7 +19,12 @@ with sync_playwright() as pw:
     }""")
     page.get_by_role('heading',name='Lighting overview').wait_for()
     page.evaluate("el._chooseZone('bath')")
-    page.locator('[data-branch-enable]').click()
+    assert page.locator('[data-branch-row]').count()==1
+    assert not page.locator('[data-branch-enable], [data-action="add-relay"]').count()
+    assert not page.evaluate('el._dirty')
+    assert page.locator('[data-action="save-zone"]').is_enabled()
+    assert not page.locator('[data-field=lighting_type]').count()
+    assert page.locator('[data-branch-row]').first.get_by_text('Switches the light',exact=False).count()==1
     page.locator('[data-branch-add]').click()
     page.locator('#branch-name').fill('Mirror')
     page.locator('#branch-type').select_option('1')
@@ -41,5 +46,35 @@ with sync_playwright() as pw:
     assert d['branches'][0]['lights']==['light.mirror','light.two'] and d['branches'][0]['expose']
     assert d['branches'][1]['lights']==[] and not d['branches'][1]['expose']
     assert page.locator('.editor').evaluate('n=>n.scrollWidth<=n.clientWidth+1')
+    page.evaluate('''()=>{
+      el._dirty=false;
+      const zone=el._zones[0];
+      Object.assign(zone,{lights:['light.mirror','light.two'],relay_outputs:['switch.ceiling','switch.supply'],keep_relay_power:true,per_light:{'light.two':{brightness_scale:80}}});
+      el._chooseZone('bath');
+    }''')
+    picks=page.locator('[data-supply-choice]')
+    assert picks.count()==2
+    picks.first.select_option('switch.supply')
+    assert page.locator('[data-assign-supplies]').is_disabled()
+    page.evaluate('el._render()')
+    assert picks.first.input_value()=='switch.supply'
+    picks.last.select_option('direct')
+    page.locator('[data-assign-supplies]').click()
+    d=page.evaluate('el._draft')
+    assert [(r['relay'],r['lights'],r['keep']) for r in d['branches']]==[('switch.ceiling',[],False),('switch.supply',['light.mirror'],True),('', ['light.two'],False)]
+    assert d['per_light']['light.two']['brightness_scale']==80
+    assert not page.evaluate('el._zones[0].branches')
+    page.evaluate('''()=>{
+      el._dirty=false;
+      const zone=el._zones[0];
+      zone.relay_outputs=['switch.supply'];
+      el._chooseZone('bath');
+    }''')
+    before=page.evaluate('el._draft.branches')
+    assert len(before)==1 and before[0]['keep'] and before[0]['lights']==['light.mirror','light.two']
+    page.evaluate('el._render()')
+    assert page.evaluate('el._draft.branches')==before
+    page.locator('[data-original-wiring]').click()
+    assert page.evaluate('el._draft.keep_relay_power && !el._draft.branches?.length')
     assert not errors,errors
     browser.close()

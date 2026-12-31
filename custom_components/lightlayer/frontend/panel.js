@@ -168,7 +168,7 @@ class LightLayerPanel extends HTMLElement {
       const standalone=this._mode==='zone'&&this._draft?.standalone;
       const zone=pendingNew?null:standalone?this._entry?.standalone_controls?.find(c=>c.key===this._zoneKey):this._zones.find(z=>z.key===this._zoneKey)||this._zones[0];
       if(!pendingNew&&standalone&&!zone)this._mode='standalone';
-      if(zone){this._zoneKey=zone.key;if(!preserve || !this._dirty)this._draft=this._makeDraft(zone);}
+      if(zone){this._zoneKey=zone.key;if(!preserve || !this._dirty)this._openWiring(zone);}
       else if(this._entryId){this._zoneKey='';if(!this._draft || !this._dirty)this._draft=this._makeDraft();}
       if(pendingNew&&!standalone)this._suggestNewArea();
       if(!preserve||!this._visibilityDirty){this._visibilityDraft=null;this._visibilityDirty=false;}if(!this._loaded&&this._mode==='dashboard'&&this._offerSetup())this._mode='setup';
@@ -178,7 +178,7 @@ class LightLayerPanel extends HTMLElement {
   _chooseZone(key,standalone=false){if(this._busy||!this._guardEdits())return;this._wizardStep=null;this._wizardResumeStep=null;this._tasmotaConsole='';this._tasmotaReview=null;this._tasmotaPlan=null;this._tasmotaChoice=null;this._tasmotaAutoDevice='';this._tasmotaReadState=null;this._tasmotaReadError='';this._tasmotaNeedsRead=false;this._tasmotaCompletion=null;this._tasmotaRolloutOrigin=null;this._tasmotaRelatedErrors={};this._tasmotaWizardOpen='';if(this._recipeUpdateReview?.tasmotaReview){this._recipeUpdateRequest=null;this._recipeUpdateReview=null;}if(this._mode==='lights')this._lightsScroll=this.shadowRoot.querySelector('.editor')?.scrollTop||0;this._entityEdit=null;this._entityPlan=null;this._visibilityDirty=false;this._visibilityDraft=null;this._sharedDirty=false;this._sharedRules=this._clone(this._entry?.shared_behaviors||[]);this._sharedProfiles=this._clone(this._entry?.lighting_schemes||[]);this._mode='zone';
     const zone=standalone?this._entry?.standalone_controls?.find(c=>c.key===key):this._zones.find(z=>z.key===key);
     this._zoneKey=key;
-    this._draft=this._makeDraft(zone);
+    this._openWiring(zone,standalone);
     if(standalone){
       Object.assign(this._draft,{standalone:true,name:zone?.name||'',management_enabled:zone?.management_enabled!==false,default_when_enabled:false,lights:[],relay_outputs:[],behaviors:[]});
       for(const id of ['learn-device','manual-source'])delete this._pickerFilters[id];
@@ -1435,8 +1435,8 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
       ${part('lightlayer-behavior','4',this._t("Lighting scheme"),this._t("Choose a reusable central scheme or independent settings for this light."),this._profiles())}
       ${this._behaviorEditor(this._defaultWhenMarkup(d))}
       ${part('lightlayer-advanced','6',this._t("Advanced"),this._t("Input reliability, startup recovery, gestures and diagnostic state."),this._advanced()+this._field('expose_runtime',this._t("Expose behavior status in Home Assistant"),'check')+this._diagnostics(),true)}
-      <div class="bar"><span class="small grow">${this._dirty?this._t("● Unsaved light changes"):this._t("All light settings saved")} ${this._busy?this._t("· Saving…"):''}</span>
-        <button class="btn" data-action="discard" ${!this._dirty?'disabled':''}>${this._html("Discard")}</button><button class="btn primary" data-action="save-zone" ${!this._dirty||this._busy?'disabled':''}>${this._html("Save light")}</button></div>`;
+      <div class="bar"><span class="small grow">${this._lightSaveText()} ${this._busy?this._t("· Saving…"):''}</span>
+        <button class="btn" data-action="discard" ${!this._dirty?'disabled':''}>${this._html("Discard")}</button><button class="btn primary" data-action="save-zone" ${(!this._dirty&&!this._previewReady())||this._busy?'disabled':''}>${this._html("Save light")}</button></div>`;
   }
   _remoteRoles(){return [...Array.from({length:8},(_,i)=>[`button_${i+1}`,this._t("Button {0}",{0:i+1})]),['button_initial',this._t("Initial press only")],...Array.from({length:3},(_,i)=>[[`wheel_${i+1}_press`,this._t("Channel {0} · Press",{0:i+1})],[`wheel_${i+1}_up`,this._t("Channel {0} · Clockwise",{0:i+1})],[`wheel_${i+1}_down`,this._t("Channel {0} · Counterclockwise",{0:i+1})]]).flat()];}
   _remoteRoleTitle(role){return this._remoteRoles().find(([v])=>v===role)?.[1]||role;}
@@ -2081,11 +2081,11 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
     const relayItem=(entity,i)=>`<div class="target-item"><div class="target-main"><div class="channel-index">${i+1}</div><div class="grow"><b>${esc(this._entityName(entity))}</b><div class="meta">${this._haLink(entity)} · ${this._visibilityLabel(entity)}</div><div class="meta">${this._html("Relay ON / OFF")} · ${this._html("No dimming")}</div></div>
       <div class="inline"><button class="btn" data-action="move-relay" data-index="${i}" data-direction="-1">↑</button><button class="btn" data-action="move-relay" data-index="${i}" data-direction="1">↓</button><button class="btn danger" data-action="remove-relay" data-index="${i}">×</button></div></div>${replacement(entity,i,'switch')}</div>`;
     const zoneVisibility=this._visibilityPolicy().default==='zone';
-    if(this._draft.branches?.length)return this._branchOutputs(lights,lightItem);
+    if(this._branchEditor())return this._branchOutputs(lights,lightItem,this._diagnosticsTools(lights));
     return `${this._branchCard()}${this._typePicker()}<div class="output-layout">
       ${showLights?`<div class="card output-card"><div class="output-heading"><h2>${this._html("Smart bulbs ({0})",{0:lights.length})}</h2><p class="hint">${this._html("Choose one or more lights. The displayed order controls the sequence; you can customize each lamp's fade behavior.")}</p></div>
         ${this._devicePicker('light')}<div class="list-add">${this._entitySelector('add-light','light')}<button class="btn primary" data-action="add-light">${this._html("+ Add")}</button></div>
-        <div class="output-items">${this._zoneKey&&lights.length&&this._hass?.user?.is_admin?`<details class="minor-details"><summary>${this._html("Diagnostics")}</summary><button type="button" class="btn" data-action="timing-open" ${this._dirty?'disabled':''}>${this._html("Light diagnostics")}</button><button type="button" class="btn" data-action="suite-open" ${this._dirty?'disabled':''}>${this._html("Test scenarios")} · 1.1.0</button><button type="button" class="btn" data-action="guided-profiles" ${this._dirty?'disabled':''}>${this._html("Guided profile check")}</button><button type="button" class="btn" data-action="probe-bulb" ${this._dirty?'disabled':''}>${this._html("Test one bulb")}</button><p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p></details>`:''}
+        <div class="output-items">${this._diagnosticsTools(lights)}
         <div class="hint" role="status" data-output-capabilities style="white-space:pre-line;overflow-wrap:anywhere"></div>${this._roleEditor()}${lights.length?lights.map(lightItem).join(''):`<div class="empty">${this._html("No smart lights linked")}</div>`}<div class="inline output-extra">${this._hass?.user?.is_admin?`<button type="button" class="btn" data-action="light-library">${this._html("Light Library")}</button>`:''}<button class="btn" data-action="bulk-lights">${this._html("Add matching lights…")}</button><span class="small">${this._html("Filter first by area or search. Review the list before adding.")}</span></div></div></div>`:''}
       ${showRelays?`<div class="card output-card"><div class="output-heading"><h2>${esc(role.title)}</h2><p class="hint">${esc(role.hint)}</p></div>
         ${this._devicePicker('relay')}<div class="list-add">${this._entitySelector('add-relay','switch')}<button class="btn primary" data-action="add-relay">${this._html("+ Add")}</button></div>
@@ -2802,6 +2802,7 @@ ${hasInputs?`<details class="minor-details" id="lightlayer-gestures"><summary>${
   async _cancelLearn(){this._stopPolling();this._firmwareRetest=null;this._learning=false;this._capabilitySource=null;this._controlTest=null;this._guided=false;this._guidedResult=null;this._doubleTest=null;this._inputCalibration=[];this._inputTestMuted=false;try{await this._ws('learn_cancel');}catch(e){this._error=String(e.message||e);this._render();return;}this._error='';this._message=this._t("Test cancelled.");this._render();}
   async _save(){if(!this._draft||this._busy||this._learning)return;
     if(this._draft.standalone)return this._saveStandalone();
+    if(this._needsSupplyChoice()){this._showSupplyChoice();return;}
     if(this._wizardStep!=null){if(this._wizardStep!==5||this._zoneKey)return;const failure=[0,1,2,4].find(i=>wizardIssue(this,i));if(failure!==undefined){this._wizardStep=failure;this._error=wizardIssue(this,failure);this._render();return;}}
     if(!this._draft.name.trim()){this._error=this._t("Enter a light name.");this._render();return;}
     if(!this._draft.lights.length&&!this._draft.relay_outputs.length){this._error=this._t("Add at least one smart light or relay output.");this._render();const e=this.shadowRoot.getElementById('lightlayer-outputs');if(e)e.scrollIntoView({behavior:'smooth'});return;}

@@ -1,4 +1,9 @@
 {
+  "Save to use these branches.": "Save to use these branches.",
+  "Keep original wiring": "Keep original wiring",
+  "Select the supply for each smart light before saving.": "Select the supply for each smart light before saving.",
+  "Relays without assigned bulbs will switch conventional lights.": "Relays without assigned bulbs will switch conventional lights.",
+  "Choose a supply": "Choose a supply",
   "Individual light settings": "Individual light settings",
   "Switches the light": "Switches the light",
   "Smart light": "Smart light",

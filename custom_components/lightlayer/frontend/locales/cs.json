@@ -1,4 +1,9 @@
 {
+  "Save to use these branches.": "Uložením začnete používat tyto větve.",
+  "Keep original wiring": "Ponechat původní zapojení",
+  "Select the supply for each smart light before saving.": "Před uložením vyberte napájení každého chytrého světla.",
+  "Relays without assigned bulbs will switch conventional lights.": "Relé bez přiřazených žárovek budou spínat běžná světla.",
+  "Choose a supply": "Vyberte napájení",
   "Individual light settings": "Individuální nastavení světla",
   "Switches the light": "Spíná světlo",
   "Smart light": "Chytré světlo",

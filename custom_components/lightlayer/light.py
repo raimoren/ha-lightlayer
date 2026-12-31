@@ -1140,8 +1140,7 @@ class SmartZone(LightEntity, RestoreEntity):
                         ' · color' if any('color' in k or k == 'kelvin' for k in data) else ''))
                     intent = self._output_intents.get(eid)
                     if intent and not intent['confirmed'] and self._settings.get('external_policy') == 'adopt':
-                        self._output_intents.pop(eid, None)
-                        self._feedback.cancel(eid)
+                        self._discard_intent(eid)
                 self._pending_timed_off = None
                 if not self._sleep_active and not self._behaviors.active and self._active_task and not self._active_task.done():
                     self._generation += 1
@@ -1251,7 +1250,7 @@ class SmartZone(LightEntity, RestoreEntity):
             self._publish_runtime_status()
             return
         if self._behaviors.active:
-            self._output_intents.clear()
+            self._discard_intents()
             self._publish_runtime_status()
             return
         if self._sleep_active:
@@ -2670,13 +2669,29 @@ class SmartZone(LightEntity, RestoreEntity):
                               self._settings['verify_brightness_tolerance'],
                               self._settings['verify_kelvin_tolerance'])
 
+    def _end_pending_check(self, eid, intent, status='cancelled'):
+        """Stop displaying activity without inventing a bulb acknowledgement."""
+        if self._verification.get(eid, {}).get('status') == 'pending':
+            self._intent_status(eid, intent, status)
+            self._publish_runtime_status()
+
+    def _discard_intent(self, eid):
+        intent = self._output_intents.pop(eid, None)
+        if intent is not None:
+            self._end_pending_check(eid, intent)
+        self._feedback.cancel(eid)
+
+    def _discard_intents(self):
+        for eid in list(self._output_intents):
+            self._discard_intent(eid)
+
     def _check_output_intents(self):
         """Watch terminal bulb commands, not intermediate fades or supply relays."""
         if not self._is_added:
             return
         if self._behaviors.active or self._behaviors.restoring or self._wake_test.running:
             self._feedback.cancel_all()
-            self._output_intents.clear()
+            self._discard_intents()
             return
         if (self._hold_dim or self._sleep_active
                 or (self._active_task and not self._active_task.done())
@@ -2691,10 +2706,18 @@ class SmartZone(LightEntity, RestoreEntity):
             if now < intent['ready']:
                 continue
             if not self._powered(eid):
-                # Never power up a supply just to reconcile a bulb.
+                # An intentional cut ends OFF verification. An unknown supply
+                # only suspends it, allowing recovery without switching power.
+                supplies = ([b['relay'] for b in self._branches if eid in b['lights'] and b['relay']]
+                            if self._branches else self._relay_outputs)
+                if (intent['state'] == STATE_OFF and not intent['confirmed'] and not intent['failed']
+                        and any(self.hass.states.is_state(r, STATE_OFF) for r in supplies)):
+                    self._discard_intent(eid)
+                else:
+                    self._end_pending_check(eid, intent, 'unavailable')
                 continue
             if self._is_missing(eid):
-                self._finish_feedback(eid, intent['generation'], 'unavailable')
+                self._end_pending_check(eid, intent, 'unavailable')
                 continue
             if intent['confirmed']:
                 if self.management_enabled and intent.get('settling'):
@@ -2770,7 +2793,7 @@ class SmartZone(LightEntity, RestoreEntity):
             # A profile refresh is not permission to turn an externally OFF bulb ON.
             if (intent['generation'] == self._profile_refresh_generation
                     and not self.hass.states.is_state(eid, STATE_ON)):
-                self._output_intents.pop(eid, None)
+                self._discard_intent(eid)
                 return
             self._intent_status(eid, intent, 'pending')
             self._feedback.retry(eid, intent['generation'])

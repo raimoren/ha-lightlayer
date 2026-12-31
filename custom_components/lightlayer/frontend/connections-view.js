@@ -180,7 +180,7 @@ export function connectionsView(esc,fold){return {
       const title=[branches.length>1?String(i+1):'',label,role].filter(Boolean).join(' · ');
       const children=bulbs.map(id=>`<span class="wire-load">${render(id)}</span>`).join('');
       return `<span class="wire-branch"><span class="wire-title">${esc(title)}</span>
-        ${relay?render(relay):''}${supply?`<span class="wire-fed">${children}</span>`:children}</span>`;
+        ${supply?`<span class="wire-pair">${render(relay)}<span class="wire-fed">${children}</span></span>`:relay?render(relay):children}</span>`;
     }).join('')||`<small>${this._html("No outputs")}</small>`;
   },
   _linkedDestination(action,z){

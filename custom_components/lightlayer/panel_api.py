@@ -1446,6 +1446,10 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
             raise ValueError(f'Duplicate {setting} entry')
     if not standalone:
         validate_lighting_type(values)
+        from .branches import validate_branches
+        validate_branches(values)
+    elif values.get('branches'):
+        raise ValueError('Standalone inputs cannot own branches')
     sources = values.get('sources')
     if not isinstance(sources, list) or len(sources) > 30:
         raise ValueError('Invalid input list')

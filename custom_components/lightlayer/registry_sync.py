@@ -57,6 +57,9 @@ def rewrite_references(data, old, new, *, device=False):
             for k in ('lights', 'relay_outputs'):
                 if k in z:
                     z[k] = [new if x == old else x for x in z[k]]
+            for branch in z.get('branches', []):
+                field(branch, 'relay')
+                branch['lights'] = [new if eid == old else eid for eid in branch['lights']]
             tuning = z.get('per_light', {})
             if old in tuning:
                 if new in tuning:

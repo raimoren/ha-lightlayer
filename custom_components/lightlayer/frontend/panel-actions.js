@@ -72,9 +72,149 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         </div>`).join('')}</div>
       <div class="hint" role="status" hidden>${this._html("No matches")}</div></div></div>`;
   },
-  _bindMultis(){
+  _branchOutputs(lights,lightItem){
+    return this._branchCard()+`
+      ${lights.length?`<details class="card branch-tuning"><summary>${this._html("Individual light settings")}</summary>${this._roleEditor()}${lights.map(lightItem).join('')}</details>`:''}
+      <div class="card"><h3>${this._html("Device visibility")}</h3>${this._outputVisibility()}<button class="btn" data-action="zone-visibility">${this._html("Manage visibility")}</button></div>`;
+  },
+  _branchRows(){
+    const d=this._draft;
+    if(d.branches?.length)return this._clone(d.branches);
+    if(!d.lights.length&&!d.relay_outputs.length)return [];
+    const make=(relay,lights)=>({id:this._branchId(),name:this._entityName(relay||lights[0]).slice(0,64),lights:[...lights],relay,keep:!!(relay&&lights.length&&d.keep_relay_power),expose:false});
+    if(!d.relay_outputs.length)return [make('',d.lights)];
+    if(d.lights.length&&d.relay_outputs.length>1)return null;
+    const rows=d.relay_outputs.map(r=>make(r,d.lights));
+    if(new Set(rows.map(r=>r.name.toLowerCase())).size!==rows.length)
+      rows.forEach((r,i)=>r.name=r.name.slice(0,59)+' '+(i+1));
+    return rows;
+  },
+  _branchId(){return Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>v.toString(16).padStart(2,'0')).join('');},
+  _branchConnection(row){
+    const tag=(id,role,icon)=>`<div style="min-width:0;overflow-wrap:anywhere"><strong>${icon} ${esc(this._entityName(id))}</strong><div class="hint">${esc(role)} · ${esc(id)}</div></div>`;
+    return `<div class="inline" style="flex-wrap:wrap">${row.relay?tag(row.relay,row.lights.length?this._t("Power supply only"):this._t("Switches the light"),row.lights.length?'ϟ':'◩')+' <span>→</span>':''}
+      ${row.lights.length?`<div>${row.lights.map(id=>tag(id,this._t("Smart light"),'☼')).join('')}</div>`:this._html("Conventional light")}</div>`;
+  },
+  _branchCard(){
+    const d=this._draft,rows=d.branches||[];
+    const add=`<button class="btn" type="button" data-branch-add>＋ ${this._html("Add branch")}</button>`;
+    if(!rows.length)return `<div class="card"><div class="inline"><h3 class="grow">${this._html("Lighting branches")}</h3>
+      ${d.lights.length||d.relay_outputs.length?`<button class="btn" data-branch-enable>${this._html("Configure branches")}</button>`:add}</div>
+      <p class="hint">${this._html("Separate switched lights from power supplies, or expose a branch in Home Assistant.")}</p></div>`;
+    const parent=this._entry?.light_entity_ids?.[d.key]||d.name;
+    return `<div class="card"><div class="inline"><h2 class="grow">${this._html("Lighting branches")}</h2>${add}</div>
+      ${rows.map((row,i)=>`<div class="target-item" data-branch-row="${i}" style="margin-top:12px;overflow-wrap:anywhere">
+        <div class="inline"><button class="btn" draggable="true" data-grip title="${this._html("Drag to reorder")}">⠿</button>
+        <strong class="grow">${esc(row.name)}</strong>
+        <button class="btn" data-shift="-1" ${i?'':'disabled'} aria-label="${this._html("Move earlier")}">↑</button>
+        <button class="btn" data-shift="1" ${i===rows.length-1?'disabled':''} aria-label="${this._html("Move later")}">↓</button>
+        <button class="btn" data-edit-branch>${this._html("Edit")}</button></div>
+        ${this._branchConnection(row)}
+        <label class="inline"><input type="checkbox" data-expose-branch ${row.expose?'checked':''}>${this._html("Separate entity in HA")}</label>
+      </div>`).join('')}
+      ${rows.length>1?`<label class="field">${this._html("Group toggle")}<select data-branch-toggle>${[['any','If any branch is on, turn all off'],['all','If any branch is off, turn all on'],['first','Follow the first branch'],['individual','Toggle each branch separately']].map(([key,title])=>`<option value="${key}" ${key===d.branch_toggle?'selected':''}>${this._html(title)}</option>`).join('')}</select></label>`:''}
+      <h3>${this._html("LightLayer entities")}</h3><div class="hint" style="overflow-wrap:anywhere">${[parent,...rows.filter(r=>r.expose).map(r=>d.name+' '+r.name)].map(esc).join(' · ')}</div>
+      ${rows.some(r=>r.relay&&r.lights.length)?this._field('power_ready_timeout',this._t("Power ready timeout (s)"),'number'):''}
+      ${rows.length>1?this._field('relay_delay_ms',this._t("Between branches (ms)"),'number'):''}
+      </div>`;
+  },
+  _setBranches(rows){
+    const d=this._draft;
+    d.branches=rows;d.branch_toggle||='any';d.lighting_type='auto';
+    d.lights=rows.flatMap(r=>r.lights);d.relay_outputs=rows.map(r=>r.relay).filter(Boolean);
+    d.keep_relay_power=false;
+    this._supplyDecision=null;
+    for(const id of Object.keys(d.per_light||{}))if(!d.lights.includes(id))delete d.per_light[id];
+    this._dirty=true;this._render();
+  },
+  _bindBranches(){
+    const root=this.shadowRoot,d=this._draft;
+    if(!root.querySelector('[data-branch-add],[data-branch-enable]'))return;
+    const rows=d.branches||[],enable=root.querySelector('[data-branch-enable]'),add=root.querySelector('[data-branch-add]');
+    if(enable)enable.onclick=()=>{
+      const initial=this._branchRows();
+      if(!initial){this._error=this._t("Multiple relays and bulbs have ambiguous wiring. Keep one supply in the draft and add the other relays as separate branches.");this._render();return;}
+      this._setBranches(initial);
+    };
+    if(add)add.onclick=()=>this._editBranch(-1);
+    const mode=root.querySelector('[data-branch-toggle]');
+    if(mode)mode.onchange=()=>{d.branch_toggle=mode.value;this._dirty=true;};
+    let from=null;
+    const move=(i,j)=>{
+      if(i==null||j<0||j>=rows.length||i===j)return;
+      const next=[...rows];next.splice(j,0,next.splice(i,1)[0]);this._setBranches(next);
+    };
+    for(const item of root.querySelectorAll('[data-branch-row]')){
+      const i=Number(item.dataset.branchRow);
+      item.querySelector('[data-edit-branch]').onclick=()=>this._editBranch(i);
+      item.querySelector('[data-expose-branch]').onchange=e=>{rows[i].expose=e.target.checked;this._setBranches(rows);};
+      for(const b of item.querySelectorAll('[data-shift]'))b.onclick=()=>move(i,i+Number(b.dataset.shift));
+      const grip=item.querySelector('[data-grip]');
+      grip.ondragstart=e=>{from=i;e.dataTransfer.setData('text/plain',String(i));};
+      grip.ondragend=()=>from=null;
+      item.ondragover=e=>{if(from!=null)e.preventDefault();};
+      item.ondrop=e=>{e.preventDefault();move(from,i);from=null;};
+    }
+  },
+  _editBranch(index){
+    const d=this._draft,rows=this._clone(d.branches||[]);
+    const row=rows[index]||{id:this._branchId(),name:'',relay:'',lights:[],keep:true,expose:false};
+    const taken=this._ownedOutputs();
+    for(const entry of this._entries)for(const id of Object.values(entry.light_entity_ids||{}))taken.add(id);
+    for(const id of [...row.lights,row.relay])taken.delete(id);
+    rows.forEach((v,i)=>{if(i!==index)[...v.lights,v.relay].forEach(id=>taken.add(id));});
+    const options=[...new Set([...Object.keys(this._hass.states),...Object.keys(this._entityMeta),...row.lights,row.relay])]
+      .filter(id=>id&&!taken.has(id)&&!this._entityMeta[id]?.disabled_by&&this._entityMeta[id]?.platform!=='lightlayer');
+    const dialog=document.createElement('dialog');
+    dialog.className='import-dialog binding-review-dialog';
+    dialog.setAttribute('aria-labelledby','branch-title');
+    dialog.innerHTML=`<header class="import-header"><h2 id="branch-title">${this._html(index<0?"Add branch":"Edit branch")}</h2></header>
+      <div class="import-body"><label class="field">${this._html("Branch name")}<input id="branch-name" maxlength="64" value="${esc(row.name)}"></label>
+      <label class="field">${this._html("Wiring type")}<select id="branch-type">${['Smart relay + conventional light','Smart relay + smart light','Direct smart light'].map((v,i)=>`<option value="${i}">${this._html(v)}</option>`).join('')}</select></label>
+      <div class="card" id="branch-preview"></div><div id="branch-supply"><strong id="branch-role"></strong>${this._entityPicker('branch-relay','switch',row.relay,'',options)}</div>
+      <div id="branch-bulbs"></div>
+      <label class="inline"><input id="branch-keep" type="checkbox" ${row.keep?'checked':''}>${this._html("Keep supply on after switching off the bulbs")}</label>
+      <label class="inline"><input id="branch-expose" type="checkbox" ${row.expose?'checked':''}>${this._html("Separate entity in HA")}</label>
+      <p class="hint" id="branch-ha"></p><p role="alert"></p></div>
+      <footer class="import-footer">${index>=0?`<button class="btn danger" id="branch-remove">${this._html("Remove branch")}</button>`:''}
+      <button class="btn" id="branch-cancel">${this._html("Cancel")}</button><button class="btn primary" id="branch-apply">${this._html("Apply")}</button></footer>`;
+    this.shadowRoot.append(dialog);
+    const q=s=>dialog.querySelector(s),kind=q('#branch-type'),relay=q('#branch-relay'),bulbs=q('#branch-bulbs'),name=q('#branch-name'),keep=q('#branch-keep'),expose=q('#branch-expose');
+    kind.value=row.relay?(row.lights.length?'1':'0'):'2';
+    const value=()=>({...row,name:name.value.trim(),relay:kind.value==='2'?'':relay.value,lights:kind.value==='0'?[]:row.lights,keep:kind.value==='1'&&keep.checked,expose:expose.checked});
+    const update=()=>{
+      const v=value();
+      q('#branch-supply').hidden=kind.value==='2';bulbs.hidden=kind.value==='0';keep.parentElement.hidden=kind.value!=='1';
+      q('#branch-role').textContent=this._t(kind.value==='1'?"Power supply only":"Switches the light");
+      const ready=kind.value==='0'?v.relay:kind.value==='1'?v.relay&&v.lights.length:v.lights.length;
+      q('#branch-preview').innerHTML=ready?this._branchConnection(v):esc(kind.selectedOptions[0].textContent);
+      q('#branch-ha').textContent=expose.checked?d.name+' '+name.value:this._t("Only the shared light is exposed for this branch.");
+    };
+    const pick=()=>{
+      bulbs.innerHTML=this._multi('branch-bulbs',this._t("Smart bulbs"),options.filter(id=>id.startsWith('light.')).sort().map(id=>[id,this._entityName(id),id]),row.lights,ids=>{row.lights=ids;pick();update();},{bulk:false});
+      this._bindMultis(bulbs);
+    };
+    this._bindPicker(q('.picker'));pick();
+    kind.onchange=relay.onchange=expose.onchange=name.oninput=update;
+    const close=()=>{dialog.close();dialog.remove();};
+    dialog.oncancel=e=>{e.preventDefault();close();};q('#branch-cancel').onclick=close;
+    if(index>=0)q('#branch-remove').onclick=()=>{
+      if(d!==this._draft||!window.confirm(this._t("Remove this branch from the draft?")))return;
+      rows.splice(index,1);close();this._setBranches(rows);
+    };
+    q('#branch-apply').onclick=()=>{
+      const v=value();
+      if(!v.name||rows.some((a,i)=>i!==index&&a.name.toLowerCase()===v.name.toLowerCase())||(kind.value!=='2'&&!v.relay)||(kind.value!=='0'&&!v.lights.length)){
+        q('[role=alert]').textContent=this._t("Enter a unique name and select all required outputs.");return;
+      }
+      if(d!==this._draft)return;
+      rows[index<0?rows.length:index]=v;close();this._setBranches(rows);
+    };
+    update();dialog.showModal();
+  },
+  _bindMultis(scope=this.shadowRoot){
     const root=this.shadowRoot;
-    for(const field of root.querySelectorAll('[data-multi]')){
+    for(const field of scope.querySelectorAll('[data-multi]')){
       const key=field.dataset.multi,change=this._multiHandlers.get(key);
       const input=field.querySelector('input'),anchor=field.querySelector('.ms-field'),menu=field.querySelector('.ms-menu');
       const list=menu.querySelector('[role=listbox]'),options=[...list.children],selected=[...field.querySelectorAll('[data-remove]')].map(x=>x.dataset.remove);
@@ -2039,7 +2179,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     dialog.showModal();
   },
   _bind(){
-    this._bindMultis();
+    this._bindMultis();this._bindBranches();
     this.shadowRoot.querySelectorAll('[data-expose-gestures]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.exposeGestures,x.checked)));
     this.shadowRoot.querySelectorAll('[data-gesture-mode]').forEach(x=>x.addEventListener('change',()=>this._setGestureExposure(x.dataset.gestureMode,true,x.value)));
     this.shadowRoot.querySelectorAll('[data-action]').forEach(x=>x.addEventListener('click',()=>this._act(x.dataset.action,x).catch(e=>{this._error=this._t("Action failed: {0}",{0:String(e.message||e)});this._render();})));

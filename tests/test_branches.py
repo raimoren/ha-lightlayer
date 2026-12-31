@@ -61,6 +61,49 @@ class BranchTests(IsolatedAsyncioTestCase):
         row=_normalized_zone(updated,'bath')['branches'][1]
         self.assertEqual((row['relay'],row['lights']),('switch.new',['light.renamed']))
 
+    async def test_power_already_on_has_no_relay_request_or_settle(self):
+        z=self.z
+        z._settings.update(relay_on_settle_ms=9000,verify_outputs=True)
+        self.h.states['switch.power'].state='on'
+        with patch('asyncio.sleep') as delay:
+            self.assertTrue(await z._ensure_power(z._generation,['light.mirror']))
+            delay.assert_not_awaited()
+        self.assertEqual(self.calls,[])
+
+    async def test_reappearing_power_does_not_settle(self):
+        z=self.z
+        z._settings['relay_on_settle_ms']=9000
+        self.h.states['switch.power'].state='unavailable'
+        async def recover(seconds):
+            self.assertLessEqual(seconds,.2)
+            self.h.states['switch.power'].state='on'
+        with patch('asyncio.sleep',side_effect=recover) as delay:
+            self.assertTrue(await z._ensure_power(z._generation,['light.mirror']))
+            self.assertEqual(delay.await_count,1)
+        self.assertEqual(self.calls,[])
+
+    async def test_supply_command_then_settle_then_bulb_and_reverse_on_off(self):
+        z=self.z
+        z._settings['relay_on_settle_ms']=750
+        row=z._branches[1]
+        async def record_delay(seconds):
+            if seconds:self.calls.append(('wait',seconds))
+        with patch('asyncio.sleep',side_effect=record_delay):
+            for on in (True,False):
+                await z._drive_outputs(on,0,z._generation,row['lights'],[row['relay']],False)
+        self.assertEqual(self.calls,[('switch.power','turn_on'),('wait',.75),
+                                     ('light.mirror','turn_on'),('light.mirror','turn_off'),
+                                     ('switch.power','turn_off')])
+
+    async def test_switch_input_does_not_supply_a_branch(self):
+        source={'kind':'mqtt_device','device_id':'wall','subtype':'toggle'}
+        self.h.states['switch.wall']=SimpleNamespace(state='off',attributes={})
+        self.z._settings['sources']=[source]
+        self.z._receive_source(source,'toggle')
+        await self.z._active_task
+        self.assertEqual(self.h.states['switch.wall'].state,'off')
+        self.assertCountEqual([id for id,_ in self.calls],['switch.main','switch.power','light.mirror','light.strip'])
+
     async def test_mixed(self):
         z=self.z
         await z.async_turn_on()

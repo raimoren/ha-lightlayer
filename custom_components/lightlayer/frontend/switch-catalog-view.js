@@ -29,7 +29,7 @@ export function catalogView(esc,fold){return {
     const select=this.shadowRoot.getElementById(kind==='switch'?'learn-device':'add-'+kind);
     if(!select||this._busy||this._learning)return;
     const draft=this._draft,dialog=this._deviceDialog(this._deviceKinds()[kind]);
-    const choices=new Set([...select.options].filter(o=>o.value&&!o.disabled).map(o=>o.value));
+    const choices=new Set([...select.options].filter(o=>o.value&&(!o.disabled||(kind==='relay'&&o.dataset.relaySetting))).map(o=>o.value));
     this._mountDevices(dialog.querySelector('.import-body'),kind,{choices,choose:id=>{
       if(!select.isConnected||draft!==this._draft||this._learning||this._busy||!choices.has(id))return;
       select.value=id;
@@ -92,7 +92,6 @@ export function catalogView(esc,fold){return {
       for(const id of entities){
         const e=meta[id]||{},d=devices.get(e.device_id)||{},a=states[id]?.attributes||{};
         if(!id.startsWith(kind==='light'?'light.':'switch.')||e.disabled_by||virtual.has(id)||e.platform==='lightlayer')continue;
-        if(kind==='relay'&&e.category&&!owners.has(id))continue;
         const colors=Array.isArray(a.supported_color_modes)?a.supported_color_modes:[];
         const caps=kind==='light'?[colors.length&&this._t("On/off"),colors.some(c=>!['onoff','unknown'].includes(c))&&this._t("Dimming"),
           colors.includes('color_temp')&&this._t("White temperature"),colors.some(c=>['xy','hs','rgb','rgbw','rgbww'].includes(c))&&this._t("Color"),
@@ -186,13 +185,14 @@ export function catalogView(esc,fold){return {
       ${picker?'':`<label class="field">${h("Show")}<select data-scope><option value="all">${h("All mappings")}</option>${Object.entries(labels).map(([id,label])=>`<option value="${id}">${esc(label)}</option>`).join('')}</select></label>`}</div>
       <details class="minor-details"><summary>${h("Filters")}</summary><div class="grid cols3">
       ${filter('vendor',"Manufacturer",rows.map(r=>r.vendor))}${filter('providers',"Integration",rows.flatMap(r=>r.providers))}${filter('features',"Capability",rows.flatMap(r=>r.features))}</div></details>
-      ${picker&&kind==='relay'?`<p class="hint">${h("Switch entities are possible relay outputs. Check wiring and detached mode on the device.")}</p>`:''}
+      ${picker&&kind==='relay'?`${this._relayFilterLabel()}<p class="hint">${h("Switch entities are possible relay outputs. Check wiring and detached mode on the device.")}</p>`:''}
       <p class="hint" role="status"></p><div data-device-list></div><button class="btn" data-more>${h("Show more")}</button>`;
     const q=s=>box.querySelector(s),scope=q('[data-scope]'),input=q('input'),more=q('[data-more]'),list=q('[data-device-list]');
+    const allSwitches=q('[data-all-switches]'),candidate=allSwitches&&this._relayCandidates();
     let limit=40;
     const paint=()=>{
       const words=fold(input.value).split(/\s+/),filters=[...box.querySelectorAll('[data-filter]')].filter(e=>e.value);
-      const hits=rows.filter(r=>(!scope||scope.value==='all'||r.sources.includes(scope.value))&&words.every(w=>r.search.includes(w))&&filters.every(e=>{
+      const hits=rows.filter(r=>(!allSwitches||allSwitches.checked||candidate(r.id))&&(!scope||scope.value==='all'||r.sources.includes(scope.value))&&words.every(w=>r.search.includes(w))&&filters.every(e=>{
         const prop=r[e.dataset.filter];return Array.isArray(prop)?prop.includes(e.value):prop===e.value;
       }));
       q('p[role=status].hint').textContent=hits.length?this._t("Devices ({0})",{0:hits.length}):this._t("No matching devices");

@@ -420,6 +420,37 @@ class BehaviorEngine:
     async def apply(self,r,on,b=None,k=None,transition=0,*,only=None,keep_power=False):
         targets=self.targets(r)
         if only is not None: targets=[eid for eid in targets if eid in only]
+        if getattr(self.z, '_branches', None) and not r.get('target'):
+            async def apply_branch(row):
+                bulbs=[e for e in row['lights'] if e in targets]
+                relay=row['relay']
+                if not row['lights']:
+                    if relay in targets:
+                        await self.send(relay,on)
+                    return
+                if not bulbs:
+                    return
+                if on and relay and not await self.z._ensure_power(self.z._generation,bulbs):
+                    raise RuntimeError('Supply relay not ready')
+                for eid in bulbs:
+                    tuning=self.z._settings.get('per_light',{}).get(eid,{})
+                    local_b,local_k=scaled_profile(b,k or 4000,tuning) if b is not None else (None,k)
+                    await self.send(eid,on,local_b,local_k if k is not None else None,transition,
+                                    rgb=r.get('rgb_color') if r.get('color_mode')=='rgb' else None)
+                if not on and relay in targets and not (keep_power or row['keep']):
+                    if transition:
+                        await asyncio.sleep(transition)
+                    await self.send(relay,False)
+            results=await asyncio.gather(*(apply_branch(row) for row in self.z._branches),
+                                         return_exceptions=True)
+            for result in results:
+                if isinstance(result,BaseException):
+                    raise result
+            self.z._desired_on=on
+            if b is not None: self.z._brightness_pct=b
+            if k is not None: self.z._kelvin=k
+            self.publish()
+            return
         if (keep_power or self.z._keep_relay_power()) and not on and self.z._lights and not r.get('target'): targets=[eid for eid in targets if eid.startswith('light.')]
         rgb=r.get('rgb_color') if r.get('color_mode')=='rgb' else None
         if on and self.z._relay_outputs:

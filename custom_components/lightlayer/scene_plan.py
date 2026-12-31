@@ -128,8 +128,10 @@ def plan(zone, target):
                          brightness=0 if mode=='off' else b if dim else None,
                          kelvin=int(clamp(k,*kelvin_bounds(state))) if mode in ('white','profile') and temp else None,
                          rgb=value.get('rgb_color'),effect=value.get('effect'),fade=value['fade']))
-    if not zone._lights and zone._relay_outputs and target['mode']!='keep':
-        for eid in zone._relay_outputs:
+    relays = ([r['relay'] for r in zone._branches if not r['lights']]
+              if getattr(zone, '_branches', None) else ([] if zone._lights else zone._relay_outputs))
+    if relays and target['mode']!='keep':
+        for eid in relays:
             state = zone.hass.states.get(eid)
             outputs[eid] = dict(brightness=0 if target['mode']=='off' else 100,kelvin=3000,fade=0)
             rows.append(dict(entity=eid,available=bool(state and state.state in ('on','off')),

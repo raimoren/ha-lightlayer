@@ -62,6 +62,7 @@ export function wizardView(p,esc){
     const {lights:showLights,relays:showRelays}=p._wiringVisibility(),role=p._relayRole();
     body=`<div class="card">${p._field('lighting_type',p._t("What kind of lighting do you have?"),'select',{choices:choices.map(([v,n])=>[v,n])})}${p._wiringPreview()}</div><div class="output-layout">${showLights?output('light',d.lights,p._t("Smart bulbs"),p._t("Pick the light entities that you want to control together.")):''}${showRelays?output('relay',d.relay_outputs,role.title,role.hint):''}</div>${p._wiringExtras()}${showLights&&showRelays&&d.lights.length&&d.relay_outputs.length?`<div class="card">${p._powerPolicy()}</div>`:''}${d.lights.length||d.relay_outputs.length?`<div class="card">${p._outputVisibility()}</div>`:''}<div class="card">${p._areaField()}</div>`;
   }
+  if(step===1&&p._branchCard)body=d.branches?.length?p._branchCard():body+p._branchCard();
   if(step===1&&d.lighting_type==='SMART_RELAY_SMART_LIGHT'&&d.lights.length&&!d.relay_outputs.length)
     body+=`<p class="hint">${h("You can also link the switch in the next step to look for its relay.")}</p>`;
   if(step===1)body+=p._roomReview?.()||'';
@@ -203,7 +204,7 @@ export function outputRoles(esc){return {
   },
   _supplyCandidate(){
     const d=this._draft;
-    if(!d?.lights?.length||!d.sources?.length||d.standalone||d.relay_outputs?.length||
+    if(d?.branches?.length||!d?.lights?.length||!d.sources?.length||d.standalone||d.relay_outputs?.length||
        !['auto','SMART_RELAY_SMART_LIGHT'].includes(d.lighting_type))return;
     const meta=this._entityMeta,devices=new Set(),channels=new Set();
     for(const src of d.sources){

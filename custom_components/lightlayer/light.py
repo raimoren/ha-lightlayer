@@ -7,6 +7,7 @@ One in-flight generation owns the output sequence; a new event cancels it.
 from __future__ import annotations
 
 from .color_effect import ColorEffect
+from .branches import observed, toggle_plan, validate_branches
 
 import asyncio
 from contextvars import ContextVar
@@ -81,6 +82,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
     data = {**entry.data, **entry.options}
     channels = data['managed_lights']
     channels = [{**z, 'behaviors': normalize_behaviors(z.get('behaviors', []), z)} for z in channels]
+    for channel in channels:
+        validate_branches(channel)
     conflict = validate_channel_targets(channels)
     if conflict:
         _LOGGER.error('Refusing unsafe or invalid zone wiring for %s: %s', entry.entry_id, conflict)
@@ -125,7 +128,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
             detach()
             raise
     runtime[entry.entry_id] = zones
-    async_add_entities(zones)
+    prefix = f'{DOMAIN}:{entry.entry_id}:branch:'
+    children = [BranchLight(zone, row, prefix) for zone in zones
+                for row in zone._branches if row['expose']]
+    active = {child._attr_unique_id for child in children}
+    registry = er.async_get(hass)
+    for row in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (row.platform == DOMAIN and row.domain == 'light' and
+                row.unique_id.startswith(prefix) and row.unique_id not in active):
+            registry.async_remove(row.entity_id)
+    async_add_entities([*zones, *children])
 
 
 class SmartZone(LightEntity, RestoreEntity):
@@ -157,6 +169,10 @@ class SmartZone(LightEntity, RestoreEntity):
         # Each relay output must be an independently addressable HA switch entity.
         # Never bind the same entity as both a physical state input and an output.
         self._relay_outputs: list[str] = list(settings.get('relay_outputs', []))
+        self._branches = settings.get('branches', [])
+        self._branch_lock = asyncio.Lock()
+        self._branch_plan = {}
+        self._branch_locks = {eid: asyncio.Lock() for eid in self._relay_outputs} if self._branches else {}
         self._relay_lock = asyncio.Lock()
         self._state_reconcile_cancel = None
         self._output_intents: dict[str, dict] = {}
@@ -305,7 +321,31 @@ class SmartZone(LightEntity, RestoreEntity):
         return (not self._is_added or self._observed_state() != 'unknown'
                 or any(not self._is_missing(eid) for eid in self._relay_outputs))
 
+    def _powered(self, entity_id):
+        if not self._branches:
+            return all(self.hass.states.is_state(r, STATE_ON) for r in self._relay_outputs)
+        return all(not b['relay'] or self.hass.states.is_state(b['relay'], STATE_ON)
+                   for b in self._branches if entity_id in b['lights'])
+
+    def _branch_states(self):
+        running = self._active_task and not self._active_task.done()
+        return [self._branch_plan[b['id']] if running and b['id'] in self._branch_plan
+                else observed(self.hass, b) == STATE_ON for b in self._branches]
+
+    def _toggle_branches(self, **kwargs):
+        plan = toggle_plan(self._branches, self._settings.get('branch_toggle','any'), self._branch_states())
+        self._set_desired(any(plan.values()), branch_plan=plan, **kwargs)
+
+    async def async_toggle(self, **kwargs):
+        if self._branches:
+            self._toggle_branches(transition=kwargs.get(ATTR_TRANSITION))
+        else:
+            await super().async_toggle(**kwargs)
+
     def _observed_state(self) -> str:
+        if self._branches:
+            states = [observed(self.hass, row) for row in self._branches]
+            return STATE_ON if STATE_ON in states else STATE_OFF if STATE_OFF in states else 'unknown'
         if self._lights and self._relay_outputs and all(
                 self.hass.states.is_state(eid, STATE_OFF) for eid in self._relay_outputs):
             return STATE_OFF
@@ -917,7 +957,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 or self._pending_presses
                 or (self._active_task and not self._active_task.done())):
             return False
-        if self._relay_outputs and not all(self.hass.states.is_state(e, STATE_ON) for e in self._relay_outputs):
+        if not any(self._powered(e) for e in self._lights):
             return False
         targets = [e for e in self._lights if self.hass.states.is_state(e, STATE_ON)]
         held = self._held_scheme_attributes()
@@ -975,7 +1015,7 @@ class SmartZone(LightEntity, RestoreEntity):
                     if self._hold_dim or self._sleep_active or self._wake_test.running or self._behaviors.active or self._behaviors.restoring:
                         return
             if not self.hass.states.is_state(eid, STATE_ON): continue
-            if self._relay_outputs and not all(self.hass.states.is_state(r,STATE_ON) for r in self._relay_outputs): return
+            if not self._powered(eid): continue
             state = self.hass.states.get(eid)
             attrs = self._scheme_payload(eid, state, values)
             if not attrs: continue
@@ -1336,6 +1376,9 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('adopted_after_startup')
         pending = self._active_task and not self._active_task.done()
         expected_off = getattr(self,'_scene_outputs',{}).get(eid,{}).get('brightness')==0
+        if pending and self._branches:
+            expected_off |= any(eid in row['lights'] and self._branch_plan.get(row['id']) is False
+                                for row in self._branches)
         if (pending and not own and not expected_off and eid in self._lights and after is not None
                 and after.state == STATE_OFF and before is not None and before.state == STATE_ON and self._desired_on):
             if self._scene_owner:
@@ -1709,6 +1752,9 @@ class SmartZone(LightEntity, RestoreEntity):
         if intent == 'toggle' and self._sleep_active:
             self._set_desired(True, reason='physical')
             return
+        if intent == 'toggle' and self._branches:
+            self._toggle_branches(reason='physical')
+            return
         target = light_command(intent, self._desired_on)
         if target is not None:
             self._record('default_when_dispatched', source=signature, gesture=intent, requested_state='on' if target else 'off')
@@ -1877,6 +1923,11 @@ class SmartZone(LightEntity, RestoreEntity):
             self._set_desired(kind == 'relay_on', reason=reason)
             return True
         if kind == 'toggle':
+            if self._branches and not self._sleep_active:
+                self._toggle_branches(reason=reason, brightness_pct=action.get('brightness_pct') or None,
+                                      kelvin=action.get('kelvin') or None,
+                                      transition=action.get('transition') if action.get('transition',-1)>=0 else None)
+                return True
             self._set_desired(True if self._sleep_active and reason == 'physical' else not self._desired_on, brightness_pct=action.get('brightness_pct') or None, kelvin=action.get('kelvin') or None, transition=action.get('transition') if action.get('transition',-1)>=0 else None, reason=reason)
         elif kind == 'off':
             self._set_desired(False, transition=action.get('transition') if action.get('transition',-1)>=0 else None, reason=reason)
@@ -2329,7 +2380,7 @@ class SmartZone(LightEntity, RestoreEntity):
                      kelvin: int | None = None, transition: float | None = None,
                      apply_color_temperature: bool | None = None, scene_outputs=None, scheme_rgb=None,
                      reason: str = 'virtual_light', avoid_startup: bool = False,
-                     slow_off: bool = False, hold_off: bool = False, relative_step: bool = False, hold_step: bool = False) -> None:
+                     branch_plan=None, slow_off: bool = False, hold_off: bool = False, relative_step: bool = False, hold_step: bool = False) -> None:
         if not self.management_enabled and reason != 'virtual_light':
             return
         if reason == 'motion' and not self._behaviors.allow_motion():
@@ -2383,7 +2434,21 @@ class SmartZone(LightEntity, RestoreEntity):
                 self._arm_occupancy_limit(time.time())
         elif not desired_on or reason != 'schedule':
             self._cancel_occupancy_limit()
+        self._branch_plan = branch_plan if branch_plan is not None else {
+            row['id']: desired_on for row in self._branches
+            if not scene_outputs or any(e in scene_outputs for e in row['lights'] or [row['relay']])}
+        if scene_outputs and self._branches:
+            for row in self._branches:
+                ids = row['lights'] or [row['relay']]
+                if row['id'] in self._branch_plan:
+                    self._branch_plan[row['id']] = any(
+                        scene_outputs[e]['brightness'] if e in scene_outputs
+                        else self.hass.states.is_state(e, STATE_ON) for e in ids)
+            desired_on = any(self._branch_plan.values())
         self._desired_on = bool(desired_on or slow_off)
+        if self._branches and len(self._branch_plan)<len(self._branches):
+            self._desired_on |= any(observed(self.hass, b)==STATE_ON for b in self._branches
+                                    if b['id'] not in self._branch_plan)
         if slow_off:
             self._sleep_sync_brightness()
         if reason != 'schedule':
@@ -2488,36 +2553,27 @@ class SmartZone(LightEntity, RestoreEntity):
                 await asyncio.gather(self._color_effect.task,return_exceptions=True)
                 if self._generation != generation:
                     return
-            if desired:
-                if not await self._ensure_power(generation):
-                    self._record('bulb_command_skipped', reason='relay_unavailable')
-                    return
-                if generation == self._generation and self._lights:
-                    await self._apply_lights(True, fade, generation)
+            if self._branches:
+                plan = dict(self._branch_plan)
+                rows = [r for r in self._branches if r['id'] in plan]
+                if not desired and self._settings.get('reverse_off', True):
+                    rows.reverse()
+                async def run(index, row):
+                    try:
+                        if index and self._settings.get('relay_delay_ms'):
+                            await asyncio.sleep(index * self._settings['relay_delay_ms'] / 1000)
+                        if generation != self._generation:
+                            return
+                        on = plan[row['id']]
+                        duration = fade if on == desired else self._settings['fade_in' if on else 'fade_out']
+                        await self._drive_outputs(on, duration, generation, row['lights'],
+                                                  [row['relay']] if row['relay'] else [], row['keep'])
+                    except Exception as exc:
+                        self._report_failure(row['relay'] or row['lights'][0], str(exc))
+                await asyncio.gather(*(run(i, row) for i, row in enumerate(rows)))
             else:
-                if self._lights and not (self._relay_outputs and all(self.hass.states.is_state(eid, STATE_OFF) for eid in self._relay_outputs)):
-                    # A native HA transition is initiated by the service call,
-                    # but its completion is not awaited. Keep power available
-                    # until the estimated end of the longest bulb fade.
-                    started = time.monotonic()
-                    await self._apply_lights(False, fade, generation)
-                    spacing = float(self._settings.get('delay_ms', 0)) / 1000
-                    duration = max((i * spacing + float(
-                        self._settings.get('per_light', {}).get(light, {}).get('extra_delay_ms', 0)) / 1000
-                        + (fade if generation == self._slow_off_generation else getattr(self,"_scene_outputs",{}).get(light,{}).get("fade",fade_duration(self._settings, light, False, fade)))
-                        for i, light in enumerate(reversed(self._lights) if self._settings.get('reverse_off', True)
-                                                   else self._lights)), default=0)
-                    remaining = duration - (time.monotonic() - started)
-                    if self._relay_outputs and remaining > 0:
-                        await asyncio.sleep(remaining)
-                elif generation == self._slow_off_generation:
-                    await asyncio.sleep(fade)
-                if generation == self._generation:
-                    if not self._keep_relay_power():
-                        if self._settings['verify_outputs'] and self._lights and self._failures:
-                            self._record('supply_off_skipped',reason='bulb OFF not confirmed')
-                        else:
-                            await self._apply_relays(False, generation)
+                await self._drive_outputs(desired, fade, generation, self._lights,
+                                          self._relay_outputs, self._keep_relay_power())
             if generation == self._generation:
                 if self._sleep_active:
                     self._clear_sleep('failed' if self._failures else 'completed')
@@ -2538,6 +2594,38 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('output_sequence_error', error=str(exc))
             _LOGGER.exception('Output sequence failed for %s', self._attr_name)
 
+    async def _drive_outputs(self, desired, fade, generation, lights, relays, keep):
+        if desired:
+            if not await self._ensure_power(generation, lights, relays=relays):
+                self._record('bulb_command_skipped', reason='relay_unavailable')
+                return
+            if generation == self._generation and lights:
+                await self._apply_lights(True, fade, generation, lights)
+        else:
+            if lights and not (relays and all(self.hass.states.is_state(eid, STATE_OFF) for eid in relays)):
+                # A native HA transition is initiated by the service call,
+                # but its completion is not awaited. Keep power available
+                # until the estimated end of the longest bulb fade.
+                started = time.monotonic()
+                await self._apply_lights(False, fade, generation, lights)
+                spacing = float(self._settings.get('delay_ms', 0)) / 1000
+                duration = max((i * spacing + float(
+                    self._settings.get('per_light', {}).get(light, {}).get('extra_delay_ms', 0)) / 1000
+                    + (fade if generation == self._slow_off_generation else getattr(self,"_scene_outputs",{}).get(light,{}).get("fade",fade_duration(self._settings, light, False, fade)))
+                    for i, light in enumerate(reversed(lights) if self._settings.get('reverse_off', True)
+                                               else lights)), default=0)
+                remaining = duration - (time.monotonic() - started)
+                if relays and remaining > 0:
+                    await asyncio.sleep(remaining)
+            elif generation == self._slow_off_generation:
+                await asyncio.sleep(fade)
+            if generation == self._generation:
+                if not keep:
+                    if self._settings['verify_outputs'] and lights and any(e in self._failures for e in lights):
+                        self._record('supply_off_skipped',reason='bulb OFF not confirmed')
+                    else:
+                        await self._apply_relays(False, generation, relays)
+
     async def _wait_for_states(self, entities, states, generation, timeout, *, require_all=True) -> bool:
         deadline = time.monotonic() + timeout
         while generation == self._generation:
@@ -2550,28 +2638,34 @@ class SmartZone(LightEntity, RestoreEntity):
             await asyncio.sleep(min(.2, max(0, deadline - time.monotonic())))
         return False
 
-    async def _ensure_power(self, generation: int, targets=None) -> bool:
+    async def _ensure_power(self, generation: int, targets=None, *, relays=None) -> bool:
         """Restore configured supply on demand, wait for real HA state, never guess wiring."""
         targets = self._lights if targets is None else list(targets)
-        mixed = bool(self._lights and self._relay_outputs)
+        if relays is None and self._branches:
+            results = await asyncio.gather(*(self._ensure_power(generation, subset, relays=[row['relay']])
+                for row in self._branches if row['relay'] and
+                (subset := [e for e in row['lights'] if e in targets])))
+            return all(results)
+        relays = self._relay_outputs if relays is None else relays
+        mixed = bool(targets and relays)
         if not mixed:
-            return await self._apply_relays(True, generation)
+            return await self._apply_relays(True, generation, relays)
         timeout = float(self._settings.get('power_ready_timeout', 20))
-        was_off = any(not self.hass.states.is_state(eid, STATE_ON) for eid in self._relay_outputs)
+        was_off = any(not self.hass.states.is_state(eid, STATE_ON) for eid in relays)
         if was_off:
-            self._record('power_recovery_started', relays=self._relay_outputs)
+            self._record('power_recovery_started', relays=relays)
         # An updating relay may itself be temporarily unavailable.
-        if not await self._wait_for_states(self._relay_outputs, (STATE_ON, STATE_OFF), generation, timeout):
+        if not await self._wait_for_states(relays, (STATE_ON, STATE_OFF), generation, timeout):
             if generation == self._generation:
-                for eid in self._relay_outputs:
+                for eid in relays:
                     if self._is_missing(eid): self._report_failure(eid, 'supply relay unavailable')
                 self._record('power_recovery_failed', reason='relay_unavailable')
             return False
-        if not await self._apply_relays(True, generation):
+        if not await self._apply_relays(True, generation, relays):
             return False
-        if not await self._wait_for_states(self._relay_outputs, (STATE_ON,), generation, timeout):
+        if not await self._wait_for_states(relays, (STATE_ON,), generation, timeout):
             if generation == self._generation:
-                for eid in self._relay_outputs:
+                for eid in relays:
                     if not self.hass.states.is_state(eid, STATE_ON): self._report_failure(eid, 'supply ON not confirmed')
                 self._record('power_recovery_failed', reason='relay_on_not_confirmed')
             return False
@@ -2586,7 +2680,7 @@ class SmartZone(LightEntity, RestoreEntity):
             await self._wait_for_states(targets, (STATE_ON, STATE_OFF), generation, timeout)
         if generation != self._generation:
             return False
-        if not all(self.hass.states.is_state(eid, STATE_ON) for eid in self._relay_outputs):
+        if not all(self.hass.states.is_state(eid, STATE_ON) for eid in relays):
             self._record('power_recovery_failed', reason='relay_lost_power')
             return False
         missing = [eid for eid in targets if self._is_missing(eid)]
@@ -2598,21 +2692,21 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('power_recovery_partial' if missing else 'power_recovery_finished', unavailable=missing)
         return True
 
-    async def _apply_relays(self, desired: bool, generation: int) -> bool:
+    async def _apply_relays(self, desired: bool, generation: int, outputs=None) -> bool:
         """Apply explicit ON/OFF, never switch.toggle, to avoid state races.
 
         The relay must remain in detached mode *at the device*. Never set
         decoupling or power-on behavior through this method.
         """
-        relays = list(self._relay_outputs)
+        relays = list(self._relay_outputs if outputs is None else outputs)
         if not desired and self._settings.get('reverse_off', True):
             relays.reverse()
         gap = float(self._settings.get('relay_delay_ms', 0)) / 1000
         for index, relay in enumerate(relays):
             if index:
                 await asyncio.sleep(gap)
-            # The lock serializes relay service calls within one zone.
-            async with self._relay_lock:
+            # A slow supply must not delay an unrelated relay.
+            async with self._branch_locks.get(relay, self._relay_lock):
                 if generation != self._generation:
                     return False
                 state = self.hass.states.get(relay)
@@ -2705,8 +2799,7 @@ class SmartZone(LightEntity, RestoreEntity):
         if (len(targets) < 2 or generation != self._generation
                 or self._sleep_active or generation == self._slow_off_generation
                 or self._hold_off or not self._is_added
-                or (desired and any(not self.hass.states.is_state(e, STATE_ON)
-                                    for e in self._relay_outputs))):
+                or (desired and any(not self._powered(e) for e in targets))):
             return None
         group = find_group(self.hass, targets, self._bridge_inventory)
         if not group:
@@ -2765,8 +2858,8 @@ class SmartZone(LightEntity, RestoreEntity):
             for eid in decisions:
                 tasks.create_task(verify(eid))
 
-    async def _apply_lights(self, desired: bool, fade: float, generation: int) -> None:
-        targets = list(self._lights)
+    async def _apply_lights(self, desired: bool, fade: float, generation: int, targets=None) -> None:
+        targets = list(self._lights if targets is None else targets)
         if not desired and self._settings.get('reverse_off', True):
             targets.reverse()
         spacing = float(self._settings.get('delay_ms', 0)) / 1000
@@ -2877,7 +2970,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 continue
             if now < intent['ready']:
                 continue
-            if self._relay_outputs and not all(self.hass.states.is_state(r, STATE_ON) for r in self._relay_outputs):
+            if not self._powered(eid):
                 # Never power up a supply just to reconcile a bulb.
                 continue
             if self._is_missing(eid):
@@ -2917,7 +3010,7 @@ class SmartZone(LightEntity, RestoreEntity):
             if (not self._is_added or not self.management_enabled
                     or self._output_intents.get(eid) is not intent or intent['generation'] != self._generation
                     or self._is_missing(eid) or intent.get('settling') or eid in self._external.paused
-                    or any(not self.hass.states.is_state(r, STATE_ON) for r in self._relay_outputs)
+                    or not self._powered(eid)
                     or self._hold_dim or self._sleep_active or self._wake_test.running
                     or self._behaviors.active or self._behaviors.restoring):
                 return
@@ -2949,7 +3042,7 @@ class SmartZone(LightEntity, RestoreEntity):
         try:
             if (self._output_intents.get(eid) is not intent or intent['generation'] != self._generation
                     or self._is_missing(eid)
-                    or (self._relay_outputs and not all(self.hass.states.is_state(r, STATE_ON) for r in self._relay_outputs))
+                    or not self._powered(eid)
                     or self._hold_dim or self._sleep_active or self._behaviors.active
                     or self._behaviors.restoring or self._wake_test.running
                     or self._intent_matches(eid, intent)[0]):
@@ -3029,7 +3122,7 @@ class SmartZone(LightEntity, RestoreEntity):
                 ok,_ = matches_report(self.hass.states.get(eid),wanted,expected,self._settings['verify_brightness_tolerance'],self._settings['verify_kelvin_tolerance'])
                 if ok:
                     status('confirmed');self._record('output_confirmed',light=eid,attempts=attempts+1);return True
-                if self._is_missing(eid) or (domain=='light' and desired and self._relay_outputs and not all(self.hass.states.is_state(r,STATE_ON) for r in self._relay_outputs)) or (generation==self._profile_refresh_generation and not self.hass.states.is_state(eid,STATE_ON)):
+                if self._is_missing(eid) or (domain=='light' and desired and not self._powered(eid)) or (generation==self._profile_refresh_generation and not self.hass.states.is_state(eid,STATE_ON)):
                     status('failed',reason='output or supply no longer ready')
                     self._report_failure(eid,'output or supply no longer ready');return False
                 attempts += 1
@@ -3081,7 +3174,7 @@ class SmartZone(LightEntity, RestoreEntity):
             await asyncio.sleep(wait)
             if generation != self._generation:
                 return
-            if desired and self._lights and self._relay_outputs and not all(self.hass.states.is_state(eid, STATE_ON) for eid in self._relay_outputs):
+            if desired and not self._powered(entity_id):
                 self._report_failure(entity_id, 'supply relay not ON')
                 return
             state = self.hass.states.get(entity_id)
@@ -3210,3 +3303,92 @@ class SmartZone(LightEntity, RestoreEntity):
             await asyncio.sleep(interval)
         if turn_off and generation == self._generation:
             await self._service(entity_id, 'turn_off')
+
+
+class BranchLight(LightEntity):
+    """Optional HA view. Physical listeners, ownership and profiles stay on the parent."""
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+    _attr_min_color_temp_kelvin = 1800
+    _attr_max_color_temp_kelvin = 10000
+
+    def __init__(self, parent, row, prefix):
+        self.parent = parent
+        self.row = row
+        self._attr_unique_id = prefix + parent._settings['key'] + ':' + row['id']
+        self._attr_name = parent._attr_name + ' ' + row['name']
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        targets = self.row['lights'] + ([self.row['relay']] if self.row['relay'] else [])
+
+        @callback
+        def changed(event):
+            self.async_write_ha_state()
+
+        self.async_on_remove(async_track_state_change_event(self.hass, targets, changed))
+
+    @property
+    def available(self):
+        return observed(self.parent.hass, self.row) != 'unknown' or bool(
+            self.row['relay'] and not self.parent._is_missing(self.row['relay']))
+
+    @property
+    def is_on(self):
+        return observed(self.parent.hass, self.row) == STATE_ON
+
+    @property
+    def supported_color_modes(self):
+        caps = [self.parent._capabilities(e) for e in self.row['lights']]
+        if any(c[1] for c in caps):
+            return {ColorMode.COLOR_TEMP}
+        return {ColorMode.BRIGHTNESS if any(c[0] for c in caps) else ColorMode.ONOFF}
+
+    @property
+    def color_mode(self):
+        return next(iter(self.supported_color_modes)) if self.is_on else None
+
+    @property
+    def supported_features(self):
+        return (LightEntityFeature.TRANSITION if self.supported_color_modes != {ColorMode.ONOFF}
+                else LightEntityFeature(0))
+
+    def _value(self, attr):
+        for eid in self.row['lights']:
+            state = self.parent.hass.states.get(eid)
+            if state and state.state == STATE_ON and attr in state.attributes:
+                return state.attributes[attr]
+        return None
+
+    @property
+    def brightness(self):
+        return self._value(ATTR_BRIGHTNESS) if self.is_on else None
+
+    @property
+    def color_temp_kelvin(self):
+        return self._value(ATTR_COLOR_TEMP_KELVIN) if self.is_on else None
+
+    async def _command(self, on, attrs):
+        parent = self.parent
+        async with parent._branch_lock:
+            # A second branch command must not cancel an in-flight sibling fade.
+            task = parent._active_task
+            if task and not task.done() and not parent._sleep_active:
+                generation = parent._generation
+                await asyncio.shield(asyncio.gather(task, return_exceptions=True))
+                if generation != parent._generation:
+                    return
+            if not parent._is_added:
+                return
+            brightness = attrs.get(ATTR_BRIGHTNESS)
+            parent._set_desired(on, branch_plan={self.row['id']: on},
+                                brightness_pct=round(clamp(brightness / 255 * 100, 1, 100))
+                                if brightness is not None else None,
+                                kelvin=attrs.get(ATTR_COLOR_TEMP_KELVIN),
+                                transition=attrs.get(ATTR_TRANSITION))
+
+    async def async_turn_on(self, **kwargs):
+        await self._command(True, kwargs)
+
+    async def async_turn_off(self, **kwargs):
+        await self._command(False, kwargs)

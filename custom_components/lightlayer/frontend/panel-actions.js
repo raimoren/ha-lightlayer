@@ -1568,18 +1568,18 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     });
     return result.join('\n');
   },
-  _actionTargets(rule,outputs){
+  _actionTargets(rule,outputs,z){
     const targets=new Set();
     for(const action of [rule.action,...rule.extra_actions||[]]){
       if(!action)continue;
       if(['automation','script','scene'].includes(action.type)){
         const id=action[action.type+'_entity'];
         targets.add(id?this._entityPill(id):this._graphItem(this._t("No outputs")));
-      }else if(action.type==='room_scene'){
-        const scene=this._entry?.room_scenes?.find(s=>s.id===action.room_scene_id);
-        targets.add(this._graphItem(scene?.name||action.room_scene_id||this._t("Scenes")));
-      }else if(action.type==='set_home_mode')targets.add(this._graphItem(action.home_mode));
-      else targets.add(outputs);
+      }else if(action.type?.startsWith('relay_')){
+        targets.add(action.relay_entity?this._entityPill(action.relay_entity):this._graphItem(this._t("No outputs")));
+      }else if(['room_scene','set_home_mode','activate_behavior','cancel_behavior'].includes(action.type)){
+        targets.add(this._graphItem(this._linkedDestination(action,z)));
+      }else targets.add(outputs);
     }
     return [...targets].join('');
   },

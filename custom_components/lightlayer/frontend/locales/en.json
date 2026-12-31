@@ -1,4 +1,7 @@
 {
+  "Supply connections unknown": "Supply connections unknown",
+  "Supply relay": "Supply relay",
+  "Supply relay · kept on": "Supply relay · kept on",
   "Use relay name: {0}": "Use relay name: {0}",
   "This may be a device setting. Switching the light could change that setting. Check the relay output.": "This may be a device setting. Switching the light could change that setting. Check the relay output.",
   "The relay is in {0} and the light is in {1}. Check that they belong together.": "The relay is in {0} and the light is in {1}. Check that they belong together.",

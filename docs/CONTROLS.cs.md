@@ -313,3 +313,12 @@ V nabídce **Světla → Předvolby světel** vyberte **Nová předvolba** nebo 
 Před uložením zkontrolujte náhled změn. U každého propojeného světla se změní hodnoty, které stále odpovídají původní předvolbě. Odlišné hodnoty zůstanou zachované. Pokud mezitím někdo upraví konfiguraci, načtěte ji znovu a zkontrolujte nový náhled.
 
 Chcete-li obnovit jednu hodnotu, otevřete propojené světlo a rozbalte **Původ hodnot**. U daného pole vyberte **Vrátit hodnotu předvolby** a světlo uložte.
+
+## Zdroj vstupu vypínače
+
+Otevři světlo, rozbal sekci vypínačů a u propojeného ovladače zvol **Upravit**. **Zdroj vstupu** platí pro všechna gesta jednoho tlačítka. Změnu přenes do návrhu a ulož světlo. Zrušením úprav vrátíš původní vazby.
+
+- Automatická volba upřednostní **Zigbee2MQTT Action**, pokud zná téma zařízení a všechna propojená gesta. Jinak zachová současný zdroj. Pod výběrem uvidíš, který zdroj návrh používá.
+- **Zigbee2MQTT Action** čte akci přímo ze zprávy zařízení. **Home Assistant MQTT Device** používá spouštěče dostupné v Home Assistantu. Volba je nedostupná, pokud by chybělo některé gesto nebo by vznikla duplicitní vazba.
+
+Stávající vypínače si ponechají uložený zdroj, dokud ho nezměníš. Automatická volba se vyhodnotí při propojení nebo výběru zdroje. LightLayer neposlouchá obě cesty zároveň a při vynechaném stisku mezi nimi nepřepíná. Při ukládání zkontroluj případná upozornění na vazby ve sdíleném chování.

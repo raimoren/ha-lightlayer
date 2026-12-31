@@ -58,6 +58,17 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
         for name in names:
             self.assertTrue(any(isinstance(d, ast.Attribute) and d.attr == 'require_admin' for d in functions[name].decorator_list), name)
 
+    def test_switch_input_source_round_trip(self):
+        from lightlayer_runtime_test.panel_api import _normalized_zone
+        for auto in (True, False):
+            source = dict(kind='z2m_action', topic='zigbee2mqtt/hall', subtype='toggle', auto_source=auto)
+            zone = dict(name='Hall', lights=['light.hall'], sources=[source])
+            saved = _normalized_zone(zone, 'hall')
+            self.assertIs(_normalized_zone(saved, 'hall')['sources'][0]['auto_source'], auto)
+            source['auto_source'] = 'false'
+            with self.assertRaisesRegex(ValueError, 'automatic input source'):
+                _normalized_zone(zone, 'hall')
+
     def test_release_version_consistent(self):
         self.assertEqual(json.loads((COMPONENT/'manifest.json').read_text())['version'], VERSION)
         self.assertEqual(VERSION, '1.2.0b1')

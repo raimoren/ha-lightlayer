@@ -2375,7 +2375,10 @@ class SmartZone(LightEntity, RestoreEntity):
                     if self._is_missing(eid): self._report_failure(eid, 'supply relay unavailable')
                 self._record('power_recovery_failed', reason='relay_unavailable')
             return False
-        if not await self._apply_relays(True, generation, relays):
+        # A temporarily unavailable relay may come back already powered.
+        # Only a command actually sent by this sequence needs a settling delay.
+        switched_on = []
+        if not await self._apply_relays(True, generation, relays, switched_on=switched_on):
             return False
         if not await self._wait_for_states(relays, (STATE_ON,), generation, timeout):
             if generation == self._generation:
@@ -2383,11 +2386,12 @@ class SmartZone(LightEntity, RestoreEntity):
                     if not self.hass.states.is_state(eid, STATE_ON): self._report_failure(eid, 'supply ON not confirmed')
                 self._record('power_recovery_failed', reason='relay_on_not_confirmed')
             return False
-        if was_off:
+        if switched_on:
             settle = self._settings.get('relay_on_settle_ms', 500)
             if self._press_trace.get():
                 self._record('relay_settling', publish=False, duration_ms=settle)
-            await asyncio.sleep(float(settle) / 1000)
+            if settle:
+                await asyncio.sleep(float(settle) / 1000)
         waited = bool(targets and any(self._is_missing(eid) for eid in targets))
         if waited:
             self._record('power_waiting_for_lights', targets=targets)
@@ -2406,7 +2410,7 @@ class SmartZone(LightEntity, RestoreEntity):
             self._record('power_recovery_partial' if missing else 'power_recovery_finished', unavailable=missing)
         return True
 
-    async def _apply_relays(self, desired: bool, generation: int, outputs=None) -> bool:
+    async def _apply_relays(self, desired: bool, generation: int, outputs=None, *, switched_on=None) -> bool:
         """Apply explicit ON/OFF, never switch.toggle, to avoid state races.
 
         The relay must remain in detached mode *at the device*. Never set
@@ -2444,6 +2448,8 @@ class SmartZone(LightEntity, RestoreEntity):
                 if not await self._verify_output('switch',relay,desired,{},generation):
                     return False
                 self._report_success(relay)
+                if desired and switched_on is not None:
+                    switched_on.append(relay)
                 self._record('relay_command_sent', relay=relay,
                              requested_state='on' if desired else 'off')
         return generation == self._generation

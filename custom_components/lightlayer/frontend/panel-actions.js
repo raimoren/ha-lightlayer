@@ -72,6 +72,28 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         </div>`).join('')}</div>
       <div class="hint" role="status" hidden>${this._html("No matches")}</div></div></div>`;
   },
+  _relayCandidates(){
+    const settings=new Set((this._installedDevices?.()||[]).flatMap(d=>(d.relay_settings||[]).map(r=>r.entity_id)));
+    return id=>{
+      const meta=this._entityMeta?.[id]||{},attrs=this._hass?.states?.[id]?.attributes||{};
+      if(!id.startsWith('switch.')||meta.category||settings.has(id)||meta.platform==='lightlayer')return false;
+      const label=fold([id.slice(7),meta.name,attrs.friendly_name].join(' ')).replace(/[_./-]+/g,' ');
+      return !/(?:^| )(?:detach\w*|decoupl\w*|interlock|child ?lock|key ?lock|button ?lock|led (?:indicator|status|control|mode)|indicator|backlight|power (?:on (?:state|behavior|behaviour)|outage memory)|inching|pulse mode|auto (?:off|on)|invert\w*|reverse mode|do not disturb|dnd|configuration|reboot|firmware|update|adaptive lighting|detsky zamek|podsviceni|kontrolka|rezim|nastaveni)(?: |$)/.test(label)
+        &&!/(?:^| )(?:status led|led|mode|config|restore state|lock)$/.test(fold(id.slice(7)).replace(/[_./-]+/g,' '));
+    };
+  },
+  _relayFilterLabel(){
+    return `<label class="inline"><input type="checkbox" data-all-switches>${this._html("Show all switches, including settings")}</label>`;
+  },
+  _bindRelayFilter(wrapper,select,input){
+    if(!['add-relay','branch-relay'].includes(select.id)||wrapper.querySelector('[data-all-switches]'))return;
+    const candidate=this._relayCandidates();
+    for(const option of select.options)if(option.value&&!candidate(option.value))option.dataset.relaySetting='1';
+    if(!wrapper.querySelector('[data-relay-setting]'))return;
+    wrapper.insertAdjacentHTML('beforeend',this._relayFilterLabel());
+    const all=wrapper.querySelector('[data-all-switches]');
+    all.onchange=()=>{this._filterPicker(wrapper);};
+  },
   _diagnosticsTools(lights){return `${this._zoneKey&&lights.length&&this._hass?.user?.is_admin?`<details class="minor-details"><summary>${this._html("Diagnostics")}</summary><button type="button" class="btn" data-action="timing-open" ${this._dirty?'disabled':''}>${this._html("Light diagnostics")}</button><button type="button" class="btn" data-action="suite-open" ${this._dirty?'disabled':''}>${this._html("Test scenarios")} · 1.1.0</button><button type="button" class="btn" data-action="guided-profiles" ${this._dirty?'disabled':''}>${this._html("Guided profile check")}</button><button type="button" class="btn" data-action="probe-bulb" ${this._dirty?'disabled':''}>${this._html("Test one bulb")}</button><p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p></details>`:''}`;},
   _openWiring(zone,standalone=false){
     const d=this._draft=this._makeDraft(zone);

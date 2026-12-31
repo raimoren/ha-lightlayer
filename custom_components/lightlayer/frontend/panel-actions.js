@@ -72,19 +72,68 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         </div>`).join('')}</div>
       <div class="hint" role="status" hidden>${this._html("No matches")}</div></div></div>`;
   },
-  _branchOutputs(lights,lightItem){
-    return this._branchCard()+`
+  _diagnosticsTools(lights){return `${this._zoneKey&&lights.length&&this._hass?.user?.is_admin?`<details class="minor-details"><summary>${this._html("Diagnostics")}</summary><button type="button" class="btn" data-action="timing-open" ${this._dirty?'disabled':''}>${this._html("Light diagnostics")}</button><button type="button" class="btn" data-action="suite-open" ${this._dirty?'disabled':''}>${this._html("Test scenarios")} · 1.1.0</button><button type="button" class="btn" data-action="guided-profiles" ${this._dirty?'disabled':''}>${this._html("Guided profile check")}</button><button type="button" class="btn" data-action="probe-bulb" ${this._dirty?'disabled':''}>${this._html("Test one bulb")}</button><p class="hint">${this._html("Uses saved settings only. Save any changes first.")}</p></details>`:''}`;},
+  _openWiring(zone,standalone=false){
+    const d=this._draft=this._makeDraft(zone);
+    this._branchMigration=null;
+    this._originalDraft=null;
+    if(!zone?.key||standalone||d.standalone||d.branches?.length)return;
+    this._branchMigration={draft:d,type:d.lighting_type,keep:d.keep_relay_power,toggle:d.branch_toggle};
+    const rows=this._branchRows();
+    if(rows?.length)this._assignBranches(rows);
+  },
+  _branchEditor(){
+    return this._draft.branches?.length||this._branchMigration?.draft===this._draft||
+      (this._zoneKey&&this._draft!==this._originalDraft&&this._draft.key===this._zoneKey);
+  },
+  _previewReady(){
+    return !!(this._draft?.branches?.length&&this._branchMigration?.draft===this._draft);
+  },
+  _lightSaveText(){
+    if(this._dirty)return this._t("● Unsaved light changes");
+    return this._previewReady()?this._t("Save to use these branches."):this._t("All light settings saved");
+  },
+  _originalWiringLink(){
+    return this._branchMigration?.draft===this._draft?
+      `<button type="button" class="quick-link" data-original-wiring>${this._html("Keep original wiring")}</button>`:'';
+  },
+  _needsSupplyChoice(){
+    const d=this._draft;
+    return !!(this._branchMigration?.draft===d&&!d.branches?.length&&d.lights.length&&d.relay_outputs.length>1);
+  },
+  _showSupplyChoice(){
+    this._error=this._t("Select the supply for each smart light before saving.");
+    this._render();
+    this.shadowRoot.querySelector('[data-supply-choice]')?.focus();
+  },
+  _supplyChoice(){
+    const d=this._draft;
+    if(this._supplyDraft!==d){this._supplyDraft=d;this._supplyChoices=new Map();}
+    const choices=this._supplyChoices;
+    return `<div class="card"><h2>${this._html("Lighting branches")}</h2>
+      <p>${this._html("Select the supply for each smart light before saving.")}</p>
+      <p class="hint">${this._html("Relays without assigned bulbs will switch conventional lights.")}</p>
+      ${d.lights.map((id,i)=>`<label class="field">${esc(this._entityName(id))} · ${esc(id)}
+        <select data-supply-choice="${i}"><option value="">${this._html("Choose a supply")}</option>
+        ${['direct',...d.relay_outputs].map(r=>`<option value="${esc(r)}" ${choices.get(id)===r?'selected':''}>${r==='direct'?this._html("Direct smart light"):esc(this._entityName(r)+' · '+r)}</option>`).join('')}</select></label>`).join('')}
+      <button class="btn primary" data-assign-supplies>${this._html("Configure branches")}</button></div>`;
+  },
+  _branchOutputs(lights,lightItem,tools){
+    if(this._needsSupplyChoice())return this._supplyChoice()+this._originalWiringLink()+tools;
+    return this._branchCard()+this._originalWiringLink()+tools+`
       ${lights.length?`<details class="card branch-tuning"><summary>${this._html("Individual light settings")}</summary>${this._roleEditor()}${lights.map(lightItem).join('')}</details>`:''}
       <div class="card"><h3>${this._html("Device visibility")}</h3>${this._outputVisibility()}<button class="btn" data-action="zone-visibility">${this._html("Manage visibility")}</button></div>`;
   },
-  _branchRows(){
+  _branchRows(choices){
     const d=this._draft;
     if(d.branches?.length)return this._clone(d.branches);
     if(!d.lights.length&&!d.relay_outputs.length)return [];
     const make=(relay,lights)=>({id:this._branchId(),name:this._entityName(relay||lights[0]).slice(0,64),lights:[...lights],relay,keep:!!(relay&&lights.length&&d.keep_relay_power),expose:false});
     if(!d.relay_outputs.length)return [make('',d.lights)];
-    if(d.lights.length&&d.relay_outputs.length>1)return null;
-    const rows=d.relay_outputs.map(r=>make(r,d.lights));
+    if(d.lights.length&&d.relay_outputs.length>1&&!choices)return null;
+    const rows=d.relay_outputs.map(r=>make(r,choices?d.lights.filter(id=>choices.get(id)===r):d.lights));
+    const direct=d.lights.filter(id=>choices?.get(id)==='direct');
+    if(direct.length)rows.push(make('',direct));
     if(new Set(rows.map(r=>r.name.toLowerCase())).size!==rows.length)
       rows.forEach((r,i)=>r.name=r.name.slice(0,59)+' '+(i+1));
     return rows;
@@ -118,17 +167,44 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       ${rows.length>1?this._field('relay_delay_ms',this._t("Between branches (ms)"),'number'):''}
       </div>`;
   },
-  _setBranches(rows){
+  _assignBranches(rows){
     const d=this._draft;
     d.branches=rows;d.branch_toggle||='any';d.lighting_type='auto';
     d.lights=rows.flatMap(r=>r.lights);d.relay_outputs=rows.map(r=>r.relay).filter(Boolean);
     d.keep_relay_power=false;
     this._supplyDecision=null;
     for(const id of Object.keys(d.per_light||{}))if(!d.lights.includes(id))delete d.per_light[id];
+  },
+  _setBranches(rows){
+    this._branchMigration=null;
+    this._assignBranches(rows);
     this._dirty=true;this._render();
   },
   _bindBranches(){
     const root=this.shadowRoot,d=this._draft;
+    const original=root.querySelector('[data-original-wiring]');
+    if(original)original.onclick=()=>{
+      const preview=this._branchMigration;
+      if(preview?.draft!==d)return;
+      delete d.branches;
+      d.lighting_type=preview.type;d.keep_relay_power=preview.keep;d.branch_toggle=preview.toggle;
+      this._originalDraft=d;this._branchMigration=null;this._error='';this._render();
+    };
+    const assign=root.querySelector('[data-assign-supplies]');
+    if(assign){
+      const picks=[...root.querySelectorAll('[data-supply-choice]')];
+      const update=()=>{
+        picks.forEach((select,i)=>this._supplyChoices.set(d.lights[i],select.value));
+        assign.disabled=picks.some(select=>!select.value);
+      };
+      picks.forEach(select=>select.onchange=()=>{update();this._dirty=true;});
+      update();
+      assign.onclick=()=>{
+        if(assign.disabled||this._draft!==d)return;
+        this._error='';this._setBranches(this._branchRows(this._supplyChoices));
+      };
+      return;
+    }
     if(!root.querySelector('[data-branch-add],[data-branch-enable]'))return;
     const rows=d.branches||[],enable=root.querySelector('[data-branch-enable]'),add=root.querySelector('[data-branch-add]');
     if(enable)enable.onclick=()=>{
@@ -138,7 +214,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     };
     if(add)add.onclick=()=>this._editBranch(-1);
     const mode=root.querySelector('[data-branch-toggle]');
-    if(mode)mode.onchange=()=>{d.branch_toggle=mode.value;this._dirty=true;};
+    if(mode)mode.onchange=()=>{d.branch_toggle=mode.value;this._setBranches(rows);};
     let from=null;
     const move=(i,j)=>{
       if(i==null||j<0||j>=rows.length||i===j)return;
@@ -937,11 +1013,11 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   _syncSaveBar(){
     const root=this.shadowRoot,save=root.querySelector('[data-action="save-zone"]');
     if(!save)return;
-    save.disabled=!this._dirty||this._busy;
+    save.disabled=(!this._dirty&&!this._previewReady())||this._busy;
     const discard=root.querySelector('.bar [data-action="discard"]');
     if(discard)discard.disabled=!this._dirty||this._busy;
     const status=root.querySelector('.bar .small');
-    if(status)status.textContent=this._dirty?this._t("● Unsaved light changes"):this._t("All light settings saved");
+    if(status)status.textContent=this._lightSaveText();
     const check=root.querySelector('[data-action="guided-profiles"]');
     if(check)check.disabled=!!this._dirty;
   },

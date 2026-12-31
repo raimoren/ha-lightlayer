@@ -41,6 +41,37 @@ class OutputReconciliationTests(IsolatedAsyncioTestCase):
         if z._output_repair_task:
             await z._output_repair_task
 
+    async def test_supply_cut_ends_pending_without_fabricating_bulb_feedback(self):
+        h,z = self.zone(relay_outputs=['switch.power'], verify_outputs=False)
+        h.states['switch.power'] = SimpleNamespace(state='on',attributes={})
+        await z.async_turn_off()
+        await z._active_task
+        self.assertEqual(z._verification['light.a']['status'], 'pending')
+        h.states['switch.power'].state = 'off'
+        h.states['light.a'].state = 'unavailable'
+        count = h.services.async_call.await_count
+        z.async_write_ha_state.reset_mock()
+        await self.check(z)
+        self.assertEqual(z._verification['light.a']['status'], 'cancelled')
+        self.assertNotIn('light.a', z._output_intents)
+        z.async_write_ha_state.assert_called()
+        h.states['switch.power'].state = 'on'
+        h.states['light.a'].state = 'on'
+        await self.check(z)
+        self.assertEqual(h.services.async_call.await_count, count)
+
+    async def test_cut_supply_only_ends_its_own_branch(self):
+        h,z = self.zone()
+        z._branches=[dict(relay='switch.power',lights=['light.a']),dict(relay='',lights=['light.b'])]
+        h.states['switch.power']=SimpleNamespace(state='off', attributes={})
+        h.states['light.b']=SimpleNamespace(state='off', attributes={})
+        for eid in ('light.a','light.b'):
+            z._remember_output_intent(eid,False,{},z._generation,0)
+        await self.check(z)
+        self.assertEqual(z._verification['light.a']['status'],'cancelled')
+        self.assertEqual(z._verification['light.b']['status'],'confirmed')
+        h.services.async_call.assert_not_called()
+
     async def test_missing_off_retried_and_then_confirmed(self):
         h, z = self.zone()
         await z.async_turn_off()
@@ -62,6 +93,7 @@ class OutputReconciliationTests(IsolatedAsyncioTestCase):
         await z._active_task
         h.states['light.a'].state = 'unavailable'
         await self.check(z)
+        self.assertEqual(z._verification['light.a']['status'], 'unavailable')
         self.assertEqual(h.services.async_call.await_count, 1)
         h.states['light.a'].state = 'on'
         await self.check(z)

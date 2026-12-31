@@ -22,6 +22,14 @@ with sync_playwright() as pw:
         {type:'automation',automation_entity:'automation.read'}]};
       entry.managed_lights=['desk','hall','bed'].map((key,i)=>({name:key,key,lights:['light.'+key],
         sources:i?[]:[s],rules:i?[]:[rule]}));
+      Object.assign(entry.managed_lights[0],{
+        relay_outputs:['switch.supply','switch.ceiling'],lights:['light.desk','light.two','light.strip'],
+        branches:[
+          {name:'Reading pair',relay:'switch.supply',lights:['light.desk','light.two'],keep:true},
+          {name:'Ceiling',relay:'switch.ceiling',lights:[]},
+          {name:'Accent',relay:'',lights:['light.strip']}]
+      });
+      entry.managed_lights[0].rules.push({name:'Relay only',trigger:{type:'time',at:'09:00'},action:{type:'relay_off',relay_entity:'switch.ceiling'}});
       entry.standalone_controls=[{key:'remote',name:'Remote',sources:[s],
         rules:[{trigger,name:'Run',action:{type:'script',script_entity:'script.play'}}]}];
       entry.shared_behaviors=[{name:'Everywhere',all_lights:true,trigger:{type:'time',at:'07:00'},action:{type:'on'}}];
@@ -36,7 +44,34 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':390,'height':844})
     group=page.locator('#map-group')
     rows=page.locator('.map-route')
+    assert not errors,errors
     assert rows.filter(has_text='Everywhere').count()==3
+    mixed=rows.filter(has_text='Desk press')
+    branches=mixed.locator('.wire-branch')
+    assert branches.count()==3
+    assert branches.first.locator('[data-map-focus]').evaluate_all('els=>els.map(e=>e.dataset.mapFocus)')==['switch.supply','light.desk','light.two']
+    assert branches.first.locator('.wire-fed .wire-load').count()==2
+    assert 'kept on' in branches.first.inner_text()
+    assert 'Switches the light' in branches.nth(1).inner_text()
+    assert 'Direct smart light' in branches.last.inner_text()
+    assert mixed.locator('[data-map-focus="automation.read"]').count()==1
+    assert not mixed.locator('.wire-branch [data-map-focus="automation.read"]').count()
+    assert not rows.filter(has_text='Relay only').locator('.wire-branch').count()
+    assert not rows.filter(has_text='script.play').locator('.wire-branch').count()
+    assert page.evaluate('''()=>{
+      const z=panel._zones[0],box=document.createElement('div');
+      box.innerHTML=panel._zoneGraph(z,true);
+      const branch=box.querySelector('.wire-branch');
+      if(!branch||branch.querySelector('[data-live-entity]').dataset.liveEntity!=='switch.supply'||branch.querySelectorAll('.wire-fed [data-live-entity]').length!==2)return false;
+      box.innerHTML=panel._ruleGraph(panel._sharedRules[0]);
+      if(!box.querySelector('.wire-fed'))return false;
+      box.innerHTML=panel._wiringTargets({...z,branches:[]});
+      return !box.querySelector('.wire-fed') && box.textContent.includes('Supply connections unknown');
+    }''')
+    page.locator('#map-search').fill('Reading pair')
+    rows.filter(has_text='script.play').wait_for(state='detached')
+    assert mixed.count()==1 and not rows.filter(has_text='Relay only').count()
+    page.locator('[data-action=map-clear]').click()
     for key in ['light','control','type','area','gesture']:
         group.select_option(key)
         assert page.locator('.path-group').count()>=2

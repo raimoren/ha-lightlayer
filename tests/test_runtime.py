@@ -55,7 +55,7 @@ from lightlayer_runtime_test.light import SmartZone
 mod('probatio', Required=lambda key,**kwargs:key, Optional=lambda key,**kwargs:key)
 mod('homeassistant.components.websocket_api', websocket_command=lambda schema:lambda f:f,
     require_admin=lambda f:f, async_response=lambda f:f)
-mod('homeassistant.helpers.area_registry',async_get=Mock());mod('homeassistant.helpers.device_registry',async_get=Mock());mod('homeassistant.helpers.entity_registry',async_get=Mock())
+mod('homeassistant.helpers.area_registry',async_get=Mock());mod('homeassistant.helpers.device_registry',async_get=Mock());mod('homeassistant.helpers.entity_registry',async_get=Mock(),async_entries_for_config_entry=lambda *_: [])
 from lightlayer_runtime_test.panel_api import ws_simulate, ws_conflicts, ws_home_mode, ws_activity, ws_cancel_sleep_fade
 
 

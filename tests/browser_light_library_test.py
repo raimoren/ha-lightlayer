@@ -101,7 +101,7 @@ def exercise(browser, lang, width):
     page.locator('[data-action=devices-tab][data-kind=switch]').click()
     page.locator('[data-device-browser] p[role=status]').wait_for()
     assert not page.locator('[data-device-list]').count()
-    open_light(page, 'room')
+    open_light(page, 'room');page.locator('[data-original-wiring]').click()
     button = page.locator('[data-action=light-library]')
     def show():
         if not button.is_visible():

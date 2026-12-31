@@ -1,7 +1,7 @@
 // Exercise the real panel bindings, including changed action types and revisioned saves.
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
-const context={
+const context={crypto:require('node:crypto').webcrypto,
   HTMLElement:class{attachShadow(){}},LightLayerLocale:class{},customElements:{get(){},define(){}},
   setInterval:()=>1,clearInterval(){},catalogView:()=>({}),window:{confirm:()=>true},console
 };

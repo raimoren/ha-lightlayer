@@ -128,11 +128,18 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this._render();
     this.shadowRoot.querySelector('[data-supply-choice]')?.focus();
   },
+  _branchHelp(){
+    return `<p class="hint">${this._html("One light can control several branches together. Each branch groups the devices that share a power supply.")}</p>
+      <details class="minor-details"><summary>${this._html("Which devices belong together?")}</summary>
+      <p>${this._html("Bathroom example: one relay switches the ceiling light. Put it in its own branch. A second relay powers the smart mirror bulb. Put that relay and bulb together in another branch.")}</p>
+      <p>${this._html("For a smart bulb with permanent power, choose Direct smart light. Only assign a relay if it actually supplies the bulb.")}</p>
+      <p>${this._html("Home Assistant gets one shared light by default. Enable Separate entity in HA to control a branch on its own as well.")}</p></details>`;
+  },
   _supplyChoice(){
     const d=this._draft;
     if(this._supplyDraft!==d){this._supplyDraft=d;this._supplyChoices=new Map();}
     const choices=this._supplyChoices;
-    return `<div class="card"><h2>${this._html("Lighting branches")}</h2>
+    return `<div class="card"><h2>${this._html("Lighting branches")}</h2>${this._branchHelp()}
       <p>${this._html("Select the supply for each smart light before saving.")}</p>
       <p class="hint">${this._html("Relays without assigned bulbs will switch conventional lights.")}</p>
       ${d.lights.map((id,i)=>`<label class="field">${esc(this._entityName(id))} · ${esc(id)}
@@ -171,9 +178,9 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     const add=`<button class="btn" type="button" data-branch-add>＋ ${this._html("Add branch")}</button>`;
     if(!rows.length)return `<div class="card"><div class="inline"><h3 class="grow">${this._html("Lighting branches")}</h3>
       ${d.lights.length||d.relay_outputs.length?`<button class="btn" data-branch-enable>${this._html("Configure branches")}</button>`:add}</div>
-      <p class="hint">${this._html("Separate switched lights from power supplies, or expose a branch in Home Assistant.")}</p></div>`;
+      ${this._branchHelp()}</div>`;
     const parent=this._entry?.light_entity_ids?.[d.key]||d.name;
-    return `<div class="card"><div class="inline"><h2 class="grow">${this._html("Lighting branches")}</h2>${add}</div>
+    return `<div class="card"><div class="inline"><h2 class="grow">${this._html("Lighting branches")}</h2>${add}</div>${this._branchHelp()}
       ${rows.map((row,i)=>`<div class="target-item" data-branch-row="${i}" style="margin-top:12px;overflow-wrap:anywhere">
         <div class="inline"><button class="btn" draggable="true" data-grip title="${this._html("Drag to reorder")}">⠿</button>
         <strong class="grow">${esc(row.name)}</strong>

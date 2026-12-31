@@ -88,6 +88,20 @@ In the light's advanced settings, enable **Expose behavior status in Home Assist
 
 Use the separate effects event entity to listen for `completed`, `cancelled`, `skipped` or `failed`. To react only to a successful wake-up, filter for `completed` and the attribute `effect: wake_up`. Completion means the command sequence finished. Check the physical light's state if the automation needs confirmation from the bulb. Pausing management makes status unavailable. Reloading does not publish an outcome for the interrupted run.
 
+## Lighting branches
+
+Want one bathroom switch to turn on both the ceiling and the mirror? Create one LightLayer light called **Bathroom**. In **Light → Lighting branches**, group the outputs by how they get power.
+
+| Branch | Wiring type | What to select |
+| --- | --- | --- |
+| Ceiling | Smart relay + conventional light | Just the relay that switches the ceiling light. |
+| Mirror | Smart relay + smart light | The supply relay and the smart bulb it powers. LightLayer turns the relay on if needed before sending the bulb its settings. |
+| Optional strip | Direct smart light | The strip itself if it has permanent power. |
+
+A wall switch is an input. Linking it does not assign its relay to a branch. If several bulbs share a relay, put them in the same branch. When editing an existing light, review the proposed branches. If multiple relays could power a bulb, choose its supply before saving.
+
+Home Assistant gets one shared light by default. Enable **Separate entity in HA** on Mirror if you also want to turn on the mirror alone. The shared light still controls both branches.
+
 ## Output roles
 
 Open the full light editor and expand **Output roles** under Smart bulbs.

@@ -14,7 +14,7 @@ with sync_playwright() as pw:
     page.evaluate("""()=>{
       window.el=document.querySelector('lightlayer-panel');
       const states=Object.fromEntries(['switch.ceiling','switch.supply','light.mirror','light.two'].map(id=>[id,{state:'off',attributes:{friendly_name:id}}]));
-      el.hass={states,user:{is_admin:true},callWS:async()=>({version:'1.1.4rc5',entries:[{id:'demo',title:'LL',managed_lights:[
+      el.hass={states,user:{is_admin:true},callWS:async()=>({version:'1.1.4rc6',entries:[{id:'demo',title:'LL',managed_lights:[
         {key:'bath',name:'Bathroom',lights:[],relay_outputs:['switch.ceiling'],sources:[]}]}],defaults:{}})};
     }""")
     page.get_by_role('heading',name='Lighting overview').wait_for()

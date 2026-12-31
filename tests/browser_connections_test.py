@@ -51,6 +51,13 @@ with sync_playwright() as pw:
     assert branches.count()==3
     assert branches.first.locator('[data-map-focus]').evaluate_all('els=>els.map(e=>e.dataset.mapFocus)')==['switch.supply','light.desk','light.two']
     assert branches.first.locator('.wire-fed .wire-load').count()==2
+    for width in (1280,390):
+        page.set_viewport_size({'width':width,'height':844})
+        assert branches.first.evaluate('''branch=>{
+          const [relay,first,second]=Array.from(branch.querySelectorAll('[data-map-focus]'),e=>e.getBoundingClientRect());
+          return relay.right<first.left && Math.abs(relay.top-first.top)<1 &&
+            first.left===second.left && first.bottom<=second.top && branch.scrollWidth<=branch.clientWidth+1;
+        }'''),width
     assert 'kept on' in branches.first.inner_text()
     assert 'Switches the light' in branches.nth(1).inner_text()
     assert 'Direct smart light' in branches.last.inner_text()

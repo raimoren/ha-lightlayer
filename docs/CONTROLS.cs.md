@@ -267,3 +267,12 @@ V nabídce **⋯** můžete rozvrh přejmenovat, duplikovat nebo přesunout dny.
 Nad grafem vyberte **Skokové** pro zachování hodnot do dalšího bodu nebo **Plynulé** pro postupnou změnu jasu, teploty bílé a podporovaných barev. Volba funguje i pro tři základní období a platí pro všechny dny. Chcete-li průběžně upravovat i rozsvícená světla, zapněte **Aktualizovat během svícení**. Při řízení podle luxů určují změny prahy senzoru.
 
 Zapněte **Porovnat rozvrhy**. Legenda ukazuje den náhledu každého rozvrhu. Přetahovat lze jen body plné čáry. Po najetí myší uvidíte hodnoty ve stejném čase. Interpolace, sezónní režim, řízení barev a přechody jsou společné pro celý týden. Prahy senzorů zůstávají společné až do přepnutí na pojmenovaná období.
+
+## Zdroj vstupu vypínače
+
+Otevři světlo, rozbal sekci vypínačů a u propojeného ovladače zvol **Upravit**. **Zdroj vstupu** platí pro všechna gesta jednoho tlačítka. Změnu přenes do návrhu a ulož světlo. Zrušením úprav vrátíš původní vazby.
+
+- Automatická volba upřednostní **Zigbee2MQTT Action**, pokud zná téma zařízení a všechna propojená gesta. Jinak zachová současný zdroj. Pod výběrem uvidíš, který zdroj návrh používá.
+- **Zigbee2MQTT Action** čte akci přímo ze zprávy zařízení. **Home Assistant MQTT Device** používá spouštěče dostupné v Home Assistantu. Volba je nedostupná, pokud by chybělo některé gesto nebo by vznikla duplicitní vazba.
+
+Stávající vypínače si ponechají uložený zdroj, dokud ho nezměníš. Automatická volba se vyhodnotí při propojení nebo výběru zdroje. LightLayer neposlouchá obě cesty zároveň a při vynechaném stisku mezi nimi nepřepíná. Při ukládání zkontroluj případná upozornění na vazby ve sdíleném chování.

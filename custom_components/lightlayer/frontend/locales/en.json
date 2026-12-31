@@ -1,4 +1,8 @@
 {
+  "Input source": "Input source",
+  "Automatic prefers Zigbee2MQTT Action.": "Automatic prefers Zigbee2MQTT Action.",
+  "No separate alternative covers all linked gestures.": "No separate alternative covers all linked gestures.",
+  "No verified Zigbee2MQTT device mapping.": "No verified Zigbee2MQTT device mapping.",
   "Show all switches, including settings": "Show all switches, including settings",
   "Save to use these branches.": "Save to use these branches.",
   "Keep original wiring": "Keep original wiring",

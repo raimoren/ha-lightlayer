@@ -120,10 +120,19 @@ def exercise(browser, lang, width):
     assert page.evaluate('panel._draft.lights')==['light.bulb','light.spare']
     assert not page.evaluate('writes')
     page.evaluate("""()=>{panel._draft.lighting_type='SMART_RELAY_SMART_LIGHT';panel._render()}""")
+    page.evaluate('''()=>{
+      panel._hass.states['switch.tuning']={state:'on',attributes:{}};
+      panel._entityMeta['switch.tuning']={category:'config',device_id:'r1',platform:'mqtt'};
+      panel._render();
+    }''')
     relay=page.locator('[data-action=devices-pick][data-kind=relay]')
     if not relay.is_visible():
         page.locator('#lightlayer-outputs > summary').click()
     relay.click()
+    assert page.locator('dialog [data-choose]').count()==1
+    page.locator('dialog [data-all-switches]').check()
+    assert page.locator('dialog [data-choose]').count()==2
+    page.locator('dialog [data-all-switches]').uncheck()
     page.locator('dialog [data-choose]').click()
     assert page.evaluate('panel._draft.relay_outputs')==['switch.relay']
     show()

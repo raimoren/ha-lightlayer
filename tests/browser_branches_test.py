@@ -25,9 +25,28 @@ with sync_playwright() as pw:
     assert page.locator('[data-action="save-zone"]').is_enabled()
     assert not page.locator('[data-field=lighting_type]').count()
     assert page.locator('[data-branch-row]').first.get_by_text('Switches the light',exact=False).count()==1
+    page.evaluate('''()=>{
+      for(const id of ['switch.lock_setting','switch.detached_mode','switch.wall','switch.wall_child_lock','switch.status_led','switch.wall_2']){
+        el._hass.states[id]={state:'off',attributes:{}};
+        el._entityMeta[id]={device_id:'wall',platform:'mqtt'};
+      }
+      el._entityMeta['switch.lock_setting'].category='config';
+      el._draft.sources=[{kind:'mqtt_device',device_id:'wall',subtype:'toggle'}];
+      el._render();
+    }''')
+    assert page.evaluate('el._draft.relay_outputs')==['switch.ceiling']
+    assert not page.locator('[data-supply-review]').count()
     page.locator('[data-branch-add]').click()
-    page.locator('#branch-name').fill('Mirror')
     page.locator('#branch-type').select_option('1')
+    relay=page.locator('#branch-relay')
+    def choices():
+        return relay.evaluate("e=>[...e.options].filter(o=>o.value&&!o.disabled).map(o=>o.value)")
+    assert set(choices())=={'switch.supply','switch.wall','switch.wall_2'},choices()
+    page.locator('#branch-supply [data-all-switches]').check()
+    assert len(choices())==7,choices()
+    page.locator('#branch-supply [data-all-switches]').uncheck()
+    assert len(choices())==3
+    page.locator('#branch-name').fill('Mirror')
     page.locator('#branch-supply input[data-combo-input]').fill('supply')
     page.locator('#branch-supply [role=option]').filter(has_text='supply').first.click()
     for eid in ['light.mirror','light.two']:

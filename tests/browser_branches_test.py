@@ -14,7 +14,7 @@ with sync_playwright() as pw:
     page.evaluate("""()=>{
       window.el=document.querySelector('lightlayer-panel');
       const states=Object.fromEntries(['switch.ceiling','switch.supply','light.mirror','light.two'].map(id=>[id,{state:'off',attributes:{friendly_name:id}}]));
-      el.hass={states,user:{is_admin:true},callWS:async()=>({version:'1.1.4rc7',entries:[{id:'demo',title:'LL',managed_lights:[
+      el.hass={states,user:{is_admin:true},callWS:async()=>({version:'1.1.4rc8',entries:[{id:'demo',title:'LL',managed_lights:[
         {key:'bath',name:'Bathroom',lights:[],relay_outputs:['switch.ceiling'],sources:[]}]}],defaults:{}})};
     }""")
     page.get_by_role('heading',name='Lighting overview').wait_for()
@@ -95,5 +95,36 @@ with sync_playwright() as pw:
     assert page.evaluate('el._draft.branches')==before
     page.locator('[data-original-wiring]').click()
     assert page.evaluate('el._draft.keep_relay_power && !el._draft.branches?.length')
+    # A legacy output can be a writable device setting even without HA category metadata.
+    page.evaluate('''()=>{
+      el._dirty=false;
+      el._areas=[{id:'a',name:'Hall'},{id:'b',name:'Office'}];
+      el._entityMeta['switch.wall'].area_id='b';
+      el._hass.states['switch.wall'].attributes.friendly_name='Office wall';
+      const bad='switch.wall_delayed_power_on_state';
+      el._hass.states[bad]={state:'off',attributes:{}};
+      Object.assign(el._zones[0],{lights:[],branches:[],area_id:'a',relay_outputs:[bad]});
+      el._chooseZone('bath');
+    }''')
+    warning=page.locator('[data-relay-warning]')
+    assert 'device setting' in warning.inner_text()
+    assert page.evaluate("el._conflictsView().includes('switch.wall_delayed_power_on_state')")
+    assert page.evaluate('!el._dirty && el._draft.branches[0].relay===el._zones[0].relay_outputs[0]')
+    page.locator('[data-edit-branch]').first.click()
+    assert not page.locator('[data-use-relay-name]').is_visible()
+    page.locator('#branch-name').fill('My own name')
+    page.locator('#branch-supply input[data-combo-input]').fill('Office wall')
+    page.locator('#branch-supply [role=option]').filter(has_text='Office wall').first.click()
+    advice=page.locator('[data-branch-advice]').inner_text()
+    assert 'Office' in advice and 'Hall' in advice and 'device setting' not in advice,advice
+    assert page.locator('#branch-name').input_value()=='My own name'
+    page.locator('[data-use-relay-name]').click()
+    assert page.locator('#branch-name').input_value()=='Office wall'
+    page.locator('#branch-apply').click()
+    assert page.evaluate("el._draft.branches[0].relay==='switch.wall' && el._draft.branches[0].name==='Office wall'")
+    assert 'Office' in warning.inner_text()
+    page.evaluate("el._draft.area_id='b';el._render()")
+    assert not warning.count()
+    assert page.evaluate("el._relayWarnings([{relay_outputs:['switch.lock_setting']}]).includes('device setting')")
     assert not errors,errors
     browser.close()

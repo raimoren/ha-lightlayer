@@ -72,6 +72,31 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         </div>`).join('')}</div>
       <div class="hint" role="status" hidden>${this._html("No matches")}</div></div></div>`;
   },
+  _relayWarnings(zones,{ids,rooms,savedAreas}={}){
+    const rows=[];
+    let candidate;
+    for(const z of zones){
+      const area=savedAreas?.[z.key]??z.area_id,room=rooms?.get(area)??area;
+      const outputs=new Set([...(z.relay_outputs||[]),...(z.branches||[]).map(b=>b.relay)].filter(Boolean));
+      for(const source of outputs){
+        candidate??=this._relayCandidates();
+        const id=ids?.get(source)||source,other=this._entityArea(id);
+        const reason=!candidate(id)?this._html("This may be a device setting. Switching the light could change that setting. Check the relay output."):
+          room&&other&&room!==other?this._html("The relay is in {0} and the light is in {1}. Check that they belong together.",{0:esc(this._areaName(other)||other),1:esc(this._areaName(room)||room)}):'';
+        if(reason)rows.push(`<div data-relay-warning style="overflow-wrap:anywhere"><strong>${esc(z.name||z.key)} · ${esc(id)}</strong><br>${reason}</div>`);
+      }
+    }
+    return rows.length?`<div class="callout" role="status">${rows.join('')}</div>`:'';
+  },
+  _restoreRelayWarnings(dialog,backup){
+    const target=dialog.querySelector('[data-restore-relays]');
+    if(!target)return;
+    const update=()=>{
+      target.innerHTML=this._relayWarnings(backup.managed_lights,this._restoreSelections(dialog));
+    };
+    for(const field of dialog.querySelectorAll('[data-restore-entity],[data-restore-area]'))field.onchange=update;
+    update();
+  },
   _relayCandidates(){
     const settings=new Set((this._installedDevices?.()||[]).flatMap(d=>(d.relay_settings||[]).map(r=>r.entity_id)));
     return id=>{
@@ -277,6 +302,8 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       <div class="import-body"><label class="field">${this._html("Branch name")}<input id="branch-name" maxlength="64" value="${esc(row.name)}"></label>
       <label class="field">${this._html("Wiring type")}<select id="branch-type">${['Smart relay + conventional light','Smart relay + smart light','Direct smart light'].map((v,i)=>`<option value="${i}">${this._html(v)}</option>`).join('')}</select></label>
       <div class="card" id="branch-preview"></div><div id="branch-supply"><strong id="branch-role"></strong>${this._entityPicker('branch-relay','switch',row.relay,'',options)}</div>
+      <div data-branch-advice></div>
+      <button type="button" class="quick-link" data-use-relay-name hidden></button>
       <div id="branch-bulbs"></div>
       <label class="inline"><input id="branch-keep" type="checkbox" ${row.keep?'checked':''}>${this._html("Keep supply on after switching off the bulbs")}</label>
       <label class="inline"><input id="branch-expose" type="checkbox" ${row.expose?'checked':''}>${this._html("Separate entity in HA")}</label>
@@ -286,9 +313,15 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     this.shadowRoot.append(dialog);
     const q=s=>dialog.querySelector(s),kind=q('#branch-type'),relay=q('#branch-relay'),bulbs=q('#branch-bulbs'),name=q('#branch-name'),keep=q('#branch-keep'),expose=q('#branch-expose');
     kind.value=row.relay?(row.lights.length?'1':'0'):'2';
+    const rename=q('[data-use-relay-name]');
+    const relayName=()=>this._entityName(relay.value).trim().slice(0,64);
+    rename.onclick=()=>{name.value=relayName();update();};
     const value=()=>({...row,name:name.value.trim(),relay:kind.value==='2'?'':relay.value,lights:kind.value==='0'?[]:row.lights,keep:kind.value==='1'&&keep.checked,expose:expose.checked});
     const update=()=>{
       const v=value();
+      q('[data-branch-advice]').innerHTML=v.relay?this._relayWarnings([{name:d.name,area_id:d.area_id,relay_outputs:[v.relay]}]):'';
+      rename.hidden=!v.relay||v.relay===row.relay||v.name===relayName();
+      if(!rename.hidden)rename.textContent=this._t("Use relay name: {0}",{0:relayName()});
       q('#branch-supply').hidden=kind.value==='2';bulbs.hidden=kind.value==='0';keep.parentElement.hidden=kind.value!=='1';
       q('#branch-role').textContent=this._t(kind.value==='1'?"Power supply only":"Switches the light");
       const ready=kind.value==='0'?v.relay:kind.value==='1'?v.relay&&v.lights.length:v.lights.length;
@@ -1838,11 +1871,16 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       <p>${this._html("Lights removed")}: ${esc(removed.join(', ')||'—')}</p>
       ${roomIds.map(id=>`<label class="field">${this._html("Missing room")} · ${esc(id)}${scenes.has(id)?' · '+esc([...scenes.get(id)].join(', ')):''}<select data-restore-area="${esc(id)}"><option value="">${scenes.has(id)?this._html("Select a replacement room"):'—'}</option>${this._areas.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`).join('')}
       ${missing.map(id=>`<label class="field">${esc(id)}<select data-restore-entity="${esc(id)}"><option value="">${this._html("Keep existing ID")}</option>${entities.filter(e=>e.split('.')[0]===id.split('.')[0]).map(e=>`<option>${esc(e)}</option>`).join('')}</select></label>`).join('')}
+      <div data-restore-relays></div>
       <button type="button" class="btn danger" data-full-restore>${this._html("Restore entire controller")}</button></details>`;
   },
+  _restoreSelections(root){
+    const ids=new Map([...root.querySelectorAll('[data-restore-entity]')].filter(x=>x.value).map(x=>[x.dataset.restoreEntity,x.value]));
+    const rooms=new Map([...root.querySelectorAll('[data-restore-area]')].map(x=>[x.dataset.restoreArea,x.value]));
+    return {ids,rooms};
+  },
   _remapBackup(backup){
-    const ids=new Map([...this.shadowRoot.querySelectorAll('[data-restore-entity]')].filter(x=>x.value).map(x=>[x.dataset.restoreEntity,x.value]));
-    const rooms=new Map([...this.shadowRoot.querySelectorAll('[data-restore-area]')].map(x=>[x.dataset.restoreArea,x.value]));
+    const {ids,rooms}=this._restoreSelections(this.shadowRoot);
     return this._restoreMapped(backup,ids,rooms);
   },
   _mappedSettings(value,ids,rooms=new Map()){
@@ -1852,7 +1890,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
         if(field==='area_id'||field==='favorites')return rooms.get(v)??v;
         if(field==='scope'&&v.startsWith('area:')&&rooms.get(v.slice(5)))return 'area:'+rooms.get(v.slice(5));
         if(field==='source'&&v.includes('|'))return v.split('|').map(part=>ids.get(part)??part).join('|');
-        if(field.endsWith('_entity')||['entity_id','lights','relay_outputs','source','target','on_start','on_end','cancel_event','threshold','lux_threshold','schedule_sensor','schedule_low','schedule_high'].includes(field))return ids.get(v)??v;
+        if(field.endsWith('_entity')||['entity_id','lights','relay_outputs','relay','source','target','on_start','on_end','cancel_event','threshold','lux_threshold','schedule_sensor','schedule_low','schedule_high'].includes(field))return ids.get(v)??v;
       }
       if(!v||typeof v!=='object')return v;
       const rows=Object.entries(v).map(([k,x])=>[ids.get(k)??k,remap(x,k)]);
@@ -1901,6 +1939,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
     return `<dialog class="import-dialog" id="import-dialog" aria-labelledby="import-title" aria-describedby="import-description">
       <header class="import-header"><h2 id="import-title">${this._html("Review configuration import")}</h2><p id="import-description" class="hint">${esc(p.filename)} · ${esc(p.controller)}</p></header>
       <div class="import-body">${this._restoreOptions(p)}<p class="hint">${this._html("Matching light IDs are compared with saved light settings. No change refers to the light itself; shared sections are imported separately. Unselected lights are kept. Missing entities are warnings, not import errors.")}</p>
+      <div data-import-relays></div>
       <label class="import-select-all"><input type="checkbox" data-import-all> ${this._html("Select all lights")}</label>
       <div class="import-list">${b.managed_lights.map(z=>{const row=previous.get(z.key),merge=row.existing_name!==null,status=row.status==='unchanged'?'unchanged':row.status==='new'?'create':'merge';return `<div class="import-row"><label><input type="checkbox" data-import-light="${esc(z.key)}"><span class="grow"><strong>${esc(z.name||z.key)}</strong>${merge&&row.existing_name!==z.name?`<span class="small">${this._html("Existing light: {0}",{0:esc(row.existing_name)})}</span>`:''}</span></label>${this._importWarning(row.warnings)}<span class="import-mode ${status}">${status==='unchanged'?this._html("No change"):status==='create'?this._html("New"):this._html("Update")}</span></div>`;}).join('')}</div>
       ${Array.isArray(b.standalone_controls)||Array.isArray(b.lighting_schemes)||Array.isArray(b.shared_behaviors)||b.visibility_policy?`<div class="import-options"><h3>${this._html("Also import")}</h3>
@@ -1926,6 +1965,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
   _importVisibilityAllowed(){const p=this._importPreview;return p.selected.size===p.backup.managed_lights.length&&p.preview.existing_keys.every(k=>p.selected.has(k));},
   _updateImportPreview(){
     const p=this._importPreview,d=this.shadowRoot.getElementById('import-dialog');if(!p||!d)return;
+    d.querySelector('[data-import-relays]').innerHTML=this._relayWarnings(p.backup.managed_lights.filter(z=>p.selected.has(z.key)));
     const all=d.querySelector('[data-import-all]');all.checked=p.selected.size===p.backup.managed_lights.length;all.indeterminate=p.selected.size>0&&!all.checked;all.disabled=p.applying;
     for(const input of d.querySelectorAll('[data-import-light]')){input.checked=p.selected.has(input.dataset.importLight);input.disabled=p.applying;}
     for(const input of d.querySelectorAll('[data-import-option]')){
@@ -1955,6 +1995,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       if(!p.applying&&window.confirm(this._t("Replace all controller settings and remove lights absent from the backup?")))this._applyImportPreview(true);
     });
     d.querySelector('[data-import-submit]').addEventListener('click',()=>this._applyImportPreview());
+    this._restoreRelayWarnings(d,p.backup);
     this._updateImportPreview();d.showModal();
   },
   async _importBackup(fileInput){

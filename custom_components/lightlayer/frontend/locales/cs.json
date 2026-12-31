@@ -1,4 +1,8 @@
 {
+  "Input source": "Zdroj vstupu",
+  "Automatic prefers Zigbee2MQTT Action.": "Automatická volba upřednostňuje Zigbee2MQTT Action.",
+  "No separate alternative covers all linked gestures.": "Pro všechna propojená gesta není dostupný jiný samostatný zdroj.",
+  "No verified Zigbee2MQTT device mapping.": "Chybí ověřené přiřazení zařízení Zigbee2MQTT.",
   "Show all switches, including settings": "Zobrazit všechny přepínače včetně nastavení",
   "Save to use these branches.": "Uložením začnete používat tyto větve.",
   "Keep original wiring": "Ponechat původní zapojení",

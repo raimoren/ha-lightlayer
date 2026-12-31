@@ -1438,6 +1438,89 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       <button type="button" class="btn primary" data-apply-device>${this._html("Apply to draft")}</button>
     </div></dialog>`;
   },
+  _sourceSelector(source,index){
+    if(!['mqtt_device','z2m_action'].includes(source.kind))return '';
+    return `<label class="small">${this._html("Input source")}<select data-input-source="${index}" disabled>
+      <option value="auto">${this._html("Automatic")}</option>
+      <option value="z2m_action">Zigbee2MQTT Action</option>
+      <option value="mqtt_device">Home Assistant MQTT Device</option>
+    </select></label><div class="meta" data-source-detail></div>`;
+  },
+  _directActions(info,items){
+    const profile=info?.converter_device,topic=info?.mqtt_topic;
+    return topic?.startsWith('zigbee2mqtt/')&&!/[+#]/.test(topic)&&!topic.includes('/bridge/')&&!topic.endsWith('/set')&&
+      profile?.action_enum&&items.every(s=>/^[A-Za-z0-9_-]{1,48}$/.test(s.subtype)&&profile.actions?.includes(s.subtype));
+  },
+  _automaticLearned(sources){
+    const info=this._deviceInfo;
+    if(!info?.mqtt_topic||info.id!==this._deviceId||!sources.every(s=>s.kind==='mqtt_device'&&s.device_id===info.id))return sources;
+    if([this._draft,...this._zones].some(z=>z?.sources?.some(s=>this._inventoryOwns(info,s))))return sources;
+    return this._automaticPreset(info,sources);
+  },
+  _automaticPreset(info,primary){
+    if(!info.mqtt_topic||info.aqara_t2||this._devices.some(d=>d.id!==info.id&&d.mqtt_topic===info.mqtt_topic))return primary;
+    const complete=[...primary,...this._knownControlBindings(primary,info,[])];
+    const direct=this._directActions(info,complete);
+    return primary.map(({device_id,...s})=>direct?
+      {...s,kind:'z2m_action',topic:info.mqtt_topic,auto_source:true}:
+      {...s,device_id,auto_source:true});
+  },
+  async _bindInputSource(dialog,state){
+    const select=dialog.querySelector('[data-input-source]');
+    if(!select)return;
+    const draft=this._draft,first=draft.sources[Number(select.dataset.inputSource)],key=this._inputGroupKey(first);
+    const items=draft.sources.filter(s=>this._inputGroupKey(s)===key),id=this._controlDeviceId(first);
+    const detail=dialog.querySelector('[data-source-detail]');
+    select.value=first.auto_source?'auto':first.kind;
+    const label=()=>select.querySelector('option[value="'+first.kind+'"]').textContent;
+    detail.textContent=label();
+    try{
+      if(!id)throw Error();
+      const info=await (state.deviceInfo??=this._ws('device_info',{device_id:id}));
+      if(this._deviceEdit!==state||draft!==this._draft||!dialog.open)return;
+      if(info?.id!==id||!info.mqtt_topic||!this._inventoryOwns(info,first))throw Error();
+      // Initial panel data only resolves topics already saved in a light.
+      // Keep the verified association available when reopening an unsaved draft.
+      const device=this._devices.find(d=>d.id===id);
+      if(device&&!device.mqtt_topic)device.mqtt_topic=info.mqtt_topic;
+      const other=first.kind==='mqtt_device'?'z2m_action':'mqtt_device';
+      const next=items.map(s=>{
+        const {device_id,topic,...rest}=s;
+        return other==='mqtt_device'?{...rest,kind:other,device_id:id}:{...rest,kind:other,topic:info.mqtt_topic};
+      });
+      const target=this._inputGroupKey(next[0]);
+      const supported=other==='z2m_action'?this._directActions(info,items):
+        items.every(s=>info.sources?.some(x=>x.kind===other&&x.device_id===id&&x.subtype===s.subtype));
+      const complete=supported&&!draft.sources.some(s=>this._inputGroupKey(s)===target)&&
+        !this._devices.some(d=>d.id!==id&&d.mqtt_topic===info.mqtt_topic);
+      select.querySelector('option[value="'+other+'"]').disabled=!complete;
+      select.disabled=!!(this._busy||this._learning);
+      detail.textContent=label()+' · '+(complete?this._t("Automatic prefers Zigbee2MQTT Action."):this._t("No separate alternative covers all linked gestures."));
+      select.onchange=()=>{
+        const auto=select.value==='auto';
+        const change=auto?complete&&other==='z2m_action':select.value===other;
+        if(change&&!complete)return;
+        if(change){
+          const ids=new Map(items.map((s,i)=>[this._sourceId(s),this._sourceId(next[i])]));
+          draft.sources=draft.sources.map(s=>ids.has(this._sourceId(s))?next[items.indexOf(s)]:s);
+          for(const {trigger,action} of draft.rules||[]){
+            if(trigger?.type==='input'&&ids.has(trigger.source))trigger.source=ids.get(trigger.source);
+            if(ids.has(action?.release_source))action.release_source=ids.get(action.release_source);
+          }
+          for(const link of draft.recipe_links||[])if(link.group===key){
+            link.group=target;
+            for(const row of link.baseline)row[0]=ids.get(row[0])||row[0];
+            link.baseline.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+          }
+        }
+        for(const s of change?next:items)s.auto_source=auto;
+        this._dirty=true;
+        this._render();
+      };
+    }catch{
+      detail.textContent=label()+' · '+this._t("No verified Zigbee2MQTT device mapping.");
+    }
+  },
   _bindDeviceEditors(){
     const root=this.shadowRoot;
     const saved=this._deviceEdit;
@@ -1449,6 +1532,7 @@ export function panelActions(esc,label,fold,num,LIGHTING_TYPES,SELECTS){return {
       const show=state=>{
         this._deviceEdit=state;
         dialog.showModal();
+        this._bindInputSource(dialog,state);
         body.scrollTop=state.scroll;
         body.onscroll=()=>state.scroll=body.scrollTop;
       };

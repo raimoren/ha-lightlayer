@@ -1354,13 +1354,15 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
     if(!input.dataset.editing&&!(wrapper.dataset.picker==='add-light'&&!select.value))filters.query='';
     this._pickerFilters[wrapper.dataset.picker]=filters;
     const words=fold(filters.query).split(/\s+/).filter(Boolean);let count=0;const active=[filters.area,filters.domain,filters.state].filter(Boolean).length;const summary=wrapper.querySelector('.picker-filters summary');if(summary)summary.textContent=this._t("Filters")+(active?' ('+active+this._t(" active)"):'');
-    for(const o of select.options){if(!o.value)continue;const available=!['unavailable','unknown',''].includes(o.dataset.state);const match=words.every(w=>fold(o.textContent+' '+o.value+' '+o.dataset.search).includes(w))&&(!filters.area||(filters.area==='__none__'?!o.dataset.area:o.dataset.area===filters.area))&&(!filters.domain||o.dataset.domain===filters.domain)&&(!filters.state||(filters.state==='available'?available:filters.state==='unavailable'?!available:o.dataset.state===filters.state));
+    const allRelays=wrapper.querySelector('[data-all-switches]')?.checked;
+    for(const o of select.options){if(!o.value)continue;const available=!['unavailable','unknown',''].includes(o.dataset.state);const match=(!o.dataset.relaySetting||allRelays||o.value===select.value)&&words.every(w=>fold(o.textContent+' '+o.value+' '+o.dataset.search).includes(w))&&(!filters.area||(filters.area==='__none__'?!o.dataset.area:o.dataset.area===filters.area))&&(!filters.domain||o.dataset.domain===filters.domain)&&(!filters.state||(filters.state==='available'?available:filters.state==='unavailable'?!available:o.dataset.state===filters.state));
       o.dataset.matches=match?'yes':'no';o.hidden=!match&&o.value!==select.value;o.disabled=!match&&o.value!==select.value;if(match)count++;}
     wrapper.querySelector('.pick-count').textContent=this._t("{0} match{1}{2}",{0:(count),1:(this._locale.language==='en'&&count!==1?'es':''),2:(select.value&&[...select.options].some(o=>o.value===select.value&&o.dataset.matches==='no')?this._t(" · selection retained"):'')});
   }
   _bindPicker(wrapper){
     const input=wrapper.querySelector('[data-combo-input]'),select=wrapper.querySelector('select[id]'),popup=wrapper.querySelector('.combo-results'),toggle=wrapper.querySelector('[data-combo-toggle]'),bulk=wrapper.dataset.picker==='add-light';
     if(!input||!select||!popup||!toggle)return;
+    this._bindRelayFilter(wrapper,select,input);
     const info=wrapper.nextElementSibling;
     if(info?.hasAttribute('data-picker-info')){
       select.addEventListener('change',()=>{info.hidden=!select.value;});

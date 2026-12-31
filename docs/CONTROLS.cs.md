@@ -82,6 +82,20 @@ V pokročilém nastavení světla lze volitelně zpřístupnit stav chování. V
 
 Pro automatizaci po dokončení buzení vyber událost `completed` u entity efektů a ověř atribut `effect` s hodnotou `wake_up`. Přerušení, přeskočení a selhání mají vlastní výsledky `cancelled`, `skipped` a `failed`. Dokončení znamená, že LightLayer dokončil odesílání povelů. Skutečný stav žárovky ověř z její entity. Pozastavené řízení znepřístupní údaje o efektu. Restart nepřehrává staré události.
 
+## Větve osvětlení
+
+Chceš jedním vypínačem v koupelně rozsvítit strop i zrcadlo? V LightLayeru vytvoř jedno světlo **Koupelna**. V části **Světlo → Větve osvětlení** rozděl zařízení podle toho, odkud dostávají proud.
+
+| Větev | Typ zapojení | Co vybrat |
+| --- | --- | --- |
+| Strop | Chytré relé + běžné světlo | Stačí relé, které spíná stropní světlo. |
+| Zrcadlo | Chytré relé + chytré světlo | Vyber napájecí relé i chytrou žárovku za ním. Pokud je relé vypnuté, LightLayer ho nejdřív zapne a pak pošle žárovce nastavení. |
+| Volitelný LED pásek | Přímo připojené chytré světlo | Pokud má pásek trvalé napájení, vyber jen samotný pásek. |
+
+Vypínač slouží jako vstup. Přidáním vypínače se jeho relé do větve samo nepřiřadí. Pokud jedno relé napájí více žárovek, dej je do stejné větve. U existujícího světla zkontroluj navržené větve. Když je u žárovky na výběr více relé, před uložením vyber to, které ji skutečně napájí.
+
+Ve výchozím nastavení získáš v Home Assistantu jedno světlo Koupelna. Chceš někdy rozsvítit jen zrcadlo? Zapni u něj **Vlastní entita v HA**. Společné světlo bude dál ovládat obě větve.
+
 ## Role výstupů
 
 V úplném editoru světla rozbalte u chytrých žárovek **Role výstupů**.

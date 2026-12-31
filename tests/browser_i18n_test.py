@@ -35,7 +35,7 @@ with sync_playwright() as pw:
     assert page.locator('img[data-probe]').count()==0
     assert 'Večer' in page.locator('.zone-card').inner_text() or 'Evening' in page.locator('.zone-card').inner_text()
     page.screenshot(path=str(root/'czech_overview.png'))
-    open_light(page, 'room')
+    open_light(page, 'room');page.locator('[data-original-wiring]').click()
     assert "Chytrá žárovka" in page.locator(".wiring-preview").inner_text()
     page.locator('#saved-light-name').wait_for()
     assert page.locator('#saved-light-name').input_value()==probe

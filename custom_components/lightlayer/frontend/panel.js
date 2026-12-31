@@ -1,13 +1,13 @@
-import { scheduleChart } from './schedule-chart.js?v=1.1.4rc6';
-import { connectionsView } from './connections-view.js?v=1.1.4rc6';
-import { guidedView } from './guided-view.js?v=1.1.4rc6';
-import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.4rc6';
-import { panelActions } from './panel-actions.js?v=1.1.4rc6';
-import { LightLayerLocale } from './i18n.js?v=1.1.4rc6';
-import { STYLES } from './panel-styles.js?v=1.1.4rc6';
-import { catalogView } from './switch-catalog-view.js?v=1.1.4rc6';
-import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.4rc6';
-import { entityManagerView } from './entity-manager-view.js?v=1.1.4rc6';
+import { scheduleChart } from './schedule-chart.js?v=1.1.4rc7';
+import { connectionsView } from './connections-view.js?v=1.1.4rc7';
+import { guidedView } from './guided-view.js?v=1.1.4rc7';
+import { bindFieldHelp, clearFieldHelp } from './panel-help.js?v=1.1.4rc7';
+import { panelActions } from './panel-actions.js?v=1.1.4rc7';
+import { LightLayerLocale } from './i18n.js?v=1.1.4rc7';
+import { STYLES } from './panel-styles.js?v=1.1.4rc7';
+import { catalogView } from './switch-catalog-view.js?v=1.1.4rc7';
+import { wizardView, wizardIssue, outputRoles } from './light-wizard.js?v=1.1.4rc7';
+import { entityManagerView } from './entity-manager-view.js?v=1.1.4rc7';
 /* LightLayer — full-page Home Assistant editor.
  * Uses HA's authenticated WebSocket connection and normal generated-light services.
  */
@@ -321,8 +321,7 @@ class LightLayerPanel extends HTMLElement {
     const kind=raw?'z2m_action':mqtt?'mqtt_device':null;
     let sources=kind?(options.find(o=>o.length&&o.every(s=>s.kind===kind))||[]):primary;
     if(!comparison&&!kind&&!entity&&!this._zones.some(z=>(z.sources||[]).some(s=>s.device_id===id||s.kind==='z2m_action'&&s.topic===topic))&&sources.length&&sources.every(s=>s.kind==='mqtt_device')){
-      const rawOption=options.find(o=>o.length&&o.every(s=>s.kind==='z2m_action'&&s.topic===topic));
-      if(rawOption&&this._knownControlBindings(rawOption,info,[]).length>this._knownControlBindings(sources,info,[]).length)sources=rawOption;
+      sources=this._automaticPreset(info,sources);
     }
     return {sources,blocked:!!(raw&&mqtt||entity||!sources.length)};
   }
@@ -620,8 +619,7 @@ class LightLayerPanel extends HTMLElement {
     let sources=recipe.sources||[];
     if(raw&&!mqtt)sources=recipe.actions.map(a=>({kind:'z2m_action',topic:info.mqtt_topic,subtype:a}));
     if(!comparison&&!raw&&!mqtt&&info.mqtt_topic&&info.converter_device?.action_enum&&sources.length&&sources.every(s=>s.kind==='mqtt_device')&&!info.aqara_t2&&!this._zones.some(z=>(z.sources||[]).some(s=>s.device_id===info.id||s.kind==='z2m_action'&&s.topic===info.mqtt_topic))){
-      const rawPrimary=recipe.actions.map(subtype=>({kind:'z2m_action',topic:info.mqtt_topic,subtype})),allRaw=this._knownControlBindings(rawPrimary,info,[]);
-      if(allRaw.some(s=>!(info.sources||[]).some(x=>x.kind==='mqtt_device'&&x.device_id===info.id&&x.subtype===s.subtype)))sources=rawPrimary;
+      sources=this._automaticPreset(info,sources);
     }
     const blocked=(raw&&mqtt)||(mqtt&&sources.some(s=>s.kind!=='mqtt_device'))||(d.sources||[]).some(s=>['entity','event'].includes(s.kind)&&(s.device_id===info.id||this._entityMeta?.[s.entity_id]?.device_id===info.id||(info.relays||[]).includes(s.entity_id)||(info.sources||[]).some(x=>x.entity_id&&x.entity_id===s.entity_id)));
     const existing=new Map((d.sources||[]).map(s=>[this._sourceId(s),s]));
@@ -1926,7 +1924,7 @@ ${local.action_enum?this._converterActions(local.actions):`<p class="hint">${thi
       const events=items.map(({source,index})=>this._inputGestureMarkup(source,index)).filter(Boolean);
       const edge=s.kind==='entity'?`<label class="small">${this._html("Physical input mode")}<select data-press-edge="${i}" aria-label="${this._html("Physical input mode")}" ${this._draft.entity_behavior==='follow'?'disabled':''}>${[['both',this._t("Latching switch – both edges")],['on',this._t("Momentary button – ON press")],['off',this._t("Momentary button – OFF press")]].map(([v,n])=>`<option value="${v}" ${(s.press_edge||'both')===v?'selected':''}>${n}</option>`).join('')}</select></label>${this._holdInput(s,i)}<div class="meta">${this._draft.entity_behavior==='follow'?this._t("Follow state uses both edges."):s.long_press_ms?'':this._t("Momentary mode ignores release events before double-tap detection.")}</div>`:'';
       const disabled=this._busy||this._learning?'disabled':'';
-      return `<div class="input-group" data-device-row><div class="input-group-header"><span class="channel-index">${n+1}</span><div class="grow"><b>${esc(this._inputGroupTitle(group))}</b>${[...new Set(items.map(x=>x.source.entity_id).filter(Boolean))].map(id=>`<div class="meta">${this._haLink(id)}</div>`).join('')}<div class="meta">${this._html("Linked gestures")} · ${esc([...new Set(items.flatMap(({source})=>this._inputGestures(this._draft,source).map(g=>this._gestureTitle(g))))].join(" · "))}</div><div class="meta">${this._switchSupport(s)}</div></div>${this._deviceEditButton('switch-'+n,this._inputGroupTitle(group))}<button type="button" class="btn danger" data-action="remove-control" data-group="${esc(group.key)}" ${disabled}>${this._html("Unlink")}</button></div>${this._deviceDialogStart('switch-'+n,this._inputGroupTitle(group))}<div class="input-actions-list">${events.length?events.map(html=>`<div class="input-action-row"><div class="grow">${html}</div></div>`).join(''):`<p class="hint">${this._html("No specific event types reported. Choose Any in a behavior or test capabilities.")}</p>`}</div><div class="input-group-settings">${edge}${this._gestureExposure(group)}${this._recipeLinkMarkup(group)}${this._linkedSwitchReviewMarkup(group)}${this._switchCapabilitiesMarkup(s,i)}${s.kind!=='entity'&&!(s.kind==='event'&&(!s.event_type||s.button||s.remote_role))?`<button class="btn" data-action="refresh-control-events" data-group="${esc(group.key)}" ${disabled}>${this._html("Refresh available events")}</button>`:''}</div>${this._deviceDialogEnd()}</div>`;
+      return `<div class="input-group" data-device-row><div class="input-group-header"><span class="channel-index">${n+1}</span><div class="grow"><b>${esc(this._inputGroupTitle(group))}</b>${[...new Set(items.map(x=>x.source.entity_id).filter(Boolean))].map(id=>`<div class="meta">${this._haLink(id)}</div>`).join('')}<div class="meta">${this._html("Linked gestures")} · ${esc([...new Set(items.flatMap(({source})=>this._inputGestures(this._draft,source).map(g=>this._gestureTitle(g))))].join(" · "))}</div><div class="meta">${this._switchSupport(s)}</div></div>${this._deviceEditButton('switch-'+n,this._inputGroupTitle(group))}<button type="button" class="btn danger" data-action="remove-control" data-group="${esc(group.key)}" ${disabled}>${this._html("Unlink")}</button></div>${this._deviceDialogStart('switch-'+n,this._inputGroupTitle(group))}<div class="input-actions-list">${events.length?events.map(html=>`<div class="input-action-row"><div class="grow">${html}</div></div>`).join(''):`<p class="hint">${this._html("No specific event types reported. Choose Any in a behavior or test capabilities.")}</p>`}</div><div class="input-group-settings">${edge}${this._sourceSelector(s,i)}${this._gestureExposure(group)}${this._recipeLinkMarkup(group)}${this._linkedSwitchReviewMarkup(group)}${this._switchCapabilitiesMarkup(s,i)}${s.kind!=='entity'&&!(s.kind==='event'&&(!s.event_type||s.button||s.remote_role))?`<button class="btn" data-action="refresh-control-events" data-group="${esc(group.key)}" ${disabled}>${this._html("Refresh available events")}</button>`:''}</div>${this._deviceDialogEnd()}</div>`;
     }).join('');
   }
   _setupGroupKey(source,info=this._deviceInfo){
@@ -2798,7 +2796,7 @@ ${hasInputs?`<details class="minor-details" id="lightlayer-gestures"><summary>${
        if(this._guided){const retest=this._firmwareRetest;this._firmwareRetest=null;this._guidedResult=result;this._learning=false;this._guided=false;this._message=result.preset?this._t("Recipe learned and stored locally."):result.sources?.length?this._t("Input learned for this device only."):this._t("No reliable input identified.");this._inputTestMuted=false;if(this._tasmotaLearning&&deviceId===this._deviceId&&!this._inputLearningCurrent()){this._tasmotaLearning=false;await this._showTasmotaCompletion(result);if(this._mode==='switch-library')await this._loadSwitchLibrary();await this._scan(false);return;}if(this._mode==='switch-library')await this._loadSwitchLibrary();await this._scan();if(retest&&result.preset){this._message+=' '+this._t(result.equivalent_recipe_ids?.includes(retest.preset_id)?"The same configuration is verified on both firmware versions.":"New firmware recipe saved separately; previous recipes remain unchanged.");}if(!this._inputLearningCurrent()&&result.preset_id&&result.preset?.device?.firmware)await this._checkRecipeUpdates(result.preset_id);this._render();return;}
        if(result.result==='test_only'){this._error='';this._message=this._t("Double-tap test finished. No input linked or settings changed.");}
        else if(this._testOnly||result.result!=='verified'||!result.sources.length){this._error=this._t("Input not identified ({0}). Flip only one switch at least twice and retry.",{0:(result.result)});}
-      else{if(this._inputLearningCurrent()&&this._learnedMappingConflict(result.sources)){this._error=this._t("This physical control is already linked with a different mapping. Review or replace its mapping rather than adding a second input.");this._learning=false;this._inputTestMuted=false;this._render();return;}const extra=this._knownControlBindings(result.sources);if(!this._linkControlBindings([...result.sources,...extra])){this._learning=false;this._inputTestMuted=false;this._render();return;}this._error='';this._message=this._t("Physical control linked with its available events. Save to activate it.");if(this._inputLearningCurrent()){this._inputLearningDialog=null;this._closeSwitchDiscovery();}
+      else{result.sources=this._automaticLearned(result.sources);if(this._inputLearningCurrent()&&this._learnedMappingConflict(result.sources)){this._error=this._t("This physical control is already linked with a different mapping. Review or replace its mapping rather than adding a second input.");this._learning=false;this._inputTestMuted=false;this._render();return;}const extra=this._knownControlBindings(result.sources);if(!this._linkControlBindings([...result.sources,...extra])){this._learning=false;this._inputTestMuted=false;this._render();return;}this._error='';this._message=this._t("Physical control linked with its available events. Save to activate it.");if(this._inputLearningCurrent()){this._inputLearningDialog=null;this._closeSwitchDiscovery();}
         if(result.used_fallback)this._message+=this._t(" State-change fallback was used; verify that restoring a relay state does not create false actions.");if(result.used_raw_z2m)this._message+=this._t(" Zigbee2MQTT direct MQTT action successfully recognized.");}
     }catch(e){this._ws('learn_cancel').catch(()=>{});this._error=String(e.message||e);}this._learning=false;this._inputTestMuted=false;this._render();}
   async _cancelLearn(){this._stopPolling();this._firmwareRetest=null;this._learning=false;this._capabilitySource=null;this._controlTest=null;this._guided=false;this._guidedResult=null;this._doubleTest=null;this._inputCalibration=[];this._inputTestMuted=false;try{await this._ws('learn_cancel');}catch(e){this._error=String(e.message||e);this._render();return;}this._error='';this._message=this._t("Test cancelled.");this._render();}

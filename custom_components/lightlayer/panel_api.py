@@ -1462,6 +1462,9 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
             raise ValueError('Invalid gesture recognition mode')
         if source.get('preferred_double', 'single') not in ('single','native','software'):
             raise ValueError('Invalid preferred double-click mode')
+        if 'auto_source' in source and (source['kind'] not in ('mqtt_device', 'z2m_action')
+                                        or not isinstance(source['auto_source'], bool)):
+            raise ValueError('Invalid automatic input source preference')
         if source.get('press_edge', 'both') not in ('both', 'on', 'off'):
             raise ValueError('Invalid physical input press edge')
         if 'long_press_ms' in source:
@@ -1508,7 +1511,7 @@ def _normalized_zone(raw: dict, existing_key: str | None, *, standalone=False) -
         'entity': {'kind', 'entity_id', 'press_edge', 'device_id', 'long_press_ms'},
         'event': {'kind', 'entity_id', 'device_id', 'event_type', 'button', 'remote_role'},
     }
-    values['sources'] = sources = [{k: v for k, v in src.items() if k in source_fields[src['kind']] or k in ('preferred_double', 'expose_gestures', 'gesture_mode')} for src in sources]
+    values['sources'] = sources = [{k: v for k, v in src.items() if k in source_fields[src['kind']] or k in ('preferred_double', 'expose_gestures', 'gesture_mode', 'auto_source')} for src in sources]
     if len({source_identity(s) for s in sources}) != len(sources):
         raise ValueError('Same physical input selected twice')
     values['recipe_links'] = normalize_links(values.get('recipe_links', []), sources)

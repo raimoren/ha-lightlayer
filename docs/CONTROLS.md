@@ -334,3 +334,12 @@ Use **⋯** to rename, duplicate or reassign days. Choose a destination for days
 Choose **Step** above the chart to hold each value until the next point. **Smooth** gradually blends brightness, white temperature and compatible colors, even with the three basic periods. The choice applies to all days. Enable **Update while ON** to keep adjusting lights that are already on. Lux thresholds are sensor-driven and do not use time interpolation.
 
 Turn on **Compare schedules**. The legend identifies the preview day for each schedule. Only the solid line has draggable points. Hover for values at a common time. Interpolation, season mode, color control and transitions are shared across the week. Sensor thresholds remain common until you switch to named periods.
+
+## Switch input source
+
+Open a light, expand **Switch**, then choose **Edit** beside a linked control. **Input source** selects one route for all gestures on that button. Choose **Apply to draft** and save the light. Cancel restores the previous mapping.
+
+- **Automatic** prefers **Zigbee2MQTT Action** when the device topic and all linked actions are known. Otherwise it keeps the current route. The source shown below the selector is the one the draft will use.
+- **Zigbee2MQTT Action** reads the device's action directly. **Home Assistant MQTT Device** uses the triggers advertised to Home Assistant. An option is disabled when it cannot cover every linked gesture or would duplicate an existing mapping.
+
+Existing switches keep their saved route until you change it. Automatic resolves when linking or selecting the source. It does not listen to both routes or switch on a missed press. Review any shared behavior references flagged when saving.
